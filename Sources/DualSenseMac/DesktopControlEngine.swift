@@ -352,8 +352,67 @@ final class DesktopControlEngine {
             holdFired.insert(.ps)
             consumed.insert(.ps)
             toggleGameMode()
+            return
         }
-        if justReleased.contains(.ps) { pressStart[.ps] = nil; holdFired.remove(.ps) }
+        if justReleased.contains(.ps) {
+            defer { pressStart[.ps] = nil; holdFired.remove(.ps) }
+            // Short press (not consumed by hold / chord) → configurable in-game PS action
+            guard !skipRelease.contains(.ps), !holdFired.contains(.ps), pressStart[.ps] != nil else { return }
+            switch settings.gamePSTap {
+            case .none:
+                break
+            case .gameHome:
+                goHomeFromGame()
+            default:
+                guard accessibilityGranted else { return }
+                perform(settings.gamePSTap)
+                haptic()
+            }
+        }
+    }
+
+    /// Set while the user left a game via PS – the next PS press brings them straight back.
+    private var homeFromGame = false
+    private var homeGameApp: NSRunningApplication?
+
+    private func goHomeFromGame() {
+        guard accessibilityGranted else {
+            toggleGameMode()
+            return
+        }
+        homeFromGame = true
+        homeGameApp = NSWorkspace.shared.frontmostApplication
+        manualOverride = .desktop
+        recomputeMode()
+        synth.dock("com.apple.showdesktop.awake")
+        toast("Schreibtisch · PS = zurück ins Spiel", symbol: "house.fill")
+    }
+
+    private func returnToGame() {
+        homeFromGame = false
+        let game = homeGameApp
+        homeGameApp = nil
+        guard let game, !game.isTerminated else {
+            // Game is gone – just bring the windows back and stay on the desktop
+            synth.dock("com.apple.showdesktop.awake")
+            manualOverride = nil
+            recomputeMode()
+            return
+        }
+        // Activating the game ends "Schreibtisch zeigen" and restores all windows (verified on macOS 27)
+        if let path = game.bundleURL?.standardizedFileURL.path {
+            pendingGameLaunch = (path, ProcessInfo.processInfo.systemUptime + 5)
+        }
+        game.activate(options: [.activateAllWindows])
+        manualOverride = .game
+        recomputeMode()
+    }
+
+    /// PS tap in desktop mode returns to the game when we came from there.
+    private func handledPSReturn(_ button: ControllerButton) -> Bool {
+        guard button == .ps, homeFromGame else { return false }
+        returnToGame()
+        return true
     }
 
     // MARK: Buttons
@@ -420,6 +479,7 @@ final class DesktopControlEngine {
                 }
 
                 if binding.hold == .none {
+                    if handledPSReturn(button) { continue }
                     fire(binding.tap, button: button, now: now, isMomentaryStart: true)
                 }
                 continue
@@ -466,6 +526,7 @@ final class DesktopControlEngine {
                 }
 
                 if binding.hold != .none && !holdFired.contains(button) {
+                    if handledPSReturn(button) { continue }
                     fire(binding.tap, button: button, now: now, isMomentaryStart: false)
                     if binding.tap.isMomentary { end(binding.tap) }
                 }
@@ -581,6 +642,8 @@ final class DesktopControlEngine {
         case .gameHub: openOverlay(.gameHub)
         case .cheatSheet: openOverlay(.cheatSheet)
         case .toggleGameMode: toggleGameMode()
+        case .gameHome:
+            if homeFromGame { returnToGame() } else if mode == .game { goHomeFromGame() } else { perform(.showDesktop) }
         case .toggleDesktopControl: update { $0.enabled.toggle() }
         case .nextProfile: onNextProfile?()
         case .openApp(let path): launch(path: path)

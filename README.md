@@ -46,6 +46,7 @@ Einmalig nötig: *Systemeinstellungen → Datenschutz & Sicherheit → Bedienung
 Alles ist im Tab **Mac-Steuerung** frei belegbar (inkl. eigener Tastenkombinationen und „App öffnen“).
 
 * **Automatischer Spielmodus**: Spiele (App-Kategorie „Spiele“, Steam-Spiele, Wine/Whisky/CrossOver, eigene Liste) schalten die Maus-Steuerung automatisch ab – der Controller gehört dann ganz dem Spiel, deine Trigger-Profile laufen weiter.
+* **PS im Spiel = Home-Taste**: kurz drücken → raus auf den Schreibtisch mit Maus-Steuerung, nochmal → zurück ins Spiel (aktiviert das Spiel wieder, Steuerung gehört wieder dem Spiel). Im Tab einstellbar (Bildschirmfoto, Play/Pause, Diktat, Profil wechseln oder nichts).
 * **Spiele-Hub**: findet installierte Spiele & Launcher und startet sie direkt im Spielmodus.
 * **Schnellmenü**: Apps, Mission Control, Diktat, Medien, Bildschirmfoto, Sperren – alles per Steuerkreuz.
 * **Haptisches Feedback** bei Klicks und Moduswechsel, HUD-Einblendungen, DualShock-4-Lightbar folgt dem Profil.
