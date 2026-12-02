@@ -200,6 +200,36 @@ final class InputSynthesizer {
         press(KeyCombo(code, command: command, option: option, control: control, shift: shift))
     }
 
+    /// Inserts text via the clipboard + ⌘V (works in every app incl. Chrome/Electron, unlike synthetic
+    /// unicode key events), then restores the previous clipboard contents.
+    @MainActor
+    func paste(text: String, pressReturn: Bool = false) {
+        let pb = NSPasteboard.general
+        let saved: [[NSPasteboard.PasteboardType: Data]] = (pb.pasteboardItems ?? []).map { item in
+            var dict: [NSPasteboard.PasteboardType: Data] = [:]
+            for type in item.types { if let d = item.data(forType: type) { dict[type] = d } }
+            return dict
+        }
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        let changeCount = pb.changeCount
+        press(9, command: true) // kVK_ANSI_V – same physical key on QWERTZ
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            if pressReturn { self.press(KeyCodes.returnKey) }
+            try? await Task.sleep(for: .milliseconds(500))
+            // Only restore if nobody copied something new in the meantime
+            guard pb.changeCount == changeCount else { return }
+            pb.clearContents()
+            let items = saved.map { dict -> NSPasteboardItem in
+                let item = NSPasteboardItem()
+                for (type, data) in dict { item.setData(data, forType: type) }
+                return item
+            }
+            if !items.isEmpty { pb.writeObjects(items) }
+        }
+    }
+
     /// Types arbitrary text independent of the keyboard layout (Umlaute, Emoji …).
     func type(text: String) {
         // CGEvent carries at most 20 UTF-16 units per event → send in chunks of whole characters.

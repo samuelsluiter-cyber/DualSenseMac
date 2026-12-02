@@ -336,6 +336,9 @@ final class DesktopControlEngine {
             break
         }
 
+        if !justPressed.isEmpty {
+            DiagLog.write("Tasten: \(justPressed.map(\.rawValue).sorted().joined(separator: ",")) · Modus \(mode.rawValue) · Bedienungshilfen \(accessibilityGranted ? "ja" : "NEIN") · Overlay \(overlays.model.screen)")
+        }
         guard accessibilityGranted else { return }
 
         if overlays.model.screen != .none {
@@ -957,6 +960,7 @@ final class DesktopControlEngine {
 
     /// Press: start recording – or, if a tap-started recording is running, finish it.
     private func voiceBegin() {
+        DiagLog.write("voiceBegin · state \(voice.state) · Mikro-UID \(settings.voiceInputDeviceUID.isEmpty ? "Standard" : settings.voiceInputDeviceUID)")
         switch voice.state {
         case .recording:
             finishVoice(typeResult: true)
@@ -968,10 +972,12 @@ final class DesktopControlEngine {
             Task { @MainActor in
                 do {
                     try await self.voice.start(deviceUID: self.settings.voiceInputDeviceUID)
+                    DiagLog.write("Aufnahme läuft")
                     self.voiceState = .recording
                     self.haptic(strong: true)
                     self.overlays.toast("Ich höre zu …  (loslassen oder nochmal drücken = fertig)", symbol: "mic.fill", duration: 120)
                 } catch {
+                    DiagLog.write("Aufnahme-Start FEHLER: \(error.localizedDescription)")
                     self.voiceError = error.localizedDescription
                     self.overlays.toast(error.localizedDescription, symbol: "mic.slash.fill", duration: 3.5)
                 }
@@ -983,6 +989,7 @@ final class DesktopControlEngine {
     private func voiceEnd() {
         guard voice.state == .recording || voiceState == .idle else { return }
         let held = ProcessInfo.processInfo.systemUptime - voicePressedAt
+        DiagLog.write("voiceEnd · gehalten \(String(format: "%.2f", held)) s · state \(voice.state)")
         if held >= 0.4 {
             // start() is async – give it a moment if the release came very quickly
             Task { @MainActor in
@@ -1002,18 +1009,21 @@ final class DesktopControlEngine {
             defer { self.voiceState = .idle }
             do {
                 let text = try await self.voice.stopAndTranscribe(language: s.voiceLanguage, modelPath: s.voiceModelPath, prompt: s.voicePrompt)
+                DiagLog.write("Transkript (Spitzenpegel \(String(format: "%.4f", self.voice.peakLevel))): „\(text)“ · tippe: \(typeResult && self.accessibilityGranted)")
                 guard !text.isEmpty else {
                     self.overlays.toast("Nichts verstanden", symbol: "questionmark.bubble", duration: 1.6)
                     return
                 }
                 self.lastTranscript = text
                 if typeResult && self.accessibilityGranted {
-                    self.synth.type(text: s.voicePressEnter ? text : text + " ")
-                    if s.voicePressEnter { self.synth.press(KeyCodes.returnKey) }
+                    let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+                    DiagLog.write("Füge ein in: \(front)")
+                    self.synth.paste(text: s.voicePressEnter ? text : text + " ", pressReturn: s.voicePressEnter)
                 }
                 let preview = text.count > 60 ? String(text.prefix(60)) + "…" : text
                 self.overlays.toast("„\(preview)“", symbol: "checkmark.bubble.fill", duration: 2.2)
             } catch {
+                DiagLog.write("Transkription FEHLER: \(error.localizedDescription)")
                 self.voiceError = error.localizedDescription
                 self.overlays.toast(error.localizedDescription, symbol: "exclamationmark.triangle.fill", duration: 3.5)
             }
@@ -1022,16 +1032,20 @@ final class DesktopControlEngine {
 
     /// Records a short sample for the settings tab (transcript is shown, not typed).
     func testVoice(seconds: Double = 4) {
+        DiagLog.write("Test-Button · state \(voice.state)")
         guard voice.state == .idle else { return }
         Task { @MainActor in
             do {
                 try await self.voice.start(deviceUID: self.settings.voiceInputDeviceUID)
+                DiagLog.write("Test: Aufnahme läuft")
                 self.voiceState = .recording
                 self.overlays.toast("Test: sprich jetzt (\(Int(seconds)) s) …", symbol: "mic.fill", duration: seconds)
                 try? await Task.sleep(for: .seconds(seconds))
                 self.finishVoice(typeResult: false)
             } catch {
+                DiagLog.write("Test: Start FEHLER: \(error.localizedDescription)")
                 self.voiceError = error.localizedDescription
+                self.overlays.toast(error.localizedDescription, symbol: "mic.slash.fill", duration: 3.5)
             }
         }
     }
@@ -1070,5 +1084,31 @@ private extension InputSynthesizer {
     func press(_ code: UInt16, function: Bool) {
         key(code, down: true, flags: function ? .maskSecondaryFn : [])
         key(code, down: false, flags: function ? .maskSecondaryFn : [])
+    }
+}
+
+
+/// Small rolling diagnostics log: ~/Library/Logs/DualSenseMac/diagnose.log (no audio, no transcripts beyond the last ones).
+enum DiagLog {
+    static let url: URL = {
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DualSenseMac", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("diagnose.log")
+    }()
+
+    static func write(_ line: String) {
+        let stamp = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withTime, .withColonSeparatorInTime])
+        let entry = "\(stamp) \(line)\n"
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+           let size = attrs[.size] as? Int, size > 200_000 {
+            try? FileManager.default.removeItem(at: url)
+        }
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(Data(entry.utf8))
+            try? handle.close()
+        } else {
+            try? entry.write(to: url, atomically: true, encoding: .utf8)
+        }
     }
 }
