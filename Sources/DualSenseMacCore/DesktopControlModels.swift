@@ -530,7 +530,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         rimAcceleration: Double = 0.6,
         scrollSpeed: Double = 700,
         scrollCurve: Double = 2.4,
-        triggerScrollSpeed: Double = 2400,
+        triggerScrollSpeed: Double = 900,
         settingsVersion: Int = DesktopControlSettings.currentVersion,
         unlockEnabled: Bool = false,
         unlockSequence: [ControllerButton] = [.dpadUp, .dpadUp, .dpadDown, .dpadDown, .cross],
@@ -639,7 +639,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         migrate()
     }
 
-    public static let currentVersion = 2
+    public static let currentVersion = 3
 
     /// One-time upgrades of old settings files.
     private mutating func migrate() {
@@ -650,6 +650,10 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
                 var l2 = binding(for: .l2); l2.tap = .analogScrollUp; setBinding(l2)
                 var r2 = binding(for: .r2); r2.tap = .analogScrollDown; setBinding(r2)
             }
+        }
+        if settingsVersion < 3 {
+            // v3: trigger scrolling was far too fast at 2400 px/s
+            if triggerScrollSpeed > 1200 { triggerScrollSpeed = 900 }
         }
         settingsVersion = Self.currentVersion
     }
@@ -717,7 +721,8 @@ public enum StickMath {
         let dead = 0.06
         guard value > dead else { return 0 }
         let t = min(1, (value - dead) / (1 - dead))
-        return pow(t, 1.8) * maxSpeed
+        // Steeper curve: the first half of the pull stays slow and precise for reading
+        return pow(t, 2.4) * maxSpeed
     }
 
     /// Radial dead zone with rescaling so movement starts smoothly at the edge of the dead zone.

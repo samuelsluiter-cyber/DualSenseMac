@@ -156,7 +156,7 @@ struct DesktopControlView: View {
                 Divider()
                 slider("Scroll-Tempo", value: bind(\.scrollSpeed), range: 60...2500, format: { "\(Int($0)) px/s" })
                 slider("Scroll-Feinfühligkeit (Kurve)", value: bind(\.scrollCurve), range: 1...4, format: { String(format: "%.1f×", $0) })
-                slider("Trigger-Scrollen (L2/R2 voll gedrückt)", value: bind(\.triggerScrollSpeed), range: 400...6000, format: { "\(Int($0)) px/s" })
+                slider("Trigger-Scrollen (L2/R2 voll gedrückt)", value: bind(\.triggerScrollSpeed), range: 150...3000, format: { "\(Int($0)) px/s" })
                 slider("Touchpad-Empfindlichkeit", value: bind(\.touchpadSensitivity), range: 0.3...3, format: { String(format: "%.1f×", $0) })
                 HStack {
                     Toggle("Scrollen ↕ umkehren", isOn: bind(\.invertScrollY))
