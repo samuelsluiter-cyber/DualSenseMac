@@ -1,0 +1,413 @@
+import Foundation
+import SwiftUI
+import AppKit
+import DualSenseMacCore
+
+@MainActor
+@Observable
+public final class AppController {
+    // Persistent store
+    public var store: ProfileStoreData
+
+    // Live statuses
+    public var hidStatus = DualSenseHIDManager.DeviceStatus()
+    public var audioStatus = AudioHapticsEngine.Status()
+    public var wineSnapshot = WineGameDetector.DetectionSnapshot()
+    public var udpStatus = UDPModBridge.Status()
+
+    // Runtime state
+    public var globalPassthroughPaused: Bool = false
+    public var udpOverrideActive: Bool = false
+    public var lastAutoSwitchedTarget: String? = nil
+    public var statusBannerMessage: String? = nil
+
+    private let hidManager = DualSenseHIDManager()
+    private let audioEngine = AudioHapticsEngine()
+    private let wineDetector = WineGameDetector()
+    private let udpBridge = UDPModBridge()
+
+    private var udpOverrideState: DualSenseOutputState?
+    private var lastMatchedGameKey: String = ""
+    private var saveWorkItem: DispatchWorkItem?
+
+    public init() {
+        self.store = ProfilePersistence.load()
+        setupCallbacks()
+        startEngines()
+    }
+
+    public var activeProfileIndex: Int {
+        store.profiles.firstIndex(where: { $0.id == store.activeProfileID }) ?? 0
+    }
+
+    public var activeProfile: ControllerProfile {
+        get {
+            guard !store.profiles.isEmpty else { return ControllerProfile.defaultBuiltInProfiles[0] }
+            return store.profiles[activeProfileIndex]
+        }
+        set {
+            guard !store.profiles.isEmpty else { return }
+            store.profiles[activeProfileIndex] = newValue
+            udpOverrideActive = false
+            udpOverrideState = nil
+            scheduleSave()
+            pushCurrentStateToHardware()
+        }
+    }
+
+    public func selectProfile(_ id: UUID) {
+        guard store.profiles.contains(where: { $0.id == id }) else { return }
+        store.activeProfileID = id
+        udpOverrideActive = false
+        udpOverrideState = nil
+        scheduleSave()
+        pushCurrentStateToHardware()
+    }
+
+    public func createNewProfile(name: String = "Neues Profil") {
+        let profile = ControllerProfile(
+            name: name,
+            symbolName: "slider.horizontal.3",
+            isBuiltIn: false,
+            leftTrigger: activeProfile.leftTrigger,
+            rightTrigger: activeProfile.rightTrigger,
+            lightbar: activeProfile.lightbar,
+            audioHaptics: activeProfile.audioHaptics,
+            wineBehavior: activeProfile.wineBehavior
+        )
+        store.profiles.append(profile)
+        selectProfile(profile.id)
+    }
+
+    public func duplicateActiveProfile() {
+        var copy = activeProfile
+        copy.id = UUID()
+        copy.name = "\(copy.name) (Kopie)"
+        copy.isBuiltIn = false
+        store.profiles.append(copy)
+        selectProfile(copy.id)
+    }
+
+    public func deleteProfile(_ id: UUID) {
+        guard store.profiles.count > 1 else { return }
+        store.profiles.removeAll { $0.id == id }
+        if store.activeProfileID == id {
+            store.activeProfileID = store.profiles[0].id
+        }
+        if store.defaultFallbackProfileID == id {
+            store.defaultFallbackProfileID = store.profiles[0].id
+        }
+        scheduleSave()
+        pushCurrentStateToHardware()
+    }
+
+    public func addRuleForCurrentGameToActiveProfile() {
+        var profile = activeProfile
+        if wineSnapshot.isFrontmostWine, let exe = wineSnapshot.activeWineProcesses.first?.exeName {
+            let rule = AppMatchRule(type: .wineExe, pattern: exe)
+            if !profile.matchRules.contains(where: { $0.type == .wineExe && $0.pattern.lowercased() == exe.lowercased() }) {
+                profile.matchRules.append(rule)
+                activeProfile = profile
+                showBanner("Wine-Regel hinzugefügt: \(exe)")
+            }
+        } else if !wineSnapshot.frontmostBundleID.isEmpty {
+            let bid = wineSnapshot.frontmostBundleID
+            if bid != Bundle.main.bundleIdentifier {
+                let rule = AppMatchRule(type: .bundleID, pattern: bid)
+                if !profile.matchRules.contains(where: { $0.type == .bundleID && $0.pattern == bid }) {
+                    profile.matchRules.append(rule)
+                    activeProfile = profile
+                    showBanner("Mac-App-Regel hinzugefügt: \(wineSnapshot.frontmostAppName)")
+                }
+            }
+        } else if !wineSnapshot.frontmostAppName.isEmpty {
+            let name = wineSnapshot.frontmostAppName
+            let rule = AppMatchRule(type: .macAppName, pattern: name)
+            profile.matchRules.append(rule)
+            activeProfile = profile
+            showBanner("App-Regel hinzugefügt: \(name)")
+        }
+    }
+
+    public func toggleAudioHaptics() {
+        var profile = activeProfile
+        profile.audioHaptics.enabled.toggle()
+        activeProfile = profile
+    }
+
+    public func toggleGlobalPassthrough() {
+        globalPassthroughPaused.toggle()
+        pushCurrentStateToHardware()
+    }
+
+    public func testRumble() {
+        hidManager.pulseRumbleTest(left: 190, right: 190, duration: 0.35)
+    }
+
+    public func testAudioHapticsPulse() {
+        hidManager.prepareForAudioHaptics()
+        audioEngine.triggerHapticTestPulse()
+    }
+
+    public func refreshHardware() {
+        audioEngine.refreshAudioDevices()
+        wineDetector.forceRefresh()
+        pushCurrentStateToHardware()
+    }
+
+    public func setUDPServer(enabled: Bool, port: UInt16? = nil) {
+        store.udpServerEnabled = enabled
+        if let port {
+            store.udpPort = port
+        }
+        scheduleSave()
+        if store.udpServerEnabled {
+            udpBridge.start(port: store.udpPort)
+        } else {
+            udpBridge.stop()
+        }
+    }
+
+    public func sendUDPTestPacket() {
+        udpBridge.sendSelfTestPacket()
+    }
+
+    public func clearUDPOverride() {
+        udpOverrideActive = false
+        udpOverrideState = nil
+        pushCurrentStateToHardware()
+    }
+
+    public func installDSXPortFile(in bottle: WineGameDetector.WhiskyBottleInfo) {
+        do {
+            let url = try wineDetector.installDSXPortFile(in: bottle, port: store.udpPort)
+            showBanner("Port-Datei erstellt: \(url.lastPathComponent) in „\(bottle.name)“")
+        } catch {
+            showBanner("Fehler: \(error.localizedDescription)")
+        }
+    }
+
+    public func setAutoSwitch(enabled: Bool) {
+        store.autoSwitchEnabled = enabled
+        scheduleSave()
+    }
+
+    public func setDefaultFallbackProfile(_ id: UUID) {
+        store.defaultFallbackProfileID = id
+        scheduleSave()
+    }
+
+    public func setResetOnQuit(_ enabled: Bool) {
+        store.resetTriggersOnQuit = enabled
+        scheduleSave()
+    }
+
+    public func shutdownCleanly() {
+        audioEngine.stop()
+        udpBridge.stop()
+        wineDetector.stop()
+        hidManager.stop(resetTriggers: store.resetTriggersOnQuit)
+        try? ProfilePersistence.save(store)
+    }
+
+    // MARK: - Internal Wiring
+
+    private func setupCallbacks() {
+        hidManager.onStatusChange = { [weak self] status in
+            Task { @MainActor in
+                guard let self else { return }
+                let justConnected = !self.hidStatus.connected && status.connected
+                self.hidStatus = status
+                if justConnected {
+                    self.audioEngine.refreshAudioDevices()
+                    self.pushCurrentStateToHardware()
+                }
+            }
+        }
+
+        audioEngine.onStatusChange = { [weak self] status in
+            Task { @MainActor in
+                self?.audioStatus = status
+            }
+        }
+
+        wineDetector.onSnapshotChange = { [weak self] snapshot in
+            Task { @MainActor in
+                guard let self else { return }
+                self.wineSnapshot = snapshot
+                self.handleGameDetectionUpdate(snapshot)
+            }
+        }
+
+        udpBridge.onStatusChange = { [weak self] status in
+            Task { @MainActor in
+                self?.udpStatus = status
+            }
+        }
+
+        udpBridge.onActionsReceived = { [weak self] actions in
+            Task { @MainActor in
+                self?.applyUDPActions(actions)
+            }
+        }
+    }
+
+    private func startEngines() {
+        hidManager.start()
+        audioEngine.refreshAudioDevices()
+        wineDetector.start()
+        if store.udpServerEnabled {
+            udpBridge.start(port: store.udpPort)
+        }
+        pushCurrentStateToHardware()
+    }
+
+    private func handleGameDetectionUpdate(_ snapshot: WineGameDetector.DetectionSnapshot) {
+        // Don't react when user simply clicks into DualSenseMac itself!
+        if snapshot.frontmostBundleID == Bundle.main.bundleIdentifier || snapshot.frontmostAppName == "DualSenseMac" {
+            return
+        }
+
+        let targetKey = "\(snapshot.frontmostBundleID)|\(snapshot.frontmostAppName)|\(snapshot.wineExecutableNames.joined(separator: ","))"
+        let targetChanged = targetKey != lastMatchedGameKey
+        lastMatchedGameKey = targetKey
+
+        if store.autoSwitchEnabled && targetChanged {
+            if let matched = store.profiles.first(where: { profile in
+                profile.matchRules.contains { rule in
+                    rule.matches(
+                        appName: snapshot.frontmostAppName,
+                        bundleID: snapshot.frontmostBundleID,
+                        windowTitle: snapshot.frontmostWindowTitle,
+                        wineExecutables: snapshot.wineExecutableNames
+                    )
+                }
+            }) {
+                if matched.id != store.activeProfileID {
+                    store.activeProfileID = matched.id
+                    lastAutoSwitchedTarget = snapshot.primaryDisplayTarget
+                    udpOverrideActive = false
+                    udpOverrideState = nil
+                    pushCurrentStateToHardware()
+                    return
+                }
+            } else {
+                // Only fall back when we previously auto-switched into a game profile
+                if lastAutoSwitchedTarget != nil && store.activeProfileID != store.defaultFallbackProfileID {
+                    store.activeProfileID = store.defaultFallbackProfileID
+                    lastAutoSwitchedTarget = nil
+                    udpOverrideActive = false
+                    udpOverrideState = nil
+                    pushCurrentStateToHardware()
+                    return
+                }
+            }
+        }
+
+        // Keep audio process tap PIDs synced with running Wine / active game
+        if activeProfile.audioHaptics.enabled && activeProfile.audioHaptics.scope != .entireSystem {
+            let pids = activeProfile.audioHaptics.scope == .wineOnly
+                ? snapshot.wineOnlyPIDs
+                : snapshot.audioTargetPIDs
+            audioEngine.updateConfig(activeProfile.audioHaptics, targetPIDs: pids)
+        }
+    }
+
+    private func applyUDPActions(_ actions: [DSXUDPAction]) {
+        guard activeProfile.allowUDPOverride && !globalPassthroughPaused else { return }
+
+        var state = udpOverrideState ?? buildOutputState(from: activeProfile)
+        var shouldReset = false
+
+        for action in actions {
+            switch action {
+            case .setLeftTrigger(let cfg):
+                state.leftTrigger = cfg
+                state.updateTriggers = true
+            case .setRightTrigger(let cfg):
+                state.rightTrigger = cfg
+                state.updateTriggers = true
+            case .setLightbar(let rgb):
+                state.lightbar = rgb
+                state.updateLightbar = true
+            case .setPlayerLEDs(let mask):
+                state.playerLEDMask = mask
+                state.updatePlayerLEDs = true
+            case .setMicLED(let mode):
+                state.micLEDMode = mode
+                state.updateMicLED = true
+            case .resetToUserSettings:
+                shouldReset = true
+            }
+        }
+
+        if shouldReset {
+            udpOverrideActive = false
+            udpOverrideState = nil
+            pushCurrentStateToHardware()
+        } else {
+            udpOverrideActive = true
+            udpOverrideState = state
+            hidManager.apply(state: state, wineBehavior: activeProfile.wineBehavior)
+        }
+    }
+
+    public func pushCurrentStateToHardware() {
+        let profile = activeProfile
+        let effectiveWineBehavior: WineBehavior = globalPassthroughPaused ? .nativePassthrough : profile.wineBehavior
+
+        let state = udpOverrideActive ? (udpOverrideState ?? buildOutputState(from: profile)) : buildOutputState(from: profile)
+        hidManager.apply(state: state, wineBehavior: effectiveWineBehavior)
+
+        var effectiveAudio = profile.audioHaptics
+        if globalPassthroughPaused {
+            effectiveAudio.enabled = false
+        }
+        let targetPIDs: [pid_t]
+        switch effectiveAudio.scope {
+        case .entireSystem:
+            targetPIDs = []
+        case .wineOnly:
+            targetPIDs = wineSnapshot.wineOnlyPIDs
+        case .activeGameOrWine:
+            targetPIDs = wineSnapshot.audioTargetPIDs
+        }
+        audioEngine.updateConfig(effectiveAudio, targetPIDs: targetPIDs)
+    }
+
+    private func buildOutputState(from profile: ControllerProfile) -> DualSenseOutputState {
+        DualSenseOutputState(
+            updateTriggers: true,
+            leftTrigger: profile.leftTrigger,
+            rightTrigger: profile.rightTrigger,
+            updateLightbar: true,
+            lightbar: profile.lightbar,
+            ledBrightness: profile.ledBrightness,
+            updatePlayerLEDs: true,
+            playerLEDMask: profile.playerLEDMask,
+            updateMicLED: false,
+            micLEDMode: 0,
+            legacyRumble: nil,
+            releaseRumbleForAudioHaptics: profile.audioHaptics.enabled
+        )
+    }
+
+    private func scheduleSave() {
+        saveWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            try? ProfilePersistence.save(self.store)
+        }
+        saveWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
+    }
+
+    private func showBanner(_ message: String) {
+        statusBannerMessage = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+            if self?.statusBannerMessage == message {
+                self?.statusBannerMessage = nil
+            }
+        }
+    }
+}
