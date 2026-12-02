@@ -7,6 +7,16 @@ import DualSenseMacCore
 struct DesktopControlView: View {
     let engine: DesktopControlEngine
     @State private var editingCombo: EditingCombo?
+    @State private var editingStepCombo: StepComboEdit?
+    @State private var expandedMacro: UUID?
+
+    struct StepComboEdit: Identifiable {
+        let macroID: UUID
+        /// nil = append a new step
+        let index: Int?
+        var combo: KeyCombo
+        var id: String { "\(macroID)-\(index ?? -1)" }
+    }
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     struct EditingCombo: Identifiable {
@@ -34,6 +44,7 @@ struct DesktopControlView: View {
                     modeCard
                 }
                 voiceCard
+                macroCard
                 mappingCard
                 unlockCard
                 quickLaunchCard
@@ -44,6 +55,20 @@ struct DesktopControlView: View {
             KeyComboEditor(combo: item.combo) { result in
                 if let result { apply(.keyCombo(result), to: item.button, slot: item.slot) }
                 editingCombo = nil
+            }
+        }
+        .sheet(item: $editingStepCombo) { item in
+            KeyComboEditor(combo: item.combo) { result in
+                if let result {
+                    editMacro(item.macroID) { m in
+                        if let i = item.index, m.steps.indices.contains(i) {
+                            m.steps[i] = .action(.keyCombo(result))
+                        } else {
+                            m.steps.append(.action(.keyCombo(result)))
+                        }
+                    }
+                }
+                editingStepCombo = nil
             }
         }
     }
@@ -299,8 +324,9 @@ struct DesktopControlView: View {
             ("Browser", [.browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab, .reload, .addressBar, .zoomIn, .zoomOut]),
             ("Tasten", [.enter, .escape, .backspace, .tabKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll]),
             ("Medien", pick { if case .media = $0 { return true } else { return false } }),
-            ("DualSenseMac", [.onScreenKeyboard, .quickMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl, .cheatSheet, .nextProfile])
-        ]
+            ("DualSenseMac", [.onScreenKeyboard, .quickMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl, .cheatSheet, .nextProfile]),
+            ("Makros", engine.settings.macros.map { DesktopAction.macro(id: $0.id, name: $0.name) })
+        ].filter { !$0.1.isEmpty }
     }
 
     private func apply(_ action: DesktopAction, to button: ControllerButton, slot: EditingCombo.Slot) {
@@ -321,6 +347,206 @@ struct DesktopControlView: View {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         if panel.runModal() == .OK, let url = panel.url {
             apply(.openApp(path: url.path), to: button, slot: slot)
+        }
+    }
+
+    // MARK: Macros
+
+    private func editMacro(_ id: UUID, _ change: (inout Macro) -> Void) {
+        engine.update { s in
+            guard let i = s.macros.firstIndex(where: { $0.id == id }) else { return }
+            change(&s.macros[i])
+            s.syncMacroReferences()
+        }
+    }
+
+    private var macroCard: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Makros", systemImage: "wand.and.stars").font(.headline)
+                    Spacer()
+                    if let running = engine.runningMacroName {
+                        Label("läuft: \(running)", systemImage: "play.circle.fill").foregroundStyle(.green).font(.callout)
+                    }
+                    Menu("Vorlage") {
+                        ForEach(Macro.templates, id: \.name) { template in
+                            Button(template.name) {
+                                var m = template
+                                m.id = UUID()
+                                engine.update { $0.macros.append(m) }
+                                expandedMacro = m.id
+                            }
+                        }
+                    }
+                    .fixedSize()
+                    Button {
+                        let m = Macro(name: "Makro \(engine.settings.macros.count + 1)")
+                        engine.update { $0.macros.append(m) }
+                        expandedMacro = m.id
+                    } label: { Label("Neues Makro", systemImage: "plus") }
+                }
+                Text("Abfolgen aus Tastenkombis, Text, Pausen, Apps, Webseiten und Aktionen. Auf jede Taste legbar (Belegung → Makros), per Sprache startbar („Makro <Name>“) und erneut drücken = abbrechen. Aufnahme schneidet deine Tastatur und App-Wechsel mit – auch Controller-Shortcuts.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if engine.settings.macros.isEmpty {
+                    Text("Noch keine Makros.").foregroundStyle(.secondary)
+                }
+                ForEach(engine.settings.macros) { macro in
+                    macroRow(macro)
+                    Divider()
+                }
+            }
+            .padding(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func macroRow(_ macro: Macro) -> some View {
+        let isOpen = expandedMacro == macro.id
+        let isRecording = engine.recordingMacroID == macro.id
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button {
+                    expandedMacro = isOpen ? nil : macro.id
+                } label: {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right").frame(width: 14)
+                }
+                .buttonStyle(.borderless)
+                Image(systemName: "wand.and.stars").foregroundStyle(.purple)
+                Text(macro.name).font(.body.weight(.medium))
+                Text("\(macro.steps.count) Schritte").font(.caption).foregroundStyle(.secondary)
+                if !macro.voicePhrase.isEmpty {
+                    Label("„\(macro.voicePhrase)“", systemImage: "mic").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if isRecording {
+                    Button {
+                        engine.stopMacroRecording()
+                    } label: { Label("Stopp (\(engine.recordedStepCount))", systemImage: "stop.circle.fill") }
+                    .tint(.red)
+                } else {
+                    Button {
+                        engine.startMacroRecording(into: macro.id)
+                    } label: { Label("Aufnehmen", systemImage: "record.circle") }
+                    .disabled(engine.recordingMacroID != nil)
+                }
+                Button {
+                    engine.runMacro(id: macro.id, startDelay: 3)
+                } label: { Label("Test (3 s)", systemImage: "play.fill") }
+                .help("Startet nach 3 Sekunden – wechsle so lange zur Ziel-App")
+            }
+            if isOpen {
+                macroEditor(macro).padding(.leading, 22)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func macroEditor(_ macro: Macro) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("Name", text: Binding(
+                    get: { macro.name },
+                    set: { v in editMacro(macro.id) { $0.name = v } }
+                ))
+                .frame(maxWidth: 220)
+                TextField("Sprachbefehl (optional, z. B. „Feierabend“)", text: Binding(
+                    get: { macro.voicePhrase },
+                    set: { v in editMacro(macro.id) { $0.voicePhrase = v } }
+                ))
+                .frame(maxWidth: 300)
+                Spacer()
+                Button(role: .destructive) {
+                    if expandedMacro == macro.id { expandedMacro = nil }
+                    engine.update { s in
+                        s.macros.removeAll { $0.id == macro.id }
+                        s.syncMacroReferences()
+                    }
+                } label: { Label("Löschen", systemImage: "trash") }
+            }
+            ForEach(Array(macro.steps.enumerated()), id: \.offset) { index, step in
+                stepRow(macro: macro, index: index, step: step)
+            }
+            Menu {
+                Button("Tastenkombination…") {
+                    editingStepCombo = StepComboEdit(macroID: macro.id, index: nil, combo: KeyCombo(0, command: true))
+                }
+                Button("Text tippen") { editMacro(macro.id) { $0.steps.append(.text("")) } }
+                Button("Pause") { editMacro(macro.id) { $0.steps.append(.delay(milliseconds: 500)) } }
+                Button("App öffnen…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.application]
+                    panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                    if panel.runModal() == .OK, let url = panel.url {
+                        editMacro(macro.id) { $0.steps.append(.action(.openApp(path: url.path))); $0.steps.append(.delay(milliseconds: 800)) }
+                    }
+                }
+                Button("Webseite öffnen") { editMacro(macro.id) { $0.steps.append(.action(.openURL("https://"))) } }
+                Divider()
+                ForEach(menuSections, id: \.0) { section in
+                    Menu(section.0) {
+                        ForEach(section.1.filter { $0 != .none && $0 != .macro(id: macro.id, name: macro.name) }) { action in
+                            Button(action.displayName) { editMacro(macro.id) { $0.steps.append(.action(action)) } }
+                        }
+                    }
+                }
+            } label: {
+                Label("Schritt hinzufügen", systemImage: "plus.circle")
+            }
+            .fixedSize()
+        }
+    }
+
+    @ViewBuilder
+    private func stepRow(macro: Macro, index: Int, step: MacroStep) -> some View {
+        HStack(spacing: 8) {
+            Text("\(index + 1).").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 22, alignment: .trailing)
+            Image(systemName: step.symbol).frame(width: 18).foregroundStyle(.secondary)
+            switch step {
+            case .text(let text):
+                TextField("Text", text: Binding(
+                    get: { text },
+                    set: { v in editMacro(macro.id) { if $0.steps.indices.contains(index) { $0.steps[index] = .text(v) } } }
+                ))
+            case .delay(let ms):
+                Stepper(value: Binding(
+                    get: { ms },
+                    set: { v in editMacro(macro.id) { if $0.steps.indices.contains(index) { $0.steps[index] = .delay(milliseconds: v) } } }
+                ), in: 100...10_000, step: 100) {
+                    Text(String(format: "Pause %.1f s", Double(ms) / 1000)).monospacedDigit()
+                }
+                .fixedSize()
+            case .action(.openURL(let url)):
+                TextField("https://…", text: Binding(
+                    get: { url },
+                    set: { v in editMacro(macro.id) { if $0.steps.indices.contains(index) { $0.steps[index] = .action(.openURL(v)) } } }
+                ))
+            case .action(.keyCombo(let combo)):
+                Button("Tasten: \(combo.displayString)") {
+                    editingStepCombo = StepComboEdit(macroID: macro.id, index: index, combo: combo)
+                }
+            default:
+                Text(step.displayName)
+            }
+            Spacer(minLength: 4)
+            Button { moveStep(macro.id, index, by: -1) } label: { Image(systemName: "arrow.up") }
+                .buttonStyle(.borderless).disabled(index == 0)
+            Button { moveStep(macro.id, index, by: 1) } label: { Image(systemName: "arrow.down") }
+                .buttonStyle(.borderless).disabled(index == macro.steps.count - 1)
+            Button {
+                editMacro(macro.id) { if $0.steps.indices.contains(index) { $0.steps.remove(at: index) } }
+            } label: { Image(systemName: "minus.circle.fill") }
+                .buttonStyle(.borderless)
+        }
+    }
+
+    private func moveStep(_ id: UUID, _ index: Int, by offset: Int) {
+        editMacro(id) { m in
+            let target = index + offset
+            guard m.steps.indices.contains(index), m.steps.indices.contains(target) else { return }
+            m.steps.swapAt(index, target)
         }
     }
 
@@ -376,6 +602,12 @@ struct DesktopControlView: View {
                     }
                     .frame(width: 200)
                     Toggle("Danach Return drücken (Chats, Suche)", isOn: bind(\.voicePressEnter))
+                }
+                Toggle("Sprachbefehle ausführen statt tippen", isOn: bind(\.voiceCommandsEnabled))
+                if engine.settings.voiceCommandsEnabled {
+                    Text("Nur wenn der ganze Satz ein Befehl ist: „neuer Tab“, „Tab schließen“, „zurück“, „kopieren“, „einfügen“, „speichern“, „rückgängig“, „lauter“, „Pause“, „nächster Titel“, „Vollbild“, „Screenshot“ · „öffne Spotify“ / „öffne YouTube“ / „öffne spiegel punkt de“ · „suche nach …“ · „Makro <Name>“ oder eigener Sprachbefehl eines Makros. Alles andere wird normal getippt.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     Button("Modell wählen…") {

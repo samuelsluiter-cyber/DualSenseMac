@@ -36,6 +36,12 @@ final class DesktopControlEngine {
     let input = GamepadInputService()
     let synth = InputSynthesizer()
     let overlays = OverlayManager()
+    let macroRecorder = MacroRecorder()
+    /// Macro currently being recorded (nil = not recording) and its live step count for the UI.
+    private(set) var recordingMacroID: UUID?
+    private(set) var recordedStepCount = 0
+    private(set) var runningMacroName: String?
+    private var macroTask: Task<Void, Never>?
     let library = GameLibraryScanner()
     let unlock = UnlockService()
     let voice = VoiceInputService()
@@ -664,6 +670,131 @@ final class DesktopControlEngine {
         case .openApp(let path): launch(path: path)
         case .openURL(let string):
             if let url = URL(string: string) { NSWorkspace.shared.open(url) }
+        case .macro(let id, _): runMacro(id: id)
+        }
+    }
+
+    // MARK: Macros
+
+    /// Runs a macro; pressing its trigger again while it runs cancels it.
+    func runMacro(id: UUID, startDelay: Double = 0) {
+        if let task = macroTask {
+            task.cancel()
+            macroTask = nil
+            runningMacroName = nil
+            toast("Makro abgebrochen", symbol: "stop.circle")
+            return
+        }
+        guard let macro = settings.macros.first(where: { $0.id == id }) else { return }
+        guard accessibilityGranted else {
+            overlays.toast("Makros brauchen die Bedienungshilfen-Freigabe", symbol: "lock.fill", duration: 2.5)
+            return
+        }
+        guard !macro.steps.isEmpty else {
+            toast("Makro „\(macro.name)“ ist leer", symbol: "wand.and.stars")
+            return
+        }
+        runningMacroName = macro.name
+        toast("Makro: \(macro.name)", symbol: "wand.and.stars")
+        DiagLog.write("Makro startet: \(macro.name) (\(macro.steps.count) Schritte)")
+        macroTask = Task { @MainActor in
+            if startDelay > 0 { try? await Task.sleep(for: .seconds(startDelay)) }
+            await self.runSteps(macro.steps, depth: 0)
+            self.macroTask = nil
+            self.runningMacroName = nil
+        }
+    }
+
+    private func runSteps(_ steps: [MacroStep], depth: Int) async {
+        for step in steps {
+            if Task.isCancelled { return }
+            switch step {
+            case .delay(let ms):
+                try? await Task.sleep(for: .milliseconds(max(0, min(ms, 60_000))))
+            case .text(let text):
+                synth.type(text: text, maxUnitsPerEvent: 1)
+                try? await Task.sleep(for: .milliseconds(40))
+            case .action(.macro(let innerID, _)):
+                // Nested macros (max. 3 levels, no infinite loops)
+                guard depth < 3, let inner = settings.macros.first(where: { $0.id == innerID }) else { continue }
+                await runSteps(inner.steps, depth: depth + 1)
+            case .action(let action):
+                if action.isMomentary, let button = Self.mouseButton(for: action) {
+                    synth.click(button)
+                } else {
+                    perform(action)
+                }
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+        }
+    }
+
+    private static func mouseButton(for action: DesktopAction) -> CGMouseButton? {
+        switch action {
+        case .leftClick: return .left
+        case .rightClick: return .right
+        case .middleClick: return .center
+        default: return nil
+        }
+    }
+
+    /// Starts recording keystrokes/app switches into the given macro (replaces its steps on stop).
+    func startMacroRecording(into id: UUID) {
+        guard accessibilityGranted else {
+            overlays.toast("Aufnahme braucht die Bedienungshilfen-Freigabe", symbol: "lock.fill", duration: 2.5)
+            return
+        }
+        if recordingMacroID != nil { stopMacroRecording() }
+        recordingMacroID = id
+        recordedStepCount = 0
+        macroRecorder.onChange = { [weak self] in
+            guard let self else { return }
+            self.recordedStepCount = self.macroRecorder.steps.count
+        }
+        macroRecorder.start()
+        overlays.toast("Makro-Aufnahme läuft – wechsle zur Ziel-App und leg los", symbol: "record.circle", duration: 3)
+    }
+
+    func stopMacroRecording() {
+        guard let id = recordingMacroID else { return }
+        let steps = macroRecorder.stop()
+        recordingMacroID = nil
+        recordedStepCount = 0
+        if !steps.isEmpty {
+            update { s in
+                if let i = s.macros.firstIndex(where: { $0.id == id }) { s.macros[i].steps = steps }
+            }
+        }
+        overlays.toast("Aufnahme gestoppt: \(steps.count) Schritte", symbol: "stop.circle", duration: 2)
+    }
+
+    // MARK: Voice commands
+
+    /// Executes a recognized voice command. Returns a short label for the HUD, or nil if it couldn't be done
+    /// (the caller then types the text instead).
+    private func executeVoiceCommand(_ command: VoiceCommand) -> String? {
+        switch command {
+        case .action(let action):
+            perform(action)
+            return action.shortLabel
+        case .runMacro(let id):
+            let name = settings.macros.first(where: { $0.id == id })?.name ?? "Makro"
+            runMacro(id: id)
+            return "Makro: \(name)"
+        case .open(let name):
+            if let url = AppFinder.find(name) {
+                launch(path: url.path)
+                return "Öffne \(url.deletingPathExtension().lastPathComponent)"
+            }
+            if let site = VoiceCommandParser.websiteURL(for: name) {
+                NSWorkspace.shared.open(site)
+                return "Öffne \(site.host ?? name)"
+            }
+            return nil
+        case .webSearch(let query):
+            guard let url = VoiceCommandParser.searchURL(for: query) else { return nil }
+            NSWorkspace.shared.open(url)
+            return "Suche: \(query)"
         }
     }
 
@@ -1054,6 +1185,13 @@ final class DesktopControlEngine {
                     return
                 }
                 self.lastTranscript = text
+                if typeResult && s.voiceCommandsEnabled,
+                   let command = VoiceCommandParser.parse(text, macros: s.macros),
+                   let label = self.executeVoiceCommand(command) {
+                    DiagLog.write("Sprachbefehl: \(command) → \(label)")
+                    self.overlays.toast("⌘ \(label)", symbol: "command.circle.fill", duration: 1.8)
+                    return
+                }
                 if typeResult && self.accessibilityGranted {
                     let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
                     DiagLog.write("Füge ein in: \(front)")
