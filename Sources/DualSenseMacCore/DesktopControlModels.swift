@@ -474,8 +474,6 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public var scrollCurve: Double
     /// Pixels per second at full trigger pull for analog trigger scrolling.
     public var triggerScrollSpeed: Double
-    /// Mouse-wheel notches per second at full trigger pull.
-    public var triggerNotchRate: Double
     /// Bumped when defaults change in a way that should migrate old files once.
     public var settingsVersion: Int
     /// Unlock the Mac from the lock screen with a secret controller sequence (password lives in the Keychain).
@@ -532,8 +530,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         rimAcceleration: Double = 0.6,
         scrollSpeed: Double = 700,
         scrollCurve: Double = 2.4,
-        triggerScrollSpeed: Double = 900,
-        triggerNotchRate: Double = 8,
+        triggerScrollSpeed: Double = 600,
         settingsVersion: Int = DesktopControlSettings.currentVersion,
         unlockEnabled: Bool = false,
         unlockSequence: [ControllerButton] = [.dpadUp, .dpadUp, .dpadDown, .dpadDown, .cross],
@@ -570,7 +567,6 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.scrollSpeed = scrollSpeed
         self.scrollCurve = scrollCurve
         self.triggerScrollSpeed = triggerScrollSpeed
-        self.triggerNotchRate = triggerNotchRate
         self.settingsVersion = settingsVersion
         self.unlockEnabled = unlockEnabled
         self.unlockSequence = unlockSequence
@@ -612,7 +608,6 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         scrollSpeed = try c.decodeIfPresent(Double.self, forKey: .scrollSpeed) ?? d.scrollSpeed
         scrollCurve = try c.decodeIfPresent(Double.self, forKey: .scrollCurve) ?? d.scrollCurve
         triggerScrollSpeed = try c.decodeIfPresent(Double.self, forKey: .triggerScrollSpeed) ?? d.triggerScrollSpeed
-        triggerNotchRate = try c.decodeIfPresent(Double.self, forKey: .triggerNotchRate) ?? d.triggerNotchRate
         settingsVersion = try c.decodeIfPresent(Int.self, forKey: .settingsVersion) ?? 1
         unlockEnabled = try c.decodeIfPresent(Bool.self, forKey: .unlockEnabled) ?? d.unlockEnabled
         unlockSequence = try c.decodeIfPresent([ControllerButton].self, forKey: .unlockSequence) ?? d.unlockSequence
@@ -644,7 +639,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         migrate()
     }
 
-    public static let currentVersion = 3
+    public static let currentVersion = 4
 
     /// One-time upgrades of old settings files.
     private mutating func migrate() {
@@ -659,6 +654,10 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         if settingsVersion < 3 {
             // v3: trigger scrolling was far too fast at 2400 px/s
             if triggerScrollSpeed > 1200 { triggerScrollSpeed = 900 }
+        }
+        if settingsVersion < 4 {
+            // v4: smooth trackpad scrolling – calmer default
+            if triggerScrollSpeed > 700 { triggerScrollSpeed = 600 }
         }
         settingsVersion = Self.currentVersion
     }
@@ -721,15 +720,6 @@ public enum UnlockSequenceMatcher {
 // MARK: - Stick math
 
 public enum StickMath {
-    /// Trigger pull (0…1) → mouse-wheel notches per second. Light pull ≈ 1.5/s (calm reading), full = maxRate.
-    public static func triggerNotchRate(value: Double, maxRate: Double) -> Double {
-        let dead = 0.08
-        guard value > dead else { return 0 }
-        let t = min(1, (value - dead) / (1 - dead))
-        let minRate = min(1.5, maxRate)
-        return minRate + pow(t, 1.6) * (maxRate - minRate)
-    }
-
     /// Trigger pull (0…1) → scroll pixels per second. Small dead zone, curved so light pressure is fine-grained.
     public static func triggerScrollSpeed(value: Double, maxSpeed: Double) -> Double {
         let dead = 0.06
