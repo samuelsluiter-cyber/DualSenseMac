@@ -416,7 +416,7 @@ public struct ButtonBinding: Codable, Equatable, Identifiable, Sendable {
         ButtonBinding(.create, tap: .escape, hold: .screenshotTool, layer: .cheatSheet),
         ButtonBinding(.ps, tap: .showDesktop, hold: .toggleGameMode, layer: .quickMenu),
         ButtonBinding(.touchpadClick, tap: .leftClick, layer: .rightClick),
-        ButtonBinding(.mute, tap: .voiceInput, hold: .media(.mute), layer: .media(.playPause))
+        ButtonBinding(.mute, tap: .voiceInput, layer: .media(.playPause))
     ]
 }
 

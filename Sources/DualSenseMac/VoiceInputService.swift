@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import CoreAudio
 import AudioToolbox
+import DualSenseMacCore
 
 /// Push-to-talk speech input that runs fully on-device with whisper.cpp (no Apple dictation, no cloud).
 /// Records the microphone as 16 kHz mono WAV, transcribes with `whisper-cli`, returns plain text.
@@ -89,6 +90,13 @@ final class VoiceInputService {
         if !Self.micAuthorized {
             guard await Self.requestMic() else { throw VoiceError.noMicPermission }
         }
+        try startRecording(deviceUID: deviceUID)
+    }
+
+    /// Synchronous recording start once microphone authorization is already granted.
+    func startRecording(deviceUID: String = "") throws {
+        guard state == .idle else { return }
+        guard Self.micAuthorized else { throw VoiceError.noMicPermission }
         let recorder = QueueRecorder()
         // AudioQueue records straight from the chosen device and converts to 16 kHz mono itself –
         // robust against device/format switches (AirPods ⇄ USB mic) that break AVAudioEngine.
@@ -116,18 +124,36 @@ final class VoiceInputService {
         guard state == .recording, let url = recordingURL, let recorder else { return "" }
         levelTimer?.invalidate()
         levelTimer = nil
-        let pcm = recorder.stop()
-        peakLevel = max(peakLevel, recorder.peakRMS)
+        let result = recorder.stop()
+        let rawPeakRMS = max(peakLevel, result.peakRMS)
+        peakLevel = rawPeakRMS
         self.recorder = nil
         level = 0
-        try QueueRecorder.writeWAV(pcm: pcm, sampleRate: 16_000, to: url)
         let duration = ProcessInfo.processInfo.systemUptime - startedAt
-        defer { try? FileManager.default.removeItem(at: url) }
+        let rawPeakSample = VoiceAudioDSP.peakAmplitude(int16PCM: result.pcm)
+        let convNote = result.converterError != 0 ? " · ConverterError \(result.converterError)" : ""
 
-        guard duration > 0.35, peakLevel >= Self.silenceThreshold else {
+        guard VoiceAudioDSP.shouldAcceptRecording(
+            duration: duration,
+            rawPeakRMS: rawPeakRMS,
+            minDuration: 0.35,
+            silenceThreshold: Self.silenceThreshold
+        ) else {
+            DiagLog.write(
+                "Aufnahme verworfen · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Roh-Peak-RMS: \(String(format: "%.4f", rawPeakRMS)) (Schwelle \(Self.silenceThreshold)) · Roh-Peak: \(String(format: "%.4f", rawPeakSample))\(convNote)"
+            )
             state = .idle
             return ""
         }
+
+        let normalized = VoiceAudioDSP.normalizeInt16PCM(result.pcm, targetPeak: 0.5, maxGain: 20.0)
+        DiagLog.write(
+            "Aufnahme bereit · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Roh-Peak-RMS: \(String(format: "%.4f", rawPeakRMS)) · Roh-Peak: \(String(format: "%.4f", normalized.rawPeak)) · Verstärkung: \(String(format: "%.1f", normalized.gain))×\(convNote)"
+        )
+
+        try QueueRecorder.writeWAV(pcm: normalized.pcm, sampleRate: result.sampleRate, to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
         guard let cli = Self.cliPath else { state = .idle; throw VoiceError.noWhisper }
         guard let model = (modelPath?.isEmpty == false ? modelPath : nil) ?? Self.findModel(),
               FileManager.default.fileExists(atPath: model) else {
@@ -227,47 +253,149 @@ final class VoiceInputService {
 
 /// Records 16 kHz mono Int16 PCM with AudioQueue from a specific device (by CoreAudio UID).
 final class QueueRecorder: @unchecked Sendable {
+    struct RecordingResult: Sendable {
+        let pcm: Data
+        let sampleCount: Int
+        let peakRMS: Float
+        let sampleRate: Int
+        let activeDeviceDescription: String
+        let converterError: UInt32
+    }
+
     private var queue: AudioQueueRef?
     private let lock = NSLock()
     private var pcm = Data()
     private var running = false
     private var _currentRMS: Float = 0
     private var _peakRMS: Float = 0
+    private var actualSampleRate: Int = 16_000
+    private var activeDeviceDescription: String = "unbekannt"
 
     var currentRMS: Float { lock.lock(); defer { lock.unlock() }; return _currentRMS }
     var peakRMS: Float { lock.lock(); defer { lock.unlock() }; return _peakRMS }
 
+    deinit {
+        _ = stop()
+    }
+
     func start(deviceUID: String) throws {
+        try startInternal(deviceUID: deviceUID, allowFallback: !deviceUID.isEmpty)
+    }
+
+    private func startInternal(deviceUID: String, allowFallback: Bool) throws {
         var format = AudioStreamBasicDescription(
-            mSampleRate: 16_000, mFormatID: kAudioFormatLinearPCM,
+            mSampleRate: 16_000,
+            mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
-            mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2,
-            mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+            mBytesPerPacket: 2,
+            mFramesPerPacket: 1,
+            mBytesPerFrame: 2,
+            mChannelsPerFrame: 1,
+            mBitsPerChannel: 16,
+            mReserved: 0
+        )
         var q: AudioQueueRef?
         let context = Unmanaged.passUnretained(self).toOpaque()
-        var status = AudioQueueNewInput(&format, { userData, queue, buffer, _, _, _ in
+        let newStatus = AudioQueueNewInput(&format, { userData, queue, buffer, _, _, _ in
             guard let userData else { return }
             let recorder = Unmanaged<QueueRecorder>.fromOpaque(userData).takeUnretainedValue()
             recorder.consume(buffer)
-            if recorder.isRunning { AudioQueueEnqueueBuffer(queue, buffer, 0, nil) }
-        }, context, nil, nil, 0, &q)
-        guard status == noErr, let q else { throw VoiceInputService.VoiceError.noMicrophone }
-        if !deviceUID.isEmpty, AudioInputDevices.all().contains(where: { $0.uid == deviceUID }) {
-            var uid = deviceUID as CFString
-            status = AudioQueueSetProperty(q, kAudioQueueProperty_CurrentDevice, &uid, UInt32(MemoryLayout<CFString>.size))
-            // If that fails we silently keep the system default input.
-        }
-        for _ in 0..<3 {
-            var buffer: AudioQueueBufferRef?
-            if AudioQueueAllocateBuffer(q, 3_200, &buffer) == noErr, let buffer {
-                AudioQueueEnqueueBuffer(q, buffer, 0, nil)
+            if recorder.isRunning {
+                let st = AudioQueueEnqueueBuffer(queue, buffer, 0, nil)
+                if st != noErr {
+                    DiagLog.write("AudioQueueEnqueueBuffer (Callback) FEHLER: \(QueueRecorder.formatStatus(st))")
+                }
             }
-        }
-        lock.lock(); running = true; lock.unlock()
-        guard AudioQueueStart(q, nil) == noErr else {
-            AudioQueueDispose(q, true)
+        }, context, nil, nil, 0, &q)
+        guard newStatus == noErr, let q else {
+            DiagLog.write("AudioQueueNewInput FEHLER: \(Self.formatStatus(newStatus))")
             throw VoiceInputService.VoiceError.noMicrophone
         }
+
+        let devices = AudioInputDevices.all()
+        var usedFallback = false
+        if !deviceUID.isEmpty {
+            if let requested = devices.first(where: { $0.uid == deviceUID }) {
+                let cfUID = deviceUID as CFString
+                let setStatus = withExtendedLifetime(cfUID) {
+                    var unmanaged: Unmanaged<CFString>? = Unmanaged.passUnretained(cfUID)
+                    return AudioQueueSetProperty(
+                        q,
+                        kAudioQueueProperty_CurrentDevice,
+                        &unmanaged,
+                        UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+                    )
+                }
+                if setStatus != noErr {
+                    DiagLog.write("AudioQueue CurrentDevice FEHLER (\(Self.formatStatus(setStatus))) für „\(requested.name)“ [\(deviceUID)] → Fallback auf Systemstandard")
+                    var nilUID: Unmanaged<CFString>? = nil
+                    _ = AudioQueueSetProperty(q, kAudioQueueProperty_CurrentDevice, &nilUID, UInt32(MemoryLayout<Unmanaged<CFString>?>.size))
+                    usedFallback = true
+                }
+            } else {
+                DiagLog.write("AudioQueue: gewähltes Mikrofon nicht verbunden [\(deviceUID)] → Fallback auf Systemstandard")
+                usedFallback = true
+            }
+        }
+
+        var enqueued = 0
+        for _ in 0..<3 {
+            var buffer: AudioQueueBufferRef?
+            let allocStatus = AudioQueueAllocateBuffer(q, 3_200, &buffer)
+            guard allocStatus == noErr, let buffer else {
+                DiagLog.write("AudioQueueAllocateBuffer FEHLER: \(Self.formatStatus(allocStatus))")
+                continue
+            }
+            let enqueueStatus = AudioQueueEnqueueBuffer(q, buffer, 0, nil)
+            if enqueueStatus == noErr {
+                enqueued += 1
+            } else {
+                DiagLog.write("AudioQueueEnqueueBuffer FEHLER: \(Self.formatStatus(enqueueStatus))")
+            }
+        }
+        guard enqueued > 0 else {
+            AudioQueueDispose(q, true)
+            if allowFallback && !usedFallback {
+                DiagLog.write("AudioQueue: keine Puffer eingereiht → Fallback auf Systemstandard")
+                try startInternal(deviceUID: "", allowFallback: false)
+                return
+            }
+            throw VoiceInputService.VoiceError.noMicrophone
+        }
+
+        lock.lock()
+        pcm.removeAll(keepingCapacity: true)
+        _currentRMS = 0
+        _peakRMS = 0
+        running = true
+        lock.unlock()
+
+        let startStatus = AudioQueueStart(q, nil)
+        guard startStatus == noErr else {
+            lock.lock(); running = false; lock.unlock()
+            AudioQueueDispose(q, true)
+            if allowFallback && !usedFallback {
+                DiagLog.write("AudioQueueStart FEHLER (\(Self.formatStatus(startStatus))) für [\(deviceUID)] → Fallback auf Systemstandard")
+                try startInternal(deviceUID: "", allowFallback: false)
+                return
+            }
+            DiagLog.write("AudioQueueStart FEHLER (\(Self.formatStatus(startStatus)))")
+            throw VoiceInputService.VoiceError.noMicrophone
+        }
+
+        let active = Self.readActiveDevice(queue: q, knownDevices: devices)
+        let hwRate = Self.readDeviceSampleRate(queue: q)
+        let hwChannels = Self.readDeviceChannels(queue: q)
+        let queueFmt = Self.readStreamDescription(queue: q)
+        actualSampleRate = (queueFmt.mSampleRate >= 8_000) ? Int(queueFmt.mSampleRate.rounded()) : 16_000
+        activeDeviceDescription = active.description
+
+        if !deviceUID.isEmpty && !usedFallback && active.uid != deviceUID {
+            DiagLog.write("AudioQueue WARNUNG: angefordert [\(deviceUID)], aktiv ist jedoch \(active.description)")
+        }
+        let hwInfo = hwRate > 0 ? "\(Int(hwRate.rounded())) Hz / \(hwChannels) ch" : "unbekannt"
+        DiagLog.write("AudioQueue gestartet · Gerät: \(active.description) · HW \(hwInfo) · Queue \(actualSampleRate) Hz / \(queueFmt.mChannelsPerFrame) ch / \(queueFmt.mBitsPerChannel)-bit")
+
         queue = q
     }
 
@@ -291,16 +419,75 @@ final class QueueRecorder: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Stops and returns the recorded PCM.
-    func stop() -> Data {
+    /// Stops and returns the recorded raw PCM together with diagnostics.
+    func stop() -> RecordingResult {
         lock.lock(); running = false; lock.unlock()
+        var converterError: UInt32 = 0
         if let queue {
+            var errSize = UInt32(MemoryLayout<UInt32>.size)
+            _ = AudioQueueGetProperty(queue, kAudioQueueProperty_ConverterError, &converterError, &errSize)
             AudioQueueStop(queue, true)
             AudioQueueDispose(queue, true)
         }
         queue = nil
         lock.lock(); defer { lock.unlock() }
-        return pcm
+        return RecordingResult(
+            pcm: pcm,
+            sampleCount: pcm.count / 2,
+            peakRMS: _peakRMS,
+            sampleRate: actualSampleRate,
+            activeDeviceDescription: activeDeviceDescription,
+            converterError: converterError
+        )
+    }
+
+    private static func readActiveDevice(queue: AudioQueueRef, knownDevices: [AudioInputDevices.Device]) -> (uid: String?, description: String) {
+        var rawUID: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        let status = AudioQueueGetProperty(queue, kAudioQueueProperty_CurrentDevice, &rawUID, &size)
+        if status == noErr, let uid = rawUID?.takeRetainedValue() as String?, !uid.isEmpty {
+            if let dev = knownDevices.first(where: { $0.uid == uid }) {
+                return (uid, "\(dev.name) [\(uid)]")
+            }
+            return (uid, "[\(uid)]")
+        }
+        if let def = AudioInputDevices.defaultInput() {
+            return (def.uid, "Systemstandard → \(def.name) [\(def.uid)]")
+        }
+        return (nil, status == noErr ? "Systemstandard" : "unbekannt (\(formatStatus(status)))")
+    }
+
+    private static func readDeviceSampleRate(queue: AudioQueueRef) -> Float64 {
+        var rate: Float64 = 0
+        var size = UInt32(MemoryLayout<Float64>.size)
+        return AudioQueueGetProperty(queue, kAudioQueueDeviceProperty_SampleRate, &rate, &size) == noErr ? rate : 0
+    }
+
+    private static func readDeviceChannels(queue: AudioQueueRef) -> UInt32 {
+        var channels: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioQueueGetProperty(queue, kAudioQueueDeviceProperty_NumberChannels, &channels, &size) == noErr ? channels : 0
+    }
+
+    private static func readStreamDescription(queue: AudioQueueRef) -> AudioStreamBasicDescription {
+        var desc = AudioStreamBasicDescription()
+        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        _ = AudioQueueGetProperty(queue, kAudioQueueProperty_StreamDescription, &desc, &size)
+        return desc
+    }
+
+    private static func formatStatus(_ status: OSStatus) -> String {
+        let u = UInt32(bitPattern: status)
+        let bytes = [
+            UInt8((u >> 24) & 0xFF),
+            UInt8((u >> 16) & 0xFF),
+            UInt8((u >> 8) & 0xFF),
+            UInt8(u & 0xFF)
+        ]
+        if bytes.allSatisfy({ $0 >= 32 && $0 <= 126 }), let fourCC = String(bytes: bytes, encoding: .ascii) {
+            return "OSStatus \(status) ('\(fourCC)')"
+        }
+        return "OSStatus \(status)"
     }
 
     static func writeWAV(pcm: Data, sampleRate: Int, to url: URL) throws {
@@ -344,6 +531,19 @@ enum AudioInputDevices {
             guard inputChannels(id) > 0 else { return nil }
             return Device(id: id, uid: string(id, kAudioDevicePropertyDeviceUID), name: string(id, kAudioObjectPropertyName))
         }
+    }
+
+    static func defaultInput() -> Device? {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var deviceID: AudioDeviceID = kAudioObjectUnknown
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &deviceID) == noErr,
+              deviceID != kAudioObjectUnknown else { return nil }
+        return Device(id: deviceID, uid: string(deviceID, kAudioDevicePropertyDeviceUID), name: string(deviceID, kAudioObjectPropertyName))
     }
 
     private static func inputChannels(_ id: AudioDeviceID) -> Int {
