@@ -125,4 +125,90 @@ struct DesktopControlTests {
         let back = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(s))
         #expect(back.gamePSTap == .media(.playPause))
     }
+
+    @Test("Voice Push-to-Talk startet sofort beim Drücken – auch bei altem Hold-Binding")
+    func voiceImmediatePressPolicy() {
+        let muteDefault = ButtonBinding.defaults.first { $0.button == .mute }!
+        #expect(muteDefault.tap == .voiceInput)
+        #expect(muteDefault.hold == .none)
+
+        // Saved JSON from older version may still have hold: .media(.mute) on Mute or any other button
+        for button in [ControllerButton.mute, .l3, .dpadDown] {
+            let legacy = ButtonBinding(button, tap: .voiceInput, hold: .media(.mute), layer: .media(.playPause))
+            #expect(VoicePushToTalkPolicy.shouldStartImmediatelyOnPress(binding: legacy))
+            #expect(!VoicePushToTalkPolicy.shouldTriggerHold(binding: legacy, hasActiveMomentary: true))
+            #expect(!VoicePushToTalkPolicy.shouldTriggerHold(binding: legacy, hasActiveMomentary: false))
+        }
+
+        // Normal button with hold still waits for hold / release
+        let options = ButtonBinding(.options, tap: .spotlight, hold: .fullscreen)
+        #expect(!VoicePushToTalkPolicy.shouldStartImmediatelyOnPress(binding: options))
+        #expect(VoicePushToTalkPolicy.shouldTriggerHold(binding: options, hasActiveMomentary: false))
+    }
+
+    @Test("Voice Push-to-Talk (>= 0.4 s) vs. Toggle (< 0.4 s) auf mute, l3, dpadDown")
+    func voiceTriggerMachinePushToTalkAndToggle() {
+        for button in [ControllerButton.mute, .l3, .dpadDown] {
+            var machine = VoiceTriggerMachine()
+
+            // Push-to-talk: press starts, hold >= 0.4 s, release stops
+            #expect(machine.handlePress(button: button, isRecording: false, isBusy: false, now: 10.0) == .startRecording)
+            if case .stopRecording(let held) = machine.handleRelease(button: button, now: 10.4) {
+                #expect(abs(held - 0.4) < 1e-6)
+            } else {
+                Issue.record("Expected push-to-talk stop for >= 0.4 s hold on \(button.rawValue)")
+            }
+            // Extra release is ignored
+            #expect(machine.handleRelease(button: button, now: 11.0) == .ignore)
+
+            // Short tap (< 0.4 s): toggle keeps recording until next press
+            #expect(machine.handlePress(button: button, isRecording: false, isBusy: false, now: 20.0) == .startRecording)
+            if case .keepRecordingToggle(let held) = machine.handleRelease(button: button, now: 20.15) {
+                #expect(abs(held - 0.15) < 1e-6)
+            } else {
+                Issue.record("Expected toggle keep-recording for short tap on \(button.rawValue)")
+            }
+
+            // Next press stops recording; releasing that stop-press (even after > 0.4 s) must be ignored
+            #expect(machine.handlePress(button: button, isRecording: true, isBusy: false, now: 23.0) == .stopRecording)
+            #expect(machine.handleRelease(button: button, now: 23.8) == .ignore)
+        }
+    }
+
+    @Test("VoiceAudioDSP normalisiert leise Aufnahme auf Peak ~0.5 (max. 20x) und wendet Schwelle auf Roh-Peak an")
+    func voiceAudioNormalizationAndSilenceGate() {
+        func makePCM(_ samples: [Int16]) -> Data {
+            var data = Data(capacity: samples.count * 2)
+            for s in samples {
+                var le = s.littleEndian
+                withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+            }
+            return data
+        }
+
+        // Silence gate checks RAW peak RMS (0.0015) before normalization
+        #expect(!VoiceAudioDSP.shouldAcceptRecording(duration: 1.0, rawPeakRMS: 0.0014))
+        #expect(!VoiceAudioDSP.shouldAcceptRecording(duration: 0.30, rawPeakRMS: 0.05))
+        #expect(VoiceAudioDSP.shouldAcceptRecording(duration: 1.0, rawPeakRMS: 0.0015))
+
+        // Quiet signal: peak 0.05 (1638) -> gain 10x -> peak ~0.5
+        let quiet = makePCM([0, 1638, -1638, 819])
+        let normQuiet = VoiceAudioDSP.normalizeInt16PCM(quiet, targetPeak: 0.5, maxGain: 20.0)
+        #expect(abs(normQuiet.gain - 10.0) < 0.02)
+        let newPeak = VoiceAudioDSP.peakAmplitude(int16PCM: normQuiet.pcm)
+        #expect(abs(newPeak - 0.5) < 0.005)
+
+        // Very quiet signal: peak 0.01 (328) -> capped at maxGain 20x -> peak ~0.2
+        let veryQuiet = makePCM([328, -328])
+        let normVeryQuiet = VoiceAudioDSP.normalizeInt16PCM(veryQuiet, targetPeak: 0.5, maxGain: 20.0)
+        #expect(abs(normVeryQuiet.gain - 20.0) < 1e-5)
+        let cappedPeak = VoiceAudioDSP.peakAmplitude(int16PCM: normVeryQuiet.pcm)
+        #expect(abs(cappedPeak - 0.2) < 0.005)
+
+        // Already loud signal (including Int16.min safety): untouched, gain 1.0
+        let loud = makePCM([Int16.min, 20_000, -10_000])
+        let normLoud = VoiceAudioDSP.normalizeInt16PCM(loud, targetPeak: 0.5, maxGain: 20.0)
+        #expect(normLoud.gain == 1.0)
+        #expect(normLoud.pcm == loud)
+    }
 }

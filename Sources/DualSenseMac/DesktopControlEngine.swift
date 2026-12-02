@@ -42,7 +42,9 @@ final class DesktopControlEngine {
     private(set) var voiceState: VoiceInputService.State = .idle
     private(set) var lastTranscript: String = ""
     private(set) var voiceError: String?
-    private var voicePressedAt: TimeInterval = 0
+    private var voiceTrigger = VoiceTriggerMachine()
+    private var voiceStarting = false
+    private var voicePendingStop = false
     /// Buttons read straight from the DualSense HID report (PS, mute) – merged into every snapshot.
     var hidButtons: Set<ControllerButton> = []
     /// Live view of pressed buttons for the settings tab (only updated on change).
@@ -297,7 +299,7 @@ final class DesktopControlEngine {
         for b in justReleased where consumed.contains(b) {
             consumed.remove(b)
             skipRelease.insert(b)
-            if let momentary = activeMomentary.removeValue(forKey: b) { end(momentary) }
+            if let momentary = activeMomentary.removeValue(forKey: b) { end(momentary, button: b) }
             pressStart[b] = nil
             holdFired.remove(b)
             repeatAction[b] = nil
@@ -471,7 +473,7 @@ final class DesktopControlEngine {
                 if button == .touchpadClick && snap.touch2 != nil && !layerHeld {
                     touchClickWasTwoFinger = true
                     activeMomentary[button] = .rightClick
-                    begin(.rightClick)
+                    begin(.rightClick, button: button)
                     continue
                 }
 
@@ -486,7 +488,7 @@ final class DesktopControlEngine {
                     layerUsed = true
                 }
 
-                if binding.hold == .none {
+                if VoicePushToTalkPolicy.shouldStartImmediatelyOnPress(binding: binding) {
                     if handledPSReturn(button) { continue }
                     fire(binding.tap, button: button, now: now, isMomentaryStart: true)
                 }
@@ -495,7 +497,8 @@ final class DesktopControlEngine {
 
             if snap.pressed.contains(button) {
                 // Hold detection
-                if binding.hold != .none, button != desktopLayerButton, !holdFired.contains(button),
+                if VoicePushToTalkPolicy.shouldTriggerHold(binding: binding, hasActiveMomentary: activeMomentary[button] != nil),
+                   button != desktopLayerButton, !holdFired.contains(button),
                    let start = pressStart[button], now - start >= settings.holdThreshold {
                     holdFired.insert(button)
                     // isMomentaryStart: true so a held mouse-button action is released again on button-up
@@ -519,7 +522,7 @@ final class DesktopControlEngine {
                 }
 
                 if let momentary = activeMomentary.removeValue(forKey: button) {
-                    end(momentary)
+                    end(momentary, button: button)
                     if button == .touchpadClick { touchClickWasTwoFinger = false }
                     continue
                 }
@@ -527,16 +530,16 @@ final class DesktopControlEngine {
                 if button == desktopLayerButton {
                     if !layerUsed, let start = pressStart[button], now - start < 0.6 {
                         fire(binding.tap, button: button, now: now, isMomentaryStart: false)
-                        if binding.tap.isMomentary { end(binding.tap) }
+                        if binding.tap.isMomentary && binding.tap != .voiceInput { end(binding.tap, button: button) }
                     }
                     layerUsed = false
                     continue
                 }
 
-                if binding.hold != .none && !holdFired.contains(button) {
+                if binding.hold != .none && binding.tap != .voiceInput && !holdFired.contains(button) {
                     if handledPSReturn(button) { continue }
                     fire(binding.tap, button: button, now: now, isMomentaryStart: false)
-                    if binding.tap.isMomentary { end(binding.tap) }
+                    if binding.tap.isMomentary && binding.tap != .voiceInput { end(binding.tap, button: button) }
                 }
             }
         }
@@ -551,7 +554,7 @@ final class DesktopControlEngine {
         guard action != .none else { return }
         if action.isMomentary {
             if action == .precisionCursor || action == .turboCursor { return } // analog, handled in sticks
-            begin(action)
+            begin(action, button: button)
             if isMomentaryStart { activeMomentary[button] = action }
             return
         }
@@ -562,9 +565,9 @@ final class DesktopControlEngine {
         }
     }
 
-    private func begin(_ action: DesktopAction) {
+    private func begin(_ action: DesktopAction, button: ControllerButton) {
         switch action {
-        case .voiceInput: voiceBegin()
+        case .voiceInput: voiceBegin(for: button)
         case .leftClick: synth.mouseButton(.left, down: true); haptic()
         case .rightClick: synth.mouseButton(.right, down: true); haptic()
         case .middleClick: synth.mouseButton(.center, down: true); haptic()
@@ -572,9 +575,9 @@ final class DesktopControlEngine {
         }
     }
 
-    private func end(_ action: DesktopAction) {
+    private func end(_ action: DesktopAction, button: ControllerButton) {
         switch action {
-        case .voiceInput: voiceEnd()
+        case .voiceInput: voiceEnd(for: button)
         case .leftClick: synth.mouseButton(.left, down: false)
         case .rightClick: synth.mouseButton(.right, down: false)
         case .middleClick: synth.mouseButton(.center, down: false)
@@ -958,49 +961,85 @@ final class DesktopControlEngine {
 
     // MARK: Voice input (local Whisper)
 
-    /// Press: start recording – or, if a tap-started recording is running, finish it.
-    private func voiceBegin() {
-        DiagLog.write("voiceBegin · state \(voice.state) · Mikro-UID \(settings.voiceInputDeviceUID.isEmpty ? "Standard" : settings.voiceInputDeviceUID)")
-        switch voice.state {
-        case .recording:
+    /// Press: start recording immediately – or, if a recording is already running, stop & transcribe it.
+    private func voiceBegin(for button: ControllerButton? = nil) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let label = button?.rawValue ?? "ui"
+        DiagLog.write("voiceBegin (\(label)) · state \(voice.state) · Mikro-UID \(settings.voiceInputDeviceUID.isEmpty ? "Standard" : settings.voiceInputDeviceUID)")
+        switch voiceTrigger.handlePress(
+            button: button,
+            isRecording: voice.state == .recording,
+            isBusy: voice.state == .transcribing || voiceStarting,
+            now: now
+        ) {
+        case .stopRecording:
             finishVoice(typeResult: true)
-        case .transcribing:
+        case .ignore:
             return
-        case .idle:
-            voicePressedAt = ProcessInfo.processInfo.systemUptime
+        case .startRecording:
             voiceError = nil
-            Task { @MainActor in
+            voicePendingStop = false
+            if VoiceInputService.micAuthorized {
                 do {
-                    try await self.voice.start(deviceUID: self.settings.voiceInputDeviceUID)
+                    try voice.startRecording(deviceUID: settings.voiceInputDeviceUID)
                     DiagLog.write("Aufnahme läuft")
-                    self.voiceState = .recording
-                    self.haptic(strong: true)
-                    self.overlays.toast("Ich höre zu …  (loslassen oder nochmal drücken = fertig)", symbol: "mic.fill", duration: 120)
+                    voiceState = .recording
+                    haptic(strong: true)
+                    overlays.toast("Ich höre zu …  (loslassen oder nochmal drücken = fertig)", symbol: "mic.fill", duration: 120)
                 } catch {
+                    voiceTrigger.reset()
                     DiagLog.write("Aufnahme-Start FEHLER: \(error.localizedDescription)")
-                    self.voiceError = error.localizedDescription
-                    self.overlays.toast(error.localizedDescription, symbol: "mic.slash.fill", duration: 3.5)
+                    voiceError = error.localizedDescription
+                    overlays.toast(error.localizedDescription, symbol: "mic.slash.fill", duration: 3.5)
+                }
+            } else {
+                voiceStarting = true
+                Task { @MainActor in
+                    defer { self.voiceStarting = false }
+                    do {
+                        try await self.voice.start(deviceUID: self.settings.voiceInputDeviceUID)
+                        DiagLog.write("Aufnahme läuft")
+                        self.voiceState = .recording
+                        self.haptic(strong: true)
+                        self.overlays.toast("Ich höre zu …  (loslassen oder nochmal drücken = fertig)", symbol: "mic.fill", duration: 120)
+                        if self.voicePendingStop {
+                            self.voicePendingStop = false
+                            self.finishVoice(typeResult: true)
+                        }
+                    } catch {
+                        self.voicePendingStop = false
+                        self.voiceTrigger.reset()
+                        DiagLog.write("Aufnahme-Start FEHLER: \(error.localizedDescription)")
+                        self.voiceError = error.localizedDescription
+                        self.overlays.toast(error.localizedDescription, symbol: "mic.slash.fill", duration: 3.5)
+                    }
                 }
             }
         }
     }
 
     /// Release: held ≥ 0.4 s → push-to-talk ends now; a short tap keeps recording until the next press.
-    private func voiceEnd() {
-        guard voice.state == .recording || voiceState == .idle else { return }
-        let held = ProcessInfo.processInfo.systemUptime - voicePressedAt
-        DiagLog.write("voiceEnd · gehalten \(String(format: "%.2f", held)) s · state \(voice.state)")
-        if held >= 0.4 {
-            // start() is async – give it a moment if the release came very quickly
-            Task { @MainActor in
-                if self.voice.state != .recording { try? await Task.sleep(for: .milliseconds(150)) }
-                if self.voice.state == .recording { self.finishVoice(typeResult: true) }
+    private func voiceEnd(for button: ControllerButton) {
+        let now = ProcessInfo.processInfo.systemUptime
+        switch voiceTrigger.handleRelease(button: button, now: now) {
+        case .ignore:
+            return
+        case .keepRecordingToggle(let held):
+            DiagLog.write("voiceEnd (\(button.rawValue)) · gehalten \(String(format: "%.2f", held)) s · state \(voice.state) → Toggle (läuft weiter)")
+        case .stopRecording(let held):
+            DiagLog.write("voiceEnd (\(button.rawValue)) · gehalten \(String(format: "%.2f", held)) s · state \(voice.state) → stoppe")
+            if voice.state == .recording {
+                finishVoice(typeResult: true)
+            } else if voiceStarting {
+                voicePendingStop = true
             }
         }
     }
 
     private func finishVoice(typeResult: Bool) {
         guard voice.state == .recording else { return }
+        voiceTrigger.reset()
+        voicePendingStop = false
         haptic()
         overlays.toast("Transkribiere …", symbol: "waveform", duration: 60)
         voiceState = .transcribing
@@ -1062,6 +1101,8 @@ final class DesktopControlEngine {
         pressStart.removeAll()
         holdFired.removeAll()
         layerUsed = false
+        voiceTrigger.reset()
+        voicePendingStop = false
     }
 
     private func toast(_ text: String, symbol: String) {
@@ -1090,6 +1131,8 @@ private extension InputSynthesizer {
 
 /// Small rolling diagnostics log: ~/Library/Logs/DualSenseMac/diagnose.log (no audio, no transcripts beyond the last ones).
 enum DiagLog {
+    private static let lock = NSLock()
+
     static let url: URL = {
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DualSenseMac", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -1097,6 +1140,8 @@ enum DiagLog {
     }()
 
     static func write(_ line: String) {
+        lock.lock()
+        defer { lock.unlock() }
         let stamp = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withTime, .withColonSeparatorInTime])
         let entry = "\(stamp) \(line)\n"
         if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
