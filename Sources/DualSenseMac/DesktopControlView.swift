@@ -33,6 +33,7 @@ struct DesktopControlView: View {
                     cursorCard
                     modeCard
                 }
+                voiceCard
                 mappingCard
                 unlockCard
                 quickLaunchCard
@@ -321,6 +322,104 @@ struct DesktopControlView: View {
         if panel.runModal() == .OK, let url = panel.url {
             apply(.openApp(path: url.path), to: button, slot: slot)
         }
+    }
+
+    // MARK: Voice input
+
+    private var voiceCard: some View {
+        let cli = VoiceInputService.cliPath
+        let model = engine.settings.voiceModelPath.isEmpty ? VoiceInputService.findModel() : engine.settings.voiceModelPath
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Spracheingabe (Whisper, lokal)", systemImage: "mic.fill").font(.headline)
+                    Spacer()
+                    switch engine.voiceState {
+                    case .recording: Label("nimmt auf", systemImage: "record.circle").foregroundStyle(.red)
+                    case .transcribing: Label("transkribiert", systemImage: "waveform").foregroundStyle(.orange)
+                    case .idle: EmptyView()
+                    }
+                }
+                Text("Mikrofon-Taste oder L3: halten und sprechen, loslassen → der Text wird dort eingetippt, wo dein Cursor steht. Kurz tippen = Aufnahme läuft, bis du nochmal drückst. Alles bleibt auf deinem Mac – kein Apple-Diktat, keine Cloud.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
+                    GridRow {
+                        Text("whisper-cli").font(.callout)
+                        statusLabel(cli != nil, ok: cli ?? "", missing: "fehlt – Terminal: brew install whisper-cpp")
+                    }
+                    GridRow {
+                        Text("Modell").font(.callout)
+                        statusLabel(model != nil, ok: model.map { ($0 as NSString).lastPathComponent } ?? "", missing: "keins gefunden")
+                    }
+                    GridRow {
+                        Text("Mikrofon").font(.callout)
+                        statusLabel(VoiceInputService.micAuthorized, ok: "erlaubt", missing: "wird beim ersten Sprechen angefragt")
+                    }
+                }
+                HStack {
+                    Picker("Sprache", selection: bind(\.voiceLanguage)) {
+                        Text("Deutsch").tag("de")
+                        Text("Englisch").tag("en")
+                        Text("Automatisch").tag("auto")
+                    }
+                    .frame(width: 200)
+                    Toggle("Danach Return drücken (Chats, Suche)", isOn: bind(\.voicePressEnter))
+                }
+                HStack {
+                    Button("Modell wählen…") {
+                        let panel = NSOpenPanel()
+                        panel.allowedContentTypes = [.data]
+                        panel.message = "ggml-Whisper-Modell (.bin) auswählen"
+                        if panel.runModal() == .OK, let url = panel.url {
+                            engine.update { $0.voiceModelPath = url.path }
+                        }
+                    }
+                    if !engine.settings.voiceModelPath.isEmpty {
+                        Button("Automatisch erkennen") { engine.update { $0.voiceModelPath = "" } }
+                    }
+                    if model == nil {
+                        Button("Bestes Modell laden (~550 MB)") { downloadModel() }
+                            .disabled(downloading)
+                        if downloading { ProgressView().controlSize(.small) }
+                    }
+                    Spacer()
+                    Button("Test: 4 s sprechen") { engine.testVoice() }
+                        .disabled(cli == nil || model == nil || engine.voiceState != .idle)
+                }
+                if !engine.lastTranscript.isEmpty {
+                    Text("Zuletzt: „\(engine.lastTranscript)“").font(.callout).textSelection(.enabled)
+                }
+                if let err = engine.voiceError {
+                    Text(err).font(.caption).foregroundStyle(.orange)
+                }
+            }
+            .padding(6)
+        }
+    }
+
+    @State private var downloading = false
+
+    private func downloadModel() {
+        downloading = true
+        let target = VoiceInputService.downloadedModelPath
+        Task {
+            defer { downloading = false }
+            do {
+                let (tmp, _) = try await URLSession.shared.download(from: VoiceInputService.defaultModelDownloadURL)
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? FileManager.default.removeItem(at: target)
+                try FileManager.default.moveItem(at: tmp, to: target)
+                engine.update { $0.voiceModelPath = "" }
+            } catch {}
+        }
+    }
+
+    private func statusLabel(_ good: Bool, ok: String, missing: String) -> some View {
+        Label(good ? ok : missing, systemImage: good ? "checkmark.circle.fill" : "xmark.circle.fill")
+            .font(.callout)
+            .foregroundStyle(good ? Color.green : Color.orange)
+            .lineLimit(1)
     }
 
     // MARK: Unlock

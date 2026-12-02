@@ -13,10 +13,11 @@ struct DualSenseMacApp: App {
             DashboardView(controller: controller)
                 .onAppear {
                     appDelegate.controller = controller
-                    NSApp.setActivationPolicy(.regular)
                 }
         }
         .defaultSize(width: 880, height: 660)
+        // Menu-bar app: don't pop the window on login/launch – open it from the menu bar icon.
+        .defaultLaunchBehavior(.suppressed)
 
         MenuBarExtra {
             menuBarContent
@@ -32,8 +33,8 @@ struct DualSenseMacApp: App {
                 }
             }
             .onAppear {
+                appDelegate.controller = controller
                 controller.openDashboardAction = {
-                    NSApp.setActivationPolicy(.regular)
                     NSApp.activate(ignoringOtherApps: true)
                     openWindow(id: "main")
                 }
@@ -114,6 +115,12 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         controller?.shutdownCleanly()
+    }
+
+    /// Opening the app again (Finder, Spotlight, `open`) shows the dashboard.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { controller?.openDashboardAction?() }
+        return true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

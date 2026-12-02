@@ -38,6 +38,11 @@ final class DesktopControlEngine {
     let overlays = OverlayManager()
     let library = GameLibraryScanner()
     let unlock = UnlockService()
+    let voice = VoiceInputService()
+    private(set) var voiceState: VoiceInputService.State = .idle
+    private(set) var lastTranscript: String = ""
+    private(set) var voiceError: String?
+    private var voicePressedAt: TimeInterval = 0
     /// Buttons read straight from the DualSense HID report (PS, mute) – merged into every snapshot.
     var hidButtons: Set<ControllerButton> = []
     /// Live view of pressed buttons for the settings tab (only updated on change).
@@ -556,6 +561,7 @@ final class DesktopControlEngine {
 
     private func begin(_ action: DesktopAction) {
         switch action {
+        case .voiceInput: voiceBegin()
         case .leftClick: synth.mouseButton(.left, down: true); haptic()
         case .rightClick: synth.mouseButton(.right, down: true); haptic()
         case .middleClick: synth.mouseButton(.center, down: true); haptic()
@@ -565,6 +571,7 @@ final class DesktopControlEngine {
 
     private func end(_ action: DesktopAction) {
         switch action {
+        case .voiceInput: voiceEnd()
         case .leftClick: synth.mouseButton(.left, down: false)
         case .rightClick: synth.mouseButton(.right, down: false)
         case .middleClick: synth.mouseButton(.center, down: false)
@@ -603,7 +610,9 @@ final class DesktopControlEngine {
         case .spaceRight: synth.press(KeyCodes.rightArrow, control: true)
         case .spotlight: synth.press(KeyCodes.space, command: true)
         case .notificationCenter: synth.press(45, function: true)
-        case .dictation: synth.pressFunctionTwice(); toast("Diktat", symbol: "mic.fill")
+        case .dictation: synth.pressFunctionTwice(); toast("Apple-Diktat", symbol: "mic.fill")
+        case .voiceInput:
+            if voice.state == .recording { finishVoice(typeResult: true) } else { voiceBegin() }
         case .screenshotTool: synth.press(23, command: true, shift: true)
         case .lockScreen: synth.press(12, command: true, control: true)
         case .fullscreen: synth.press(3, command: true, control: true)
@@ -809,7 +818,7 @@ final class DesktopControlEngine {
             QuickMenuTile(id: "kbd", title: "Tastatur", symbol: "keyboard", kind: .action(.onScreenKeyboard)),
             QuickMenuTile(id: "mc", title: "Mission Control", symbol: "rectangle.3.group", kind: .action(.missionControl)),
             QuickMenuTile(id: "game", title: mode == .game ? "Desktopmodus" : "Spielmodus", symbol: "gamecontroller.fill", kind: .action(.toggleGameMode)),
-            QuickMenuTile(id: "dict", title: "Diktat", symbol: "mic.fill", kind: .action(.dictation)),
+            QuickMenuTile(id: "dict", title: "Sprechen", symbol: "mic.fill", kind: .action(.voiceInput)),
             QuickMenuTile(id: "play", title: "Play / Pause", symbol: "playpause.fill", kind: .action(.media(.playPause))),
             QuickMenuTile(id: "mute", title: "Ton aus/an", symbol: "speaker.slash.fill", kind: .action(.media(.mute))),
             QuickMenuTile(id: "shot", title: "Bildschirmfoto", symbol: "camera.viewfinder", kind: .action(.screenshotTool)),
@@ -863,7 +872,7 @@ final class DesktopControlEngine {
             if fresh.contains(.l1) { pressKeyboardKey(.shift) }
             if fresh.contains(.r1) { model.kbSymbols.toggle(); model.kbCol = min(model.kbCol, model.keyboardRows[model.kbRow].count - 1) }
             if fresh.contains(.l2) { synth.press(KeyCodes.leftArrow) }
-            if fresh.contains(.l3) { pressKeyboardKey(.dictation); return }
+            if fresh.contains(.l3) || fresh.contains(.mute) { closeOverlay(); perform(.voiceInput); return }
             if fresh.contains(.circle) || fresh.contains(.ps) { closeOverlay(); return }
             // Backspace auto-repeat
             if snap.pressed.contains(.square), let at = nextRepeat[.square], now >= at {
@@ -939,8 +948,91 @@ final class DesktopControlEngine {
         case .left: synth.press(KeyCodes.leftArrow)
         case .right: synth.press(KeyCodes.rightArrow)
         case .tab: synth.press(KeyCodes.tab)
-        case .dictation: closeOverlay(); synth.pressFunctionTwice()
+        case .dictation: closeOverlay(); perform(.voiceInput)
         case .close: closeOverlay()
+        }
+    }
+
+    // MARK: Voice input (local Whisper)
+
+    /// Press: start recording – or, if a tap-started recording is running, finish it.
+    private func voiceBegin() {
+        switch voice.state {
+        case .recording:
+            finishVoice(typeResult: true)
+        case .transcribing:
+            return
+        case .idle:
+            voicePressedAt = ProcessInfo.processInfo.systemUptime
+            voiceError = nil
+            Task { @MainActor in
+                do {
+                    try await self.voice.start()
+                    self.voiceState = .recording
+                    self.haptic(strong: true)
+                    self.overlays.toast("Ich höre zu …  (loslassen oder nochmal drücken = fertig)", symbol: "mic.fill", duration: 120)
+                } catch {
+                    self.voiceError = error.localizedDescription
+                    self.overlays.toast(error.localizedDescription, symbol: "mic.slash.fill", duration: 3.5)
+                }
+            }
+        }
+    }
+
+    /// Release: held ≥ 0.4 s → push-to-talk ends now; a short tap keeps recording until the next press.
+    private func voiceEnd() {
+        guard voice.state == .recording || voiceState == .idle else { return }
+        let held = ProcessInfo.processInfo.systemUptime - voicePressedAt
+        if held >= 0.4 {
+            // start() is async – give it a moment if the release came very quickly
+            Task { @MainActor in
+                if self.voice.state != .recording { try? await Task.sleep(for: .milliseconds(150)) }
+                if self.voice.state == .recording { self.finishVoice(typeResult: true) }
+            }
+        }
+    }
+
+    private func finishVoice(typeResult: Bool) {
+        guard voice.state == .recording else { return }
+        haptic()
+        overlays.toast("Transkribiere …", symbol: "waveform", duration: 60)
+        voiceState = .transcribing
+        let s = settings
+        Task { @MainActor in
+            defer { self.voiceState = .idle }
+            do {
+                let text = try await self.voice.stopAndTranscribe(language: s.voiceLanguage, modelPath: s.voiceModelPath, prompt: s.voicePrompt)
+                guard !text.isEmpty else {
+                    self.overlays.toast("Nichts verstanden", symbol: "questionmark.bubble", duration: 1.6)
+                    return
+                }
+                self.lastTranscript = text
+                if typeResult && self.accessibilityGranted {
+                    self.synth.type(text: s.voicePressEnter ? text : text + " ")
+                    if s.voicePressEnter { self.synth.press(KeyCodes.returnKey) }
+                }
+                let preview = text.count > 60 ? String(text.prefix(60)) + "…" : text
+                self.overlays.toast("„\(preview)“", symbol: "checkmark.bubble.fill", duration: 2.2)
+            } catch {
+                self.voiceError = error.localizedDescription
+                self.overlays.toast(error.localizedDescription, symbol: "exclamationmark.triangle.fill", duration: 3.5)
+            }
+        }
+    }
+
+    /// Records a short sample for the settings tab (transcript is shown, not typed).
+    func testVoice(seconds: Double = 4) {
+        guard voice.state == .idle else { return }
+        Task { @MainActor in
+            do {
+                try await self.voice.start()
+                self.voiceState = .recording
+                self.overlays.toast("Test: sprich jetzt (\(Int(seconds)) s) …", symbol: "mic.fill", duration: seconds)
+                try? await Task.sleep(for: .seconds(seconds))
+                self.finishVoice(typeResult: false)
+            } catch {
+                self.voiceError = error.localizedDescription
+            }
         }
     }
 

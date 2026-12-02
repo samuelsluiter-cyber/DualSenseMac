@@ -202,15 +202,25 @@ final class InputSynthesizer {
 
     /// Types arbitrary text independent of the keyboard layout (Umlaute, Emoji …).
     func type(text: String) {
-        let utf16 = Array(text.utf16)
-        guard !utf16.isEmpty else { return }
-        for down in [true, false] {
-            guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
-            utf16.withUnsafeBufferPointer { buf in
-                event.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
+        // CGEvent carries at most 20 UTF-16 units per event → send in chunks of whole characters.
+        var chunk: [UniChar] = []
+        func flush() {
+            guard !chunk.isEmpty else { return }
+            for down in [true, false] {
+                guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
+                chunk.withUnsafeBufferPointer { buf in
+                    event.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: buf.baseAddress)
+                }
+                event.post(tap: .cghidEventTap)
             }
-            event.post(tap: .cghidEventTap)
+            chunk.removeAll()
         }
+        for character in text {
+            let units = Array(String(character).utf16)
+            if chunk.count + units.count > 20 { flush() }
+            chunk += units
+        }
+        flush()
     }
 
     // MARK: Held ⌘ for the app switcher

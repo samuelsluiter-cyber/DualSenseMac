@@ -37,7 +37,7 @@ Einmalig nötig: *Systemeinstellungen → Datenschutz & Sicherheit → Bedienung
 | L2 / R2 (analog) | Präzisions- / Turbo-Cursor | | Zoom − / + |
 | ← / → | App-Umschalter (⌘⇥, ✕ bestätigt) | | Space wechseln |
 | ↑ / ↓ | Mission Control / App-Exposé | | Vollbild / Minimieren |
-| L3 / R3 | Diktat / Mittelklick | | Ton aus / Play-Pause |
+| L3 / R3 | Spracheingabe (Whisper) / Mittelklick | | Ton aus / Play-Pause |
 | Options | Spotlight | Vollbild | Mitteilungszentrale |
 | Create | Escape | Bildschirmfoto-Werkzeug | Belegung einblenden |
 | PS | Schreibtisch zeigen (nochmal = Fenster zurück) | Spielmodus ⇄ Desktop | Schnellmenü (mit Spiele-Hub) |
@@ -46,6 +46,8 @@ Einmalig nötig: *Systemeinstellungen → Datenschutz & Sicherheit → Bedienung
 Alles ist im Tab **Mac-Steuerung** frei belegbar (inkl. eigener Tastenkombinationen und „App öffnen“).
 
 * **Automatischer Spielmodus**: Spiele (App-Kategorie „Spiele“, Steam-Spiele, Wine/Whisky/CrossOver, eigene Liste) schalten die Maus-Steuerung automatisch ab – der Controller gehört dann ganz dem Spiel, deine Trigger-Profile laufen weiter.
+* **Spracheingabe ohne Apple-Diktat**: Mikrofon-Taste oder L3 halten und sprechen – lokal mit whisper.cpp (large-v3-turbo, ~2 s), Text wird an der Cursor-Position eingetippt. Kurz tippen = Aufnahme bis zum nächsten Druck. Voraussetzung: `brew install whisper-cpp`, Modell lädt die App auf Knopfdruck.
+* **Nur in der Menüleiste**: kein Dock-Symbol, Fenster über das Menüleisten-Icon.
 * **PS im Spiel = Home-Taste**: kurz drücken → raus auf den Schreibtisch mit Maus-Steuerung, nochmal → zurück ins Spiel (aktiviert das Spiel wieder, Steuerung gehört wieder dem Spiel). Im Tab einstellbar (Bildschirmfoto, Play/Pause, Diktat, Profil wechseln oder nichts).
 * **Spiele-Hub**: findet installierte Spiele & Launcher und startet sie direkt im Spielmodus.
 * **Schnellmenü**: Apps, Mission Control, Diktat, Medien, Bildschirmfoto, Sperren – alles per Steuerkreuz.

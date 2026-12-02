@@ -162,7 +162,7 @@ final class OverlayManager {
         mainPanel?.orderOut(nil)
     }
 
-    func toast(_ text: String, symbol: String = "gamecontroller.fill") {
+    func toast(_ text: String, symbol: String = "gamecontroller.fill", duration: TimeInterval = 1.4) {
         model.toastText = text
         model.toastSymbol = symbol
         model.toastID = UUID()
@@ -185,7 +185,7 @@ final class OverlayManager {
             self?.model.toastText = nil
         }
         toastWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: item)
     }
 }
 
