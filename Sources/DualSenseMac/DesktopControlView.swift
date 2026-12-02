@@ -67,6 +67,18 @@ struct DesktopControlView: View {
                         Text("Kein Controller erkannt – DualSense oder DualShock 4 per USB oder Bluetooth verbinden.")
                             .font(.caption).foregroundStyle(.orange)
                     }
+                    HStack(spacing: 4) {
+                        Text("Live-Tasten:").font(.caption).foregroundStyle(.secondary)
+                        if engine.livePressed.isEmpty {
+                            Text("drück eine Taste …").font(.caption).foregroundStyle(.tertiary)
+                        }
+                        ForEach(ControllerButton.allCases.filter { engine.livePressed.contains($0) }) { button in
+                            Text(button.shortName)
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Color.green.opacity(0.25), in: RoundedRectangle(cornerRadius: 5))
+                        }
+                    }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 8) {

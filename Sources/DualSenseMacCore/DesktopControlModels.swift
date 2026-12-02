@@ -8,7 +8,7 @@ public enum ControllerButton: String, Codable, CaseIterable, Identifiable, Senda
     case l1, r1, l2, r2
     case dpadUp, dpadDown, dpadLeft, dpadRight
     case l3, r3
-    case options, create, ps, touchpadClick
+    case options, create, ps, touchpadClick, mute
 
     public var id: String { rawValue }
 
@@ -32,6 +32,7 @@ public enum ControllerButton: String, Codable, CaseIterable, Identifiable, Senda
         case .create: return "Create / Share"
         case .ps: return "PS-Taste"
         case .touchpadClick: return "Touchpad-Klick"
+        case .mute: return "Mikrofon-Taste (DualSense)"
         }
     }
 
@@ -55,6 +56,7 @@ public enum ControllerButton: String, Codable, CaseIterable, Identifiable, Senda
         case .create: return "Create"
         case .ps: return "PS"
         case .touchpadClick: return "Touchpad"
+        case .mute: return "🎙 Mute"
         }
     }
 
@@ -406,7 +408,8 @@ public struct ButtonBinding: Codable, Equatable, Identifiable, Sendable {
         ButtonBinding(.options, tap: .spotlight, hold: .fullscreen, layer: .notificationCenter),
         ButtonBinding(.create, tap: .escape, hold: .screenshotTool, layer: .cheatSheet),
         ButtonBinding(.ps, tap: .quickMenu, hold: .toggleGameMode, layer: .gameHub),
-        ButtonBinding(.touchpadClick, tap: .leftClick, layer: .rightClick)
+        ButtonBinding(.touchpadClick, tap: .leftClick, layer: .rightClick),
+        ButtonBinding(.mute, tap: .dictation, hold: .media(.mute), layer: .media(.playPause))
     ]
 }
 

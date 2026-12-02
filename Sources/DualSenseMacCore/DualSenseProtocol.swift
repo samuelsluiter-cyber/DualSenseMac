@@ -549,19 +549,27 @@ public struct DualSenseTelemetry: Equatable, Sendable {
     public var batteryPercent: Int = 0       // 0...100
     public var isCharging: Bool = false
     public var isFull: Bool = false
+    /// PS button straight from the HID report (macOS' game overlay can't swallow it here).
+    public var psPressed: Bool = false
+    /// Microphone / mute button.
+    public var mutePressed: Bool = false
 
     public init(
         leftTriggerValue: UInt8 = 0,
         rightTriggerValue: UInt8 = 0,
         batteryPercent: Int = 0,
         isCharging: Bool = false,
-        isFull: Bool = false
+        isFull: Bool = false,
+        psPressed: Bool = false,
+        mutePressed: Bool = false
     ) {
         self.leftTriggerValue = leftTriggerValue
         self.rightTriggerValue = rightTriggerValue
         self.batteryPercent = batteryPercent
         self.isCharging = isCharging
         self.isFull = isFull
+        self.psPressed = psPressed
+        self.mutePressed = mutePressed
     }
 
     /// Parses USB Input Report (0x01, >= 54 bytes) or Extended Bluetooth Input Report (0x31, >= 55 bytes).
@@ -601,7 +609,10 @@ public struct DualSenseTelemetry: Equatable, Sendable {
             rightTriggerValue: r2,
             batteryPercent: percent,
             isCharging: charging,
-            isFull: full
+            isFull: full,
+            // Common input layout: [8] d-pad/face, [9] shoulders/sticks, [10] bit0 PS, bit1 touchpad, bit2 mute
+            psPressed: (report[10 + offset] & 0x01) != 0,
+            mutePressed: (report[10 + offset] & 0x04) != 0
         )
     }
 }

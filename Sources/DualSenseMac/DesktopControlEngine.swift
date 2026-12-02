@@ -38,6 +38,10 @@ final class DesktopControlEngine {
     let overlays = OverlayManager()
     let library = GameLibraryScanner()
     let unlock = UnlockService()
+    /// Buttons read straight from the DualSense HID report (PS, mute) – merged into every snapshot.
+    var hidButtons: Set<ControllerButton> = []
+    /// Live view of pressed buttons for the settings tab (only updated on change).
+    private(set) var livePressed: Set<ControllerButton> = []
     private(set) var screenLocked = false
 
     /// Haptic tick hook – AppController routes this to DualSense HID or GameController haptics.
@@ -269,11 +273,13 @@ final class DesktopControlEngine {
             if trusted != accessibilityGranted { accessibilityGranted = trusted }
         }
 
-        guard let snap = input.snapshot() else {
+        guard var snap = input.snapshot() else {
             if !previous.pressed.isEmpty { releaseEverything() }
             previous = GamepadSnapshot()
             return
         }
+        snap.pressed.formUnion(hidButtons)
+        if snap.pressed != livePressed { livePressed = snap.pressed }
         defer { previous = snap }
 
         let justPressed = snap.pressed.subtracting(previous.pressed)
