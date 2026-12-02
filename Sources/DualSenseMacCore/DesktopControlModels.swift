@@ -224,6 +224,8 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
     case nextProfile
     case openApp(path: String)
     case openURL(String)
+    /// Runs a user macro (name kept for display; synced on rename via `syncMacroReferences`).
+    case macro(id: UUID, name: String)
 
     public var id: String { stableKey }
 
@@ -234,6 +236,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         case .media(let m): return "media:\(m.rawValue)"
         case .openApp(let p): return "openApp:\(p)"
         case .openURL(let u): return "openURL:\(u)"
+        case .macro(let id, _): return "macro:\(id.uuidString)"
         default: return String(describing: self)
         }
     }
@@ -313,6 +316,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         case .openApp(let path):
             return "App öffnen: \((path as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: ""))"
         case .openURL(let url): return "URL öffnen: \(url)"
+        case .macro(_, let name): return "Makro: \(name)"
         }
     }
 
@@ -502,6 +506,10 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public var quickLaunch: [QuickLaunchItem]
     /// Shows a short haptic "double tick" + HUD when the mode changes.
     public var announceModeChanges: Bool
+    /// User macros (key sequences, text, apps, pauses …).
+    public var macros: [Macro]
+    /// Short spoken commands („neuer Tab“, „öffne Spotify“, „Makro X“) are executed instead of typed.
+    public var voiceCommandsEnabled: Bool
 
     public init(
         enabled: Bool = true,
@@ -534,7 +542,9 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         desktopOnlyBundleIDs: [String] = [],
         bindings: [ButtonBinding] = ButtonBinding.defaults,
         quickLaunch: [QuickLaunchItem] = QuickLaunchItem.defaults,
-        announceModeChanges: Bool = true
+        announceModeChanges: Bool = true,
+        macros: [Macro] = [],
+        voiceCommandsEnabled: Bool = true
     ) {
         self.enabled = enabled
         self.cursorSpeed = cursorSpeed
@@ -567,6 +577,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.bindings = DesktopControlSettings.completeBindings(bindings)
         self.quickLaunch = quickLaunch
         self.announceModeChanges = announceModeChanges
+        self.macros = macros
+        self.voiceCommandsEnabled = voiceCommandsEnabled
     }
 
     /// Tolerant decoding: missing keys fall back to defaults so future versions never wipe settings.
@@ -605,6 +617,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         bindings = DesktopControlSettings.completeBindings(decodedBindings)
         quickLaunch = try c.decodeIfPresent([QuickLaunchItem].self, forKey: .quickLaunch) ?? d.quickLaunch
         announceModeChanges = try c.decodeIfPresent(Bool.self, forKey: .announceModeChanges) ?? d.announceModeChanges
+        macros = try c.decodeIfPresent([Macro].self, forKey: .macros) ?? d.macros
+        voiceCommandsEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceCommandsEnabled) ?? d.voiceCommandsEnabled
     }
 
     /// Ensures every button has exactly one binding (adds defaults for missing ones).

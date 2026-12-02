@@ -231,8 +231,9 @@ final class InputSynthesizer {
     }
 
     /// Types arbitrary text independent of the keyboard layout (Umlaute, Emoji …).
-    func type(text: String) {
+    func type(text: String, maxUnitsPerEvent: Int = 20) {
         // CGEvent carries at most 20 UTF-16 units per event → send in chunks of whole characters.
+        // maxUnitsPerEvent 1 = one key event per character (accepted by every app, incl. Chrome/Electron).
         var chunk: [UniChar] = []
         func flush() {
             guard !chunk.isEmpty else { return }
@@ -247,7 +248,7 @@ final class InputSynthesizer {
         }
         for character in text {
             let units = Array(String(character).utf16)
-            if chunk.count + units.count > 20 { flush() }
+            if chunk.count + units.count > max(1, min(20, maxUnitsPerEvent)) && !chunk.isEmpty { flush() }
             chunk += units
         }
         flush()
