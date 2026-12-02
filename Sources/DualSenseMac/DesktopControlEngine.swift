@@ -37,6 +37,8 @@ final class DesktopControlEngine {
     let synth = InputSynthesizer()
     let overlays = OverlayManager()
     let library = GameLibraryScanner()
+    let unlock = UnlockService()
+    private(set) var screenLocked = false
 
     /// Haptic tick hook – AppController routes this to DualSense HID or GameController haptics.
     var onHaptic: ((_ strong: Bool) -> Void)?
@@ -82,6 +84,13 @@ final class DesktopControlEngine {
             }
             self.retuneTimer()
         }
+        unlock.onStateChange = { [weak self] locked in
+            guard let self else { return }
+            self.screenLocked = locked
+            self.releaseEverything()
+            self.overlays.hide()
+        }
+        screenLocked = unlock.isScreenLocked
         // Controller already connected before launch: GamepadInputService picked it before our callback existed.
         controllerInfo = input.info
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -282,6 +291,16 @@ final class DesktopControlEngine {
             holdFired.remove(b)
             repeatAction[b] = nil
             nextRepeat[b] = nil
+        }
+
+        // Lock screen: controller only wakes the display and listens for the secret unlock sequence.
+        if unlock.isScreenLocked {
+            if accessibilityGranted {
+                _ = unlock.handle(pressed: justPressed, settings: settings, synth: synth) { [weak self] failed in
+                    self?.haptic(strong: failed)
+                }
+            }
+            return
         }
 
         // Global chord: Create + Options toggles game/desktop mode – works in every mode.
@@ -610,7 +629,7 @@ final class DesktopControlEngine {
         synth.moveCursor(dx: velocity.dx * dt, dy: velocity.dy * dt)
 
         // Scroll stick (or volume while L1 is held)
-        let dz = StickMath.applyDeadzone(x: scrollStick.x, y: scrollStick.y, deadzone: max(settings.deadzone, 0.15))
+        let dz = StickMath.applyDeadzone(x: scrollStick.x, y: scrollStick.y, deadzone: max(settings.deadzone, 0.18))
         if layerHeld {
             if abs(dz.y) > 0.5 && now >= volumeRepeatAt {
                 synth.media(dz.y > 0 ? .volumeUp : .volumeDown)
@@ -619,7 +638,7 @@ final class DesktopControlEngine {
             }
             return
         }
-        let curved = StickMath.applyCurve(x: dz.x, y: dz.y, exponent: 1.7)
+        let curved = StickMath.applyCurve(x: dz.x, y: dz.y, exponent: settings.scrollCurve)
         var sy = curved.y * settings.scrollSpeed * dt
         var sx = -curved.x * settings.scrollSpeed * dt
         if settings.invertScrollY { sy = -sy }

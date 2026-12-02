@@ -49,6 +49,8 @@ Alles ist im Tab **Mac-Steuerung** frei belegbar (inkl. eigener Tastenkombinatio
 * **Spiele-Hub**: findet installierte Spiele & Launcher und startet sie direkt im Spielmodus.
 * **Schnellmenü**: Apps, Mission Control, Diktat, Medien, Bildschirmfoto, Sperren – alles per Steuerkreuz.
 * **Haptisches Feedback** bei Klicks und Moduswechsel, HUD-Einblendungen, DualShock-4-Lightbar folgt dem Profil.
+* **Mac per Controller entsperren** (opt-in): Passwort einmal im Tab speichern (nur macOS-Schlüsselbund), geheime Tastenfolge festlegen (Standard ↑ ↑ ↓ ↓ ✕). Am Sperrbildschirm weckt jede Taste den Bildschirm, die Folge tippt das Passwort ein – nur wenn macOS den Bildschirm wirklich als gesperrt meldet.
+* Scrollen ist trackpad-artig (kontinuierlich) mit eigener Feinfühligkeits-Kurve.
 * Einstellungen: `~/Library/Application Support/DualSenseMac/desktop-control.json`
 
 ## Neu bauen & installieren

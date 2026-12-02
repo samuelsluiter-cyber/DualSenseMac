@@ -449,6 +449,11 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public var rimAcceleration: Double
     /// Scroll speed in pixels per second at full deflection.
     public var scrollSpeed: Double
+    /// Scroll response curve (higher = gentler near center).
+    public var scrollCurve: Double
+    /// Unlock the Mac from the lock screen with a secret controller sequence (password lives in the Keychain).
+    public var unlockEnabled: Bool
+    public var unlockSequence: [ControllerButton]
     public var invertScrollY: Bool
     public var invertScrollX: Bool
     /// Touchpad cursor sensitivity multiplier.
@@ -482,7 +487,10 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         curveExponent: Double = 2.0,
         deadzone: Double = 0.12,
         rimAcceleration: Double = 0.6,
-        scrollSpeed: Double = 1400,
+        scrollSpeed: Double = 700,
+        scrollCurve: Double = 2.4,
+        unlockEnabled: Bool = false,
+        unlockSequence: [ControllerButton] = [.dpadUp, .dpadUp, .dpadDown, .dpadDown, .cross],
         invertScrollY: Bool = false,
         invertScrollX: Bool = false,
         touchpadSensitivity: Double = 1.0,
@@ -506,6 +514,9 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.deadzone = deadzone
         self.rimAcceleration = rimAcceleration
         self.scrollSpeed = scrollSpeed
+        self.scrollCurve = scrollCurve
+        self.unlockEnabled = unlockEnabled
+        self.unlockSequence = unlockSequence
         self.invertScrollY = invertScrollY
         self.invertScrollX = invertScrollX
         self.touchpadSensitivity = touchpadSensitivity
@@ -534,6 +545,9 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         deadzone = try c.decodeIfPresent(Double.self, forKey: .deadzone) ?? d.deadzone
         rimAcceleration = try c.decodeIfPresent(Double.self, forKey: .rimAcceleration) ?? d.rimAcceleration
         scrollSpeed = try c.decodeIfPresent(Double.self, forKey: .scrollSpeed) ?? d.scrollSpeed
+        scrollCurve = try c.decodeIfPresent(Double.self, forKey: .scrollCurve) ?? d.scrollCurve
+        unlockEnabled = try c.decodeIfPresent(Bool.self, forKey: .unlockEnabled) ?? d.unlockEnabled
+        unlockSequence = try c.decodeIfPresent([ControllerButton].self, forKey: .unlockSequence) ?? d.unlockSequence
         invertScrollY = try c.decodeIfPresent(Bool.self, forKey: .invertScrollY) ?? d.invertScrollY
         invertScrollX = try c.decodeIfPresent(Bool.self, forKey: .invertScrollX) ?? d.invertScrollX
         touchpadSensitivity = try c.decodeIfPresent(Double.self, forKey: .touchpadSensitivity) ?? d.touchpadSensitivity
@@ -595,6 +609,16 @@ public enum DesktopSettingsPersistence {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(settings).write(to: url, options: .atomic)
+    }
+}
+
+// MARK: - Unlock sequence matching
+
+public enum UnlockSequenceMatcher {
+    /// True when the most recent presses end with `sequence` (and the sequence is long enough to be safe).
+    public static func matches(recent: [ControllerButton], sequence: [ControllerButton]) -> Bool {
+        guard sequence.count >= 4, recent.count >= sequence.count else { return false }
+        return Array(recent.suffix(sequence.count)) == sequence
     }
 }
 
