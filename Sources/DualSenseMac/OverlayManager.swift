@@ -119,9 +119,9 @@ final class OverlayManager {
     }
 
     /// Screen that currently contains the mouse cursor.
-    private var activeScreen: NSScreen {
+    private var activeScreen: NSScreen? {
         let mouse = NSEvent.mouseLocation
-        return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens[0]
+        return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens.first
     }
 
     func show(_ screen: OverlayModel.Screen) {
@@ -129,10 +129,19 @@ final class OverlayManager {
         if mainPanel == nil {
             mainPanel = makePanel(OverlayRootView(model: model))
         }
-        guard let panel = mainPanel else { return }
+        guard let panel = mainPanel, let visible = activeScreen?.visibleFrame else { return }
+        placeMain(panel, screen: screen, in: visible)
+        panel.orderFrontRegardless()
+        // SwiftUI applies @Observable changes on the next pass – re-measure once it has committed.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.model.screen == screen else { return }
+            self.placeMain(panel, screen: screen, in: visible)
+        }
+    }
+
+    private func placeMain(_ panel: NSPanel, screen: OverlayModel.Screen, in frame: NSRect) {
         panel.contentView?.layoutSubtreeIfNeeded()
         let size = panel.contentView?.fittingSize ?? NSSize(width: 800, height: 400)
-        let frame = activeScreen.visibleFrame
         let origin: NSPoint
         if screen == .keyboard {
             origin = NSPoint(x: frame.midX - size.width / 2, y: frame.minY + 24)
@@ -140,7 +149,6 @@ final class OverlayManager {
             origin = NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2)
         }
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
-        panel.orderFrontRegardless()
     }
 
     /// Re-fit the panel after content changes (e.g. game list loaded).
@@ -161,12 +169,15 @@ final class OverlayManager {
         if toastPanel == nil {
             toastPanel = makePanel(ToastView(model: model))
         }
-        guard let panel = toastPanel else { return }
-        panel.contentView?.layoutSubtreeIfNeeded()
-        let size = panel.contentView?.fittingSize ?? NSSize(width: 300, height: 60)
-        let frame = activeScreen.visibleFrame
-        panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 40, width: size.width, height: size.height), display: true)
+        guard let panel = toastPanel, let frame = activeScreen?.visibleFrame else { return }
+        let placeToast = {
+            panel.contentView?.layoutSubtreeIfNeeded()
+            let size = panel.contentView?.fittingSize ?? NSSize(width: 300, height: 60)
+            panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 40, width: size.width, height: size.height), display: true)
+        }
+        placeToast()
         panel.orderFrontRegardless()
+        DispatchQueue.main.async(execute: placeToast)
 
         toastWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
@@ -181,6 +192,18 @@ final class OverlayManager {
 // MARK: - Views
 
 private let overlayAccent = Color(red: 0.0, green: 0.44, blue: 1.0)
+
+/// App icons are expensive to fetch; grids re-render on every selection step.
+@MainActor
+enum IconCache {
+    private static var cache: [String: NSImage] = [:]
+    static func icon(for path: String) -> NSImage {
+        if let cached = cache[path] { return cached }
+        let image = NSWorkspace.shared.icon(forFile: path)
+        cache[path] = image
+        return image
+    }
+}
 
 struct ToastView: View {
     let model: OverlayModel
@@ -341,7 +364,7 @@ struct QuickMenuView: View {
                 ForEach(Array(model.quickTiles.enumerated()), id: \.element.id) { idx, tile in
                     GridTile(
                         title: tile.title,
-                        icon: { if case .app(let path) = tile.kind { return NSWorkspace.shared.icon(forFile: path) } else { return nil } }(),
+                        icon: { if case .app(let path) = tile.kind { return IconCache.icon(for: path) } else { return nil } }(),
                         symbol: tile.symbol,
                         selected: idx == model.gridIndex
                     )
@@ -369,7 +392,7 @@ struct GameHubView: View {
                             ForEach(Array(model.games.enumerated()), id: \.element.id) { idx, game in
                                 GridTile(
                                     title: game.name,
-                                    icon: NSWorkspace.shared.icon(forFile: game.path),
+                                    icon: IconCache.icon(for: game.path),
                                     symbol: "gamecontroller",
                                     selected: idx == model.gridIndex
                                 )

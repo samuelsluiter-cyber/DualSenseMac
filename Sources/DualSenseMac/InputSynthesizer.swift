@@ -62,8 +62,19 @@ final class InputSynthesizer {
         )
     }
 
-    func moveCursor(dx: Double, dy: Double) {
+    private var cursorRemainderX = 0.0
+    private var cursorRemainderY = 0.0
+
+    func moveCursor(dx rawDX: Double, dy rawDY: Double) {
+        guard rawDX != 0 || rawDY != 0 else { return }
+        // Accumulate sub-point motion so slow / precision movement never stalls at 120 Hz.
+        cursorRemainderX += rawDX
+        cursorRemainderY += rawDY
+        let dx = cursorRemainderX.rounded(.towardZero)
+        let dy = cursorRemainderY.rounded(.towardZero)
         guard dx != 0 || dy != 0 else { return }
+        cursorRemainderX -= dx
+        cursorRemainderY -= dy
         let current = cursorLocation
         let target = clampToDisplays(CGPoint(x: current.x + dx, y: current.y + dy))
         let type: CGEventType
@@ -206,6 +217,7 @@ final class InputSynthesizer {
         isHoldingCommand = true
         heldModifierFlags.insert(.maskCommand)
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: KeyCodes.command, keyDown: true) else { return }
+        event.type = .flagsChanged
         event.flags = .maskCommand
         event.post(tap: .cghidEventTap)
     }
@@ -215,6 +227,7 @@ final class InputSynthesizer {
         isHoldingCommand = false
         heldModifierFlags.remove(.maskCommand)
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: KeyCodes.command, keyDown: false) else { return }
+        event.type = .flagsChanged
         event.flags = []
         event.post(tap: .cghidEventTap)
     }

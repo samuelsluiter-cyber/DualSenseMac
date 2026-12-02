@@ -80,7 +80,10 @@ final class DesktopControlEngine {
             } else if !wasConnected {
                 self.toast("\(info?.kind.rawValue ?? "Controller") verbunden · \(self.mode.rawValue)", symbol: "gamecontroller.fill")
             }
+            self.retuneTimer()
         }
+        // Controller already connected before launch: GamepadInputService picked it before our callback existed.
+        controllerInfo = input.info
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -103,12 +106,26 @@ final class DesktopControlEngine {
     func start() {
         guard timer == nil else { return }
         let t = DispatchSource.makeTimerSource(queue: .main)
-        t.schedule(deadline: .now(), repeating: .milliseconds(8)) // ~120 Hz
+        timerIntervalMS = desiredIntervalMS
+        t.schedule(deadline: .now(), repeating: .milliseconds(timerIntervalMS), leeway: .milliseconds(timerIntervalMS > 8 ? 10 : 1))
         t.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.tick() }
         }
         t.resume()
         timer = t
+    }
+
+    /// 120 Hz only while the controller actually drives the desktop – otherwise save energy.
+    private var timerIntervalMS = 8
+    private var desiredIntervalMS: Int {
+        if controllerInfo == nil { return 150 }
+        return mode == .desktop ? 8 : 50
+    }
+
+    private func retuneTimer() {
+        guard let timer, desiredIntervalMS != timerIntervalMS else { return }
+        timerIntervalMS = desiredIntervalMS
+        timer.schedule(deadline: .now(), repeating: .milliseconds(timerIntervalMS), leeway: .milliseconds(timerIntervalMS > 8 ? 10 : 1))
     }
 
     func stop() {
@@ -174,6 +191,7 @@ final class DesktopControlEngine {
     // MARK: - Mode detection
 
     private var frontmostURL: URL?
+    private var pendingGameLaunch: (path: String, until: TimeInterval)?
 
     private func frontmostChanged(name: String, bundleID: String, bundleURL: URL?) {
         // Ignore ourselves so opening the dashboard doesn't flip modes
@@ -181,7 +199,12 @@ final class DesktopControlEngine {
         frontmostName = name
         frontmostBundleID = bundleID
         frontmostURL = bundleURL
-        manualOverride = nil
+        if let pending = pendingGameLaunch, ProcessInfo.processInfo.systemUptime < pending.until,
+           let path = bundleURL?.standardizedFileURL.path, path == pending.path {
+            manualOverride = .game // launched from the Spiele-Hub → stay in game mode even for launchers
+        } else {
+            manualOverride = nil
+        }
         recomputeMode()
     }
 
@@ -213,6 +236,7 @@ final class DesktopControlEngine {
         modeReason = reason
         guard newMode != mode else { return }
         mode = newMode
+        retuneTimer()
         releaseEverything()
         if newMode != .desktop { overlays.hide() }
         onModeChange?(newMode)
@@ -314,22 +338,32 @@ final class DesktopControlEngine {
 
         // App switcher: ✕ confirms, ○ cancels
         if synth.isHoldingCommand {
-            if justPressed.contains(.cross) {
-                consumed.insert(.cross)
+            let confirm = justPressed.contains(.cross)
+            let cancel = justPressed.contains(.circle)
+            if confirm || cancel {
+                consumed.insert(confirm ? .cross : .circle)
+                if cancel { synth.press(KeyCodes.escape) }
                 synth.releaseHeldCommand()
-                haptic()
-                return
-            }
-            if justPressed.contains(.circle) {
-                consumed.insert(.circle)
-                synth.press(KeyCodes.escape)
-                synth.releaseHeldCommand()
-                return
+                if confirm { haptic() }
+                // Stop any switcher auto-repeat and swallow the still-held switcher buttons
+                for (button, action) in repeatAction where isSwitcher(action) {
+                    repeatAction[button] = nil
+                    nextRepeat[button] = nil
+                    consumed.insert(button)
+                }
             }
         }
 
         for button in ControllerButton.allCases {
-            guard !consumed.contains(button), !skipRelease.contains(button) else { continue }
+            if consumed.contains(button) {
+                // Layer actions are consumed but may still auto-repeat while held (e.g. L1+R2 zoom)
+                if snap.pressed.contains(button), let action = repeatAction[button], let at = nextRepeat[button], now >= at {
+                    perform(action)
+                    nextRepeat[button] = now + (isSwitcher(action) ? 0.22 : 0.06)
+                }
+                continue
+            }
+            guard !skipRelease.contains(button) else { continue }
             let binding = settings.binding(for: button)
 
             if justPressed.contains(button) {
@@ -371,7 +405,8 @@ final class DesktopControlEngine {
                 if binding.hold != .none, button != desktopLayerButton, !holdFired.contains(button),
                    let start = pressStart[button], now - start >= settings.holdThreshold {
                     holdFired.insert(button)
-                    fire(binding.hold, button: button, now: now, isMomentaryStart: false)
+                    // isMomentaryStart: true so a held mouse-button action is released again on button-up
+                    fire(binding.hold, button: button, now: now, isMomentaryStart: true)
                     haptic(strong: true)
                 }
                 // Auto-repeat
@@ -616,7 +651,7 @@ final class DesktopControlEngine {
             var sx = dx * 1600 * settings.touchpadSensitivity
             if settings.invertScrollY { sy = -sy }
             if settings.invertScrollX { sx = -sx }
-            synth.scroll(dx: -sx, dy: -sy)
+            synth.scroll(dx: sx, dy: sy)
         } else {
             let speed = (dx * dx + dy * dy).squareRoot()
             let accel = 1.0 + min(speed * 30, 2.0)
@@ -642,6 +677,7 @@ final class DesktopControlEngine {
 
     private func openOverlay(_ screen: OverlayModel.Screen) {
         releaseEverything()
+        overlayStickRepeatAt = 0
         let model = overlays.model
         switch screen {
         case .keyboard:
@@ -670,6 +706,7 @@ final class DesktopControlEngine {
 
     private func closeOverlay() {
         overlays.hide()
+        overlayStickRepeatAt = 0
         consumed.formUnion(currentPressed) // swallow the closing press
     }
 
@@ -704,7 +741,8 @@ final class DesktopControlEngine {
         if fresh.contains(.dpadUp) { nav.dy = -1 }
         if fresh.contains(.dpadDown) { nav.dy = 1 }
         let dpadHeld = snap.pressed.intersection([.dpadLeft, .dpadRight, .dpadUp, .dpadDown])
-        let stick = StickMath.applyDeadzone(x: snap.leftStick.x, y: snap.leftStick.y, deadzone: 0.5)
+        let navStick = settings.swapSticks ? snap.rightStick : snap.leftStick
+        let stick = StickMath.applyDeadzone(x: navStick.x, y: navStick.y, deadzone: 0.5)
         if nav == (0, 0) {
             var sdx = 0, sdy = 0
             if abs(stick.x) > abs(stick.y) { sdx = stick.x > 0 ? 1 : (stick.x < 0 ? -1 : 0) } else { sdy = stick.y > 0 ? -1 : (stick.y < 0 ? 1 : 0) }
@@ -732,7 +770,7 @@ final class DesktopControlEngine {
             if fresh.contains(.l1) { pressKeyboardKey(.shift) }
             if fresh.contains(.r1) { model.kbSymbols.toggle(); model.kbCol = min(model.kbCol, model.keyboardRows[model.kbRow].count - 1) }
             if fresh.contains(.l2) { synth.press(KeyCodes.leftArrow) }
-            if fresh.contains(.l3) { synth.pressFunctionTwice() }
+            if fresh.contains(.l3) { pressKeyboardKey(.dictation); return }
             if fresh.contains(.circle) || fresh.contains(.ps) { closeOverlay(); return }
             // Backspace auto-repeat
             if snap.pressed.contains(.square), let at = nextRepeat[.square], now >= at {
@@ -741,8 +779,11 @@ final class DesktopControlEngine {
             if justReleased.contains(.square) { nextRepeat[.square] = nil; repeatAction[.square] = nil }
             // Keep mouse + scrolling available via touchpad and right stick
             handleTouchpad(snap: snap)
-            let dz = StickMath.applyDeadzone(x: snap.rightStick.x, y: snap.rightStick.y, deadzone: 0.15)
-            synth.scroll(dx: -dz.x * settings.scrollSpeed * dt, dy: dz.y * settings.scrollSpeed * dt)
+            let scrollStick = settings.swapSticks ? snap.leftStick : snap.rightStick
+            let dz = StickMath.applyDeadzone(x: scrollStick.x, y: scrollStick.y, deadzone: 0.15)
+            let sx = -dz.x * settings.scrollSpeed * dt * (settings.invertScrollX ? -1 : 1)
+            let sy = dz.y * settings.scrollSpeed * dt * (settings.invertScrollY ? -1 : 1)
+            synth.scroll(dx: sx, dy: sy)
 
         case .quickMenu, .gameHub:
             if nav != (0, 0) { model.moveGrid(dx: nav.dx, dy: nav.dy); haptic(light: true) }
@@ -753,6 +794,7 @@ final class DesktopControlEngine {
                 if isHub {
                     if model.games.indices.contains(index) {
                         let game = model.games[index]
+                        pendingGameLaunch = (URL(fileURLWithPath: game.path).standardizedFileURL.path, ProcessInfo.processInfo.systemUptime + 20)
                         launch(path: game.path)
                         manualOverride = .game
                         recomputeMode()
