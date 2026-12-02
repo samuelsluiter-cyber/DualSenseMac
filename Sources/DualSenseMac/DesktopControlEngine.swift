@@ -83,6 +83,8 @@ final class DesktopControlEngine {
     private var touchClickWasTwoFinger = false
     private var overlayStickRepeatAt: TimeInterval = 0
     private var volumeRepeatAt: TimeInterval = 0
+    /// Smoothed scroll velocity (px/s) – eases in/out instead of following every trigger/stick jitter.
+    private var scrollVelocity: (x: Double, y: Double) = (0, 0)
     private var manualOverride: Mode?
     private var wineFrontmost = false
     private var saveWorkItem: DispatchWorkItem?
@@ -852,6 +854,7 @@ final class DesktopControlEngine {
         // Scroll stick (or volume while L1 is held)
         let dz = StickMath.applyDeadzone(x: scrollStick.x, y: scrollStick.y, deadzone: max(settings.deadzone, 0.18))
         if layerHeld {
+            scrollVelocity = (0, 0)
             if abs(dz.y) > 0.5 && now >= volumeRepeatAt {
                 synth.media(dz.y > 0 ? .volumeUp : .volumeDown)
                 volumeRepeatAt = now + 0.16
@@ -860,20 +863,29 @@ final class DesktopControlEngine {
             return
         }
         let curved = StickMath.applyCurve(x: dz.x, y: dz.y, exponent: settings.scrollCurve)
-        var sy = curved.y * settings.scrollSpeed * dt
+        // Target velocities in px/s
+        var vy = curved.y * settings.scrollSpeed
+        var vx = -curved.x * settings.scrollSpeed
         // Analog trigger scrolling (L2/R2 pressure = speed)
         for (button, value) in [(ControllerButton.l2, snap.l2), (.r2, snap.r2)] {
-            let speed = StickMath.triggerScrollSpeed(value: value, maxSpeed: settings.triggerScrollSpeed) * dt
+            let speed = StickMath.triggerScrollSpeed(value: value, maxSpeed: settings.triggerScrollSpeed)
             switch settings.binding(for: button).tap {
-            case .analogScrollUp: sy += speed
-            case .analogScrollDown: sy -= speed
+            case .analogScrollUp: vy += speed
+            case .analogScrollDown: vy -= speed
             default: break
             }
         }
-        var sx = -curved.x * settings.scrollSpeed * dt
-        if settings.invertScrollY { sy = -sy }
-        if settings.invertScrollX { sx = -sx }
-        synth.scroll(dx: sx, dy: sy)
+        if settings.invertScrollY { vy = -vy }
+        if settings.invertScrollX { vx = -vx }
+        // Ease towards the target: ~90 ms to speed up, ~140 ms to roll out (feels like a trackpad, no jerks)
+        let speedingUp = abs(vy) > abs(scrollVelocity.y)
+        let tau = speedingUp ? 0.09 : 0.14
+        let k = 1 - exp(-dt / tau)
+        scrollVelocity.y += (vy - scrollVelocity.y) * k
+        scrollVelocity.x += (vx - scrollVelocity.x) * k
+        if abs(scrollVelocity.y) < 4 && vy == 0 { scrollVelocity.y = 0 }
+        if abs(scrollVelocity.x) < 4 && vx == 0 { scrollVelocity.x = 0 }
+        synth.scroll(dx: scrollVelocity.x * dt, dy: scrollVelocity.y * dt)
     }
 
     // MARK: Touchpad
