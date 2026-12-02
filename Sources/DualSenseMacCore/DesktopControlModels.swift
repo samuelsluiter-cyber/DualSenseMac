@@ -184,6 +184,8 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
     case spotlight
     case notificationCenter
     case dictation
+    /// Push-to-talk speech input via local Whisper (hold = talk, tap = start/stop).
+    case voiceInput
     case screenshotTool
     case lockScreen
     case fullscreen
@@ -266,7 +268,8 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         case .spaceRight: return "Space nach rechts (⌃→)"
         case .spotlight: return "Spotlight (⌘␣)"
         case .notificationCenter: return "Mitteilungszentrale"
-        case .dictation: return "Diktat starten"
+        case .dictation: return "Apple-Diktat (fn fn)"
+        case .voiceInput: return "Spracheingabe (Whisper, lokal)"
         case .screenshotTool: return "Bildschirmfoto-Werkzeug (⌘⇧5)"
         case .lockScreen: return "Bildschirm sperren"
         case .fullscreen: return "Vollbild an/aus (⌃⌘F)"
@@ -324,6 +327,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         case .appSwitcherNext: return "App →"
         case .appSwitcherPrevious: return "App ←"
         case .onScreenKeyboard: return "Tastatur"
+        case .voiceInput: return "Sprechen"
         case .quickMenu: return "Schnellmenü"
         case .toggleGameMode: return "Spielmodus"
         default:
@@ -338,7 +342,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
     /// Whether this action should mirror press/release (mouse buttons) instead of firing once.
     public var isMomentary: Bool {
         switch self {
-        case .leftClick, .rightClick, .middleClick, .precisionCursor, .turboCursor: return true
+        case .leftClick, .rightClick, .middleClick, .precisionCursor, .turboCursor, .voiceInput: return true
         default: return false
         }
     }
@@ -360,7 +364,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         .none,
         .leftClick, .rightClick, .middleClick, .doubleClick, .precisionCursor, .turboCursor,
         .appSwitcherNext, .appSwitcherPrevious, .missionControl, .appExpose, .showDesktop,
-        .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .dictation, .screenshotTool,
+        .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .voiceInput, .dictation, .screenshotTool,
         .lockScreen, .fullscreen, .minimize, .closeWindow, .quitApp,
         .browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab,
         .reload, .addressBar, .zoomIn, .zoomOut,
@@ -406,13 +410,13 @@ public struct ButtonBinding: Codable, Equatable, Identifiable, Sendable {
         ButtonBinding(.dpadRight, tap: .appSwitcherNext, layer: .spaceRight),
         ButtonBinding(.dpadUp, tap: .missionControl, layer: .fullscreen),
         ButtonBinding(.dpadDown, tap: .appExpose, layer: .minimize),
-        ButtonBinding(.l3, tap: .dictation, layer: .media(.mute)),
+        ButtonBinding(.l3, tap: .voiceInput, layer: .media(.mute)),
         ButtonBinding(.r3, tap: .middleClick, layer: .media(.playPause)),
         ButtonBinding(.options, tap: .spotlight, hold: .fullscreen, layer: .notificationCenter),
         ButtonBinding(.create, tap: .escape, hold: .screenshotTool, layer: .cheatSheet),
         ButtonBinding(.ps, tap: .showDesktop, hold: .toggleGameMode, layer: .quickMenu),
         ButtonBinding(.touchpadClick, tap: .leftClick, layer: .rightClick),
-        ButtonBinding(.mute, tap: .dictation, hold: .media(.mute), layer: .media(.playPause))
+        ButtonBinding(.mute, tap: .voiceInput, hold: .media(.mute), layer: .media(.playPause))
     ]
 }
 
@@ -462,6 +466,14 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public var unlockSequence: [ControllerButton]
     /// What a short PS press does while a game is in front (hold PS always toggles the mode).
     public var gamePSTap: DesktopAction
+    /// Whisper language code ("de", "en", "auto").
+    public var voiceLanguage: String
+    /// Explicit ggml model path (empty = auto-detect best installed model).
+    public var voiceModelPath: String
+    /// Press Return after inserting the transcript (handy for chats & search fields).
+    public var voicePressEnter: Bool
+    /// Context prompt that nudges Whisper towards punctuation & vocabulary.
+    public var voicePrompt: String
     public var invertScrollY: Bool
     public var invertScrollX: Bool
     /// Touchpad cursor sensitivity multiplier.
@@ -500,6 +512,10 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         unlockEnabled: Bool = false,
         unlockSequence: [ControllerButton] = [.dpadUp, .dpadUp, .dpadDown, .dpadDown, .cross],
         gamePSTap: DesktopAction = .gameHome,
+        voiceLanguage: String = "de",
+        voiceModelPath: String = "",
+        voicePressEnter: Bool = false,
+        voicePrompt: String = "Hallo, das ist ein ganz normaler deutscher Text mit korrekter Groß- und Kleinschreibung und Satzzeichen.",
         invertScrollY: Bool = false,
         invertScrollX: Bool = false,
         touchpadSensitivity: Double = 1.0,
@@ -527,6 +543,10 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.unlockEnabled = unlockEnabled
         self.unlockSequence = unlockSequence
         self.gamePSTap = gamePSTap
+        self.voiceLanguage = voiceLanguage
+        self.voiceModelPath = voiceModelPath
+        self.voicePressEnter = voicePressEnter
+        self.voicePrompt = voicePrompt
         self.invertScrollY = invertScrollY
         self.invertScrollX = invertScrollX
         self.touchpadSensitivity = touchpadSensitivity
@@ -559,6 +579,10 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         unlockEnabled = try c.decodeIfPresent(Bool.self, forKey: .unlockEnabled) ?? d.unlockEnabled
         unlockSequence = try c.decodeIfPresent([ControllerButton].self, forKey: .unlockSequence) ?? d.unlockSequence
         gamePSTap = (try? c.decodeIfPresent(DesktopAction.self, forKey: .gamePSTap)) ?? d.gamePSTap
+        voiceLanguage = try c.decodeIfPresent(String.self, forKey: .voiceLanguage) ?? d.voiceLanguage
+        voiceModelPath = try c.decodeIfPresent(String.self, forKey: .voiceModelPath) ?? d.voiceModelPath
+        voicePressEnter = try c.decodeIfPresent(Bool.self, forKey: .voicePressEnter) ?? d.voicePressEnter
+        voicePrompt = try c.decodeIfPresent(String.self, forKey: .voicePrompt) ?? d.voicePrompt
         invertScrollY = try c.decodeIfPresent(Bool.self, forKey: .invertScrollY) ?? d.invertScrollY
         invertScrollX = try c.decodeIfPresent(Bool.self, forKey: .invertScrollX) ?? d.invertScrollX
         touchpadSensitivity = try c.decodeIfPresent(Double.self, forKey: .touchpadSensitivity) ?? d.touchpadSensitivity

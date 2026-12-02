@@ -65,6 +65,10 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
     <string>15.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>DualSenseMac nimmt deine Stimme auf, solange du die Sprechen-Taste am Controller drückst, und wandelt sie lokal auf deinem Mac mit Whisper in Text um.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>DualSenseMac verbindet sich mit deinem DualSense- oder DualShock-4-Controller über Bluetooth.</string>
     <key>NSAudioCaptureUsageDescription</key>
