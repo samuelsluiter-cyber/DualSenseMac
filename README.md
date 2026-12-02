@@ -56,7 +56,7 @@ Alles ist im Tab **Mac-Steuerung** frei belegbar (inkl. eigener Tastenkombinatio
 ## Neu bauen & installieren
 
 ```zsh
-/Users/samuelsluiter/Projects/DualSenseMac/scripts/build-app.sh
+./scripts/build-app.sh
 ```
 
 Die fertige App liegt in `~/Applications/DualSenseMac.app`.
