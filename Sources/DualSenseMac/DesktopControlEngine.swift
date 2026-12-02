@@ -559,7 +559,8 @@ final class DesktopControlEngine {
     private func fire(_ action: DesktopAction, button: ControllerButton, now: TimeInterval, isMomentaryStart: Bool) {
         guard action != .none else { return }
         if action.isMomentary {
-            if action == .precisionCursor || action == .turboCursor { return } // analog, handled in sticks
+            if action == .precisionCursor || action == .turboCursor
+                || action == .analogScrollUp || action == .analogScrollDown { return } // analog, handled in sticks
             begin(action, button: button)
             if isMomentaryStart { activeMomentary[button] = action }
             return
@@ -596,7 +597,7 @@ final class DesktopControlEngine {
     func perform(_ action: DesktopAction) {
         lastActionName = action.shortLabel
         switch action {
-        case .none, .precisionCursor, .turboCursor:
+        case .none, .precisionCursor, .turboCursor, .analogScrollUp, .analogScrollDown:
             return
         case .leftClick: synth.click(.left)
         case .rightClick: synth.click(.right)
@@ -860,6 +861,15 @@ final class DesktopControlEngine {
         }
         let curved = StickMath.applyCurve(x: dz.x, y: dz.y, exponent: settings.scrollCurve)
         var sy = curved.y * settings.scrollSpeed * dt
+        // Analog trigger scrolling (L2/R2 pressure = speed)
+        for (button, value) in [(ControllerButton.l2, snap.l2), (.r2, snap.r2)] {
+            let speed = StickMath.triggerScrollSpeed(value: value, maxSpeed: settings.triggerScrollSpeed) * dt
+            switch settings.binding(for: button).tap {
+            case .analogScrollUp: sy += speed
+            case .analogScrollDown: sy -= speed
+            default: break
+            }
+        }
         var sx = -curved.x * settings.scrollSpeed * dt
         if settings.invertScrollY { sy = -sy }
         if settings.invertScrollX { sx = -sx }

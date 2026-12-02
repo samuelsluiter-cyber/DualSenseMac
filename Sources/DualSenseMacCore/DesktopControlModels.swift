@@ -170,6 +170,9 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
     // Analog modifiers (L2 / R2)
     case precisionCursor
     case turboCursor
+    /// Analog scrolling with trigger pressure (light = slow reading, full = fly through the page).
+    case analogScrollUp
+    case analogScrollDown
     // Keys
     case keyCombo(KeyCombo)
     case media(MediaKey)
@@ -250,6 +253,8 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         case .doubleClick: return "Doppelklick"
         case .precisionCursor: return "Präzisions-Cursor (analog)"
         case .turboCursor: return "Turbo-Cursor (analog)"
+        case .analogScrollUp: return "Scrollen ↑ (analog, Druck = Tempo)"
+        case .analogScrollDown: return "Scrollen ↓ (analog, Druck = Tempo)"
         case .keyCombo(let c): return "Tasten: \(c.displayString)"
         case .media(let m):
             switch m {
@@ -346,7 +351,8 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
     /// Whether this action should mirror press/release (mouse buttons) instead of firing once.
     public var isMomentary: Bool {
         switch self {
-        case .leftClick, .rightClick, .middleClick, .precisionCursor, .turboCursor, .voiceInput: return true
+        case .leftClick, .rightClick, .middleClick, .precisionCursor, .turboCursor, .voiceInput,
+             .analogScrollUp, .analogScrollDown: return true
         default: return false
         }
     }
@@ -367,6 +373,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
     public static let presets: [DesktopAction] = [
         .none,
         .leftClick, .rightClick, .middleClick, .doubleClick, .precisionCursor, .turboCursor,
+        .analogScrollUp, .analogScrollDown,
         .appSwitcherNext, .appSwitcherPrevious, .missionControl, .appExpose, .showDesktop,
         .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .voiceInput, .dictation, .screenshotTool,
         .lockScreen, .fullscreen, .minimize, .closeWindow, .quitApp,
@@ -408,8 +415,8 @@ public struct ButtonBinding: Codable, Equatable, Identifiable, Sendable {
         ButtonBinding(.triangle, tap: .onScreenKeyboard, layer: .reload),
         ButtonBinding(.l1, tap: .tabPrevious, layer: .none),
         ButtonBinding(.r1, tap: .tabNext, layer: .browserForward),
-        ButtonBinding(.l2, tap: .precisionCursor, layer: .zoomOut),
-        ButtonBinding(.r2, tap: .turboCursor, layer: .zoomIn),
+        ButtonBinding(.l2, tap: .analogScrollUp, layer: .zoomOut),
+        ButtonBinding(.r2, tap: .analogScrollDown, layer: .zoomIn),
         ButtonBinding(.dpadLeft, tap: .appSwitcherPrevious, layer: .spaceLeft),
         ButtonBinding(.dpadRight, tap: .appSwitcherNext, layer: .spaceRight),
         ButtonBinding(.dpadUp, tap: .missionControl, layer: .fullscreen),
@@ -465,6 +472,10 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public var scrollSpeed: Double
     /// Scroll response curve (higher = gentler near center).
     public var scrollCurve: Double
+    /// Pixels per second at full trigger pull for analog trigger scrolling.
+    public var triggerScrollSpeed: Double
+    /// Bumped when defaults change in a way that should migrate old files once.
+    public var settingsVersion: Int
     /// Unlock the Mac from the lock screen with a secret controller sequence (password lives in the Keychain).
     public var unlockEnabled: Bool
     public var unlockSequence: [ControllerButton]
@@ -519,6 +530,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         rimAcceleration: Double = 0.6,
         scrollSpeed: Double = 700,
         scrollCurve: Double = 2.4,
+        triggerScrollSpeed: Double = 2400,
+        settingsVersion: Int = DesktopControlSettings.currentVersion,
         unlockEnabled: Bool = false,
         unlockSequence: [ControllerButton] = [.dpadUp, .dpadUp, .dpadDown, .dpadDown, .cross],
         gamePSTap: DesktopAction = .gameHome,
@@ -553,6 +566,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.rimAcceleration = rimAcceleration
         self.scrollSpeed = scrollSpeed
         self.scrollCurve = scrollCurve
+        self.triggerScrollSpeed = triggerScrollSpeed
+        self.settingsVersion = settingsVersion
         self.unlockEnabled = unlockEnabled
         self.unlockSequence = unlockSequence
         self.gamePSTap = gamePSTap
@@ -592,6 +607,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         rimAcceleration = try c.decodeIfPresent(Double.self, forKey: .rimAcceleration) ?? d.rimAcceleration
         scrollSpeed = try c.decodeIfPresent(Double.self, forKey: .scrollSpeed) ?? d.scrollSpeed
         scrollCurve = try c.decodeIfPresent(Double.self, forKey: .scrollCurve) ?? d.scrollCurve
+        triggerScrollSpeed = try c.decodeIfPresent(Double.self, forKey: .triggerScrollSpeed) ?? d.triggerScrollSpeed
+        settingsVersion = try c.decodeIfPresent(Int.self, forKey: .settingsVersion) ?? 1
         unlockEnabled = try c.decodeIfPresent(Bool.self, forKey: .unlockEnabled) ?? d.unlockEnabled
         unlockSequence = try c.decodeIfPresent([ControllerButton].self, forKey: .unlockSequence) ?? d.unlockSequence
         gamePSTap = (try? c.decodeIfPresent(DesktopAction.self, forKey: .gamePSTap)) ?? d.gamePSTap
@@ -619,6 +636,22 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         announceModeChanges = try c.decodeIfPresent(Bool.self, forKey: .announceModeChanges) ?? d.announceModeChanges
         macros = try c.decodeIfPresent([Macro].self, forKey: .macros) ?? d.macros
         voiceCommandsEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceCommandsEnabled) ?? d.voiceCommandsEnabled
+        migrate()
+    }
+
+    public static let currentVersion = 2
+
+    /// One-time upgrades of old settings files.
+    private mutating func migrate() {
+        if settingsVersion < 2 {
+            // v2: L2/R2 default changed from precision/turbo cursor to analog scrolling –
+            // only switch if the user still had the untouched old defaults.
+            if binding(for: .l2).tap == .precisionCursor, binding(for: .r2).tap == .turboCursor {
+                var l2 = binding(for: .l2); l2.tap = .analogScrollUp; setBinding(l2)
+                var r2 = binding(for: .r2); r2.tap = .analogScrollDown; setBinding(r2)
+            }
+        }
+        settingsVersion = Self.currentVersion
     }
 
     /// Ensures every button has exactly one binding (adds defaults for missing ones).
@@ -679,6 +712,14 @@ public enum UnlockSequenceMatcher {
 // MARK: - Stick math
 
 public enum StickMath {
+    /// Trigger pull (0…1) → scroll pixels per second. Small dead zone, curved so light pressure is fine-grained.
+    public static func triggerScrollSpeed(value: Double, maxSpeed: Double) -> Double {
+        let dead = 0.06
+        guard value > dead else { return 0 }
+        let t = min(1, (value - dead) / (1 - dead))
+        return pow(t, 1.8) * maxSpeed
+    }
+
     /// Radial dead zone with rescaling so movement starts smoothly at the edge of the dead zone.
     public static func applyDeadzone(x: Double, y: Double, deadzone: Double) -> (x: Double, y: Double) {
         let magnitude = (x * x + y * y).squareRoot()
