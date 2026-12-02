@@ -109,7 +109,7 @@ final class DesktopControlEngine {
             let name = app?.localizedName ?? ""
             let bundleID = app?.bundleIdentifier ?? ""
             let url = app?.bundleURL
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 self?.frontmostChanged(name: name, bundleID: bundleID, bundleURL: url)
             }
         }
@@ -967,7 +967,7 @@ final class DesktopControlEngine {
             voiceError = nil
             Task { @MainActor in
                 do {
-                    try await self.voice.start()
+                    try await self.voice.start(deviceUID: self.settings.voiceInputDeviceUID)
                     self.voiceState = .recording
                     self.haptic(strong: true)
                     self.overlays.toast("Ich höre zu …  (loslassen oder nochmal drücken = fertig)", symbol: "mic.fill", duration: 120)
@@ -1025,7 +1025,7 @@ final class DesktopControlEngine {
         guard voice.state == .idle else { return }
         Task { @MainActor in
             do {
-                try await self.voice.start()
+                try await self.voice.start(deviceUID: self.settings.voiceInputDeviceUID)
                 self.voiceState = .recording
                 self.overlays.toast("Test: sprich jetzt (\(Int(seconds)) s) …", symbol: "mic.fill", duration: seconds)
                 try? await Task.sleep(for: .seconds(seconds))

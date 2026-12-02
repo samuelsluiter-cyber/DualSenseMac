@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import AVFoundation
 import DualSenseMacCore
 
 @main
@@ -115,6 +116,33 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         controller?.shutdownCleanly()
+    }
+
+    /// `--voice-selftest <out.txt>`: records 3 s with the configured microphone, transcribes, writes the
+    /// result (or error) to the file and quits. Used to verify speech input without touching the controller.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let args = CommandLine.arguments
+        guard let idx = args.firstIndex(of: "--voice-selftest"), args.count > idx + 1 else { return }
+        let out = URL(fileURLWithPath: args[idx + 1])
+        Task { @MainActor in
+            let settings = DesktopSettingsPersistence.load()
+            let voice = VoiceInputService()
+            var report = "device=\(settings.voiceInputDeviceUID.isEmpty ? "default" : settings.voiceInputDeviceUID)\n"
+            report += "micStatus=\(AVCaptureDevice.authorizationStatus(for: .audio).rawValue)\n"
+            try? report.write(to: out, atomically: true, encoding: .utf8)
+            do {
+                try await voice.start(deviceUID: settings.voiceInputDeviceUID)
+                report += "recording\n"
+                try? report.write(to: out, atomically: true, encoding: .utf8)
+                try? await Task.sleep(for: .seconds(3))
+                let text = try await voice.stopAndTranscribe(language: settings.voiceLanguage, modelPath: settings.voiceModelPath, prompt: settings.voicePrompt)
+                report += "ok text=\(text)\n"
+            } catch {
+                report += "error=\(error.localizedDescription)\n"
+            }
+            try? report.write(to: out, atomically: true, encoding: .utf8)
+            NSApp.terminate(nil)
+        }
     }
 
     /// Opening the app again (Finder, Spotlight, `open`) shows the dashboard.

@@ -45,10 +45,10 @@ final class GamepadInputService {
     init() {
         GCController.shouldMonitorBackgroundEvents = true
         NotificationCenter.default.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.pickController() }
+            Task { @MainActor in self?.pickController() }
         }
         NotificationCenter.default.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.pickController() }
+            Task { @MainActor in self?.pickController() }
         }
         GCController.startWirelessControllerDiscovery {}
         pickController()

@@ -61,10 +61,10 @@ final class UnlockService {
     init() {
         let center = DistributedNotificationCenter.default()
         center.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.setLocked(true) }
+            Task { @MainActor in self?.setLocked(true) }
         }
         center.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.setLocked(false) }
+            Task { @MainActor in self?.setLocked(false) }
         }
         isScreenLocked = Self.sessionReportsLocked()
     }

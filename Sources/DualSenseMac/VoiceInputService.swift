@@ -1,5 +1,7 @@
 import Foundation
 import AVFoundation
+import CoreAudio
+import AudioToolbox
 
 /// Push-to-talk speech input that runs fully on-device with whisper.cpp (no Apple dictation, no cloud).
 /// Records the microphone as 16 kHz mono WAV, transcribes with `whisper-cli`, returns plain text.
@@ -14,13 +16,14 @@ final class VoiceInputService {
     private(set) var state: State = .idle
     /// Smoothed input level 0...1 while recording (for the HUD).
     private(set) var level: Float = 0
+    /// Loudest level seen in the current recording – used to skip Whisper on pure silence
+    /// (it would otherwise hallucinate phrases like „Vielen Dank.“).
+    private(set) var peakLevel: Float = 0
 
-    private var engine: AVAudioEngine?
-    private var file: AVAudioFile?
-    private var converter: AVAudioConverter?
+    private var recorder: QueueRecorder?
     private var recordingURL: URL?
     private var startedAt: TimeInterval = 0
-    private let targetFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
+    private var levelTimer: Timer?
 
     // MARK: Discovery
 
@@ -81,61 +84,47 @@ final class VoiceInputService {
 
     // MARK: Recording
 
-    func start() async throws {
+    func start(deviceUID: String = "") async throws {
         guard state == .idle else { return }
         if !Self.micAuthorized {
             guard await Self.requestMic() else { throw VoiceError.noMicPermission }
         }
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let inputFormat = input.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
-            throw VoiceError.noMicrophone
-        }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dsm-voice-\(UUID().uuidString).wav")
-        let fileSettings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: 16_000,
-            AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 16,
-            AVLinearPCMIsFloatKey: false,
-            AVLinearPCMIsBigEndianKey: false
-        ]
-        let file = try AVAudioFile(forWriting: url, settings: fileSettings, commonFormat: .pcmFormatFloat32, interleaved: false)
-
-        let target = targetFormat
-        let tapHandler = TapHandler(converter: converter, file: file, targetFormat: target) { [weak self] rms in
+        let recorder = QueueRecorder()
+        // AudioQueue records straight from the chosen device and converts to 16 kHz mono itself –
+        // robust against device/format switches (AirPods ⇄ USB mic) that break AVAudioEngine.
+        try recorder.start(deviceUID: deviceUID)
+        self.recorder = recorder
+        self.recordingURL = FileManager.default.temporaryDirectory.appendingPathComponent("dsm-voice-\(UUID().uuidString).wav")
+        self.startedAt = ProcessInfo.processInfo.systemUptime
+        self.peakLevel = 0
+        self.level = 0
+        self.state = .recording
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, let r = self.recorder else { return }
+                let rms = r.currentRMS
                 self.level = self.level * 0.6 + min(rms * 6, 1) * 0.4
+                self.peakLevel = max(self.peakLevel, r.peakRMS)
             }
         }
-        input.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { buffer, _ in
-            tapHandler.process(buffer)
-        }
-        try engine.start()
-
-        self.engine = engine
-        self.file = file
-        self.converter = converter
-        self.recordingURL = url
-        self.startedAt = ProcessInfo.processInfo.systemUptime
-        self.state = .recording
+        RunLoop.main.add(timer, forMode: .common)
+        levelTimer = timer
     }
 
     /// Stops recording and returns the transcript (empty if nothing was said).
     func stopAndTranscribe(language: String, modelPath: String?, prompt: String) async throws -> String {
-        guard state == .recording, let url = recordingURL else { return "" }
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
-        file = nil // closes the WAV
-        converter = nil
+        guard state == .recording, let url = recordingURL, let recorder else { return "" }
+        levelTimer?.invalidate()
+        levelTimer = nil
+        let pcm = recorder.stop()
+        peakLevel = max(peakLevel, recorder.peakRMS)
+        self.recorder = nil
         level = 0
+        try QueueRecorder.writeWAV(pcm: pcm, sampleRate: 16_000, to: url)
         let duration = ProcessInfo.processInfo.systemUptime - startedAt
         defer { try? FileManager.default.removeItem(at: url) }
 
-        guard duration > 0.35 else {
+        guard duration > 0.35, peakLevel >= Self.silenceThreshold else {
             state = .idle
             return ""
         }
@@ -154,12 +143,14 @@ final class VoiceInputService {
         return Self.clean(raw)
     }
 
+    /// RMS below this for the whole recording = nobody spoke.
+    static let silenceThreshold: Float = 0.0015
+
     func cancel() {
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
-        file = nil
-        if let url = recordingURL { try? FileManager.default.removeItem(at: url) }
+        levelTimer?.invalidate()
+        levelTimer = nil
+        _ = recorder?.stop()
+        recorder = nil
         recordingURL = nil
         level = 0
         state = .idle
@@ -175,7 +166,14 @@ final class VoiceInputService {
         let junk = ["[BLANK_AUDIO]", "[ Silence ]", "(Musik)", "[Musik]", "*Musik*", "Untertitel im Auftrag des ZDF", "Untertitel der Amara.org-Community", "Vielen Dank fürs Zuschauen", "Untertitelung des ZDF"]
         for j in junk { text = text.replacingOccurrences(of: j, with: "") }
         while text.contains("  ") { text = text.replacingOccurrences(of: "  ", with: " ") }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Whisper's classic silence hallucinations – drop them when they are the *whole* transcript
+        let bare = text.lowercased().trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
+        let hallucinations: Set<String> = [
+            "vielen dank", "danke", "danke schön", "dankeschön", "tschüss", "bis zum nächsten mal",
+            "vielen dank fürs zuschauen", "danke fürs zuschauen", "untertitel", "thank you", "thanks for watching", "you"
+        ]
+        return hallucinations.contains(bare) ? "" : text
     }
 
     nonisolated static func run(_ path: String, _ args: [String], timeout: TimeInterval) async throws -> String {
@@ -227,46 +225,93 @@ final class VoiceInputService {
     }
 }
 
-/// Converts mic buffers to 16 kHz mono and writes them (runs on the audio thread).
-private final class TapHandler: @unchecked Sendable {
-    private let converter: AVAudioConverter
-    private let file: AVAudioFile
-    private let targetFormat: AVAudioFormat
-    private let onLevel: @Sendable (Float) -> Void
-    private var lastLevel: TimeInterval = 0
+/// Records 16 kHz mono Int16 PCM with AudioQueue from a specific device (by CoreAudio UID).
+final class QueueRecorder: @unchecked Sendable {
+    private var queue: AudioQueueRef?
+    private let lock = NSLock()
+    private var pcm = Data()
+    private var running = false
+    private var _currentRMS: Float = 0
+    private var _peakRMS: Float = 0
 
-    init(converter: AVAudioConverter, file: AVAudioFile, targetFormat: AVAudioFormat, onLevel: @escaping @Sendable (Float) -> Void) {
-        self.converter = converter
-        self.file = file
-        self.targetFormat = targetFormat
-        self.onLevel = onLevel
+    var currentRMS: Float { lock.lock(); defer { lock.unlock() }; return _currentRMS }
+    var peakRMS: Float { lock.lock(); defer { lock.unlock() }; return _peakRMS }
+
+    func start(deviceUID: String) throws {
+        var format = AudioStreamBasicDescription(
+            mSampleRate: 16_000, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
+            mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2,
+            mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+        var q: AudioQueueRef?
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        var status = AudioQueueNewInput(&format, { userData, queue, buffer, _, _, _ in
+            guard let userData else { return }
+            let recorder = Unmanaged<QueueRecorder>.fromOpaque(userData).takeUnretainedValue()
+            recorder.consume(buffer)
+            if recorder.isRunning { AudioQueueEnqueueBuffer(queue, buffer, 0, nil) }
+        }, context, nil, nil, 0, &q)
+        guard status == noErr, let q else { throw VoiceInputService.VoiceError.noMicrophone }
+        if !deviceUID.isEmpty, AudioInputDevices.all().contains(where: { $0.uid == deviceUID }) {
+            var uid = deviceUID as CFString
+            status = AudioQueueSetProperty(q, kAudioQueueProperty_CurrentDevice, &uid, UInt32(MemoryLayout<CFString>.size))
+            // If that fails we silently keep the system default input.
+        }
+        for _ in 0..<3 {
+            var buffer: AudioQueueBufferRef?
+            if AudioQueueAllocateBuffer(q, 3_200, &buffer) == noErr, let buffer {
+                AudioQueueEnqueueBuffer(q, buffer, 0, nil)
+            }
+        }
+        lock.lock(); running = true; lock.unlock()
+        guard AudioQueueStart(q, nil) == noErr else {
+            AudioQueueDispose(q, true)
+            throw VoiceInputService.VoiceError.noMicrophone
+        }
+        queue = q
     }
 
-    func process(_ buffer: AVAudioPCMBuffer) {
-        let ratio = targetFormat.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-        guard let out = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
-        var consumed = false
-        var error: NSError?
-        converter.convert(to: out, error: &error) { _, status in
-            if consumed {
-                status.pointee = .noDataNow
-                return nil
-            }
-            consumed = true
-            status.pointee = .haveData
-            return buffer
-        }
-        guard error == nil, out.frameLength > 0 else { return }
-        try? file.write(from: out)
+    private var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return running }
 
-        let now = ProcessInfo.processInfo.systemUptime
-        if now - lastLevel > 0.05, let data = out.floatChannelData?[0] {
-            lastLevel = now
-            var sum: Float = 0
-            for i in 0..<Int(out.frameLength) { sum += data[i] * data[i] }
-            onLevel((sum / Float(out.frameLength)).squareRoot())
+    private func consume(_ buffer: AudioQueueBufferRef) {
+        let bytes = Int(buffer.pointee.mAudioDataByteSize)
+        guard bytes > 0 else { return }
+        let samples = buffer.pointee.mAudioData.assumingMemoryBound(to: Int16.self)
+        let count = bytes / 2
+        var sum: Float = 0
+        for i in 0..<count {
+            let v = Float(samples[i]) / 32768
+            sum += v * v
         }
+        let rms = (sum / Float(max(count, 1))).squareRoot()
+        lock.lock()
+        pcm.append(Data(bytes: buffer.pointee.mAudioData, count: bytes))
+        _currentRMS = rms
+        _peakRMS = max(_peakRMS, rms)
+        lock.unlock()
+    }
+
+    /// Stops and returns the recorded PCM.
+    func stop() -> Data {
+        lock.lock(); running = false; lock.unlock()
+        if let queue {
+            AudioQueueStop(queue, true)
+            AudioQueueDispose(queue, true)
+        }
+        queue = nil
+        lock.lock(); defer { lock.unlock() }
+        return pcm
+    }
+
+    static func writeWAV(pcm: Data, sampleRate: Int, to url: URL) throws {
+        var header = Data()
+        func append<T: FixedWidthInteger>(_ value: T) { var v = value.littleEndian; header.append(Data(bytes: &v, count: MemoryLayout<T>.size)) }
+        header.append(contentsOf: Array("RIFF".utf8)); append(UInt32(36 + pcm.count))
+        header.append(contentsOf: Array("WAVE".utf8)); header.append(contentsOf: Array("fmt ".utf8))
+        append(UInt32(16)); append(UInt16(1)); append(UInt16(1)); append(UInt32(sampleRate))
+        append(UInt32(sampleRate * 2)); append(UInt16(2)); append(UInt16(16))
+        header.append(contentsOf: Array("data".utf8)); append(UInt32(pcm.count))
+        try (header + pcm).write(to: url)
     }
 }
 
@@ -278,6 +323,46 @@ private final class ResumeOnce: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         continuation?.resume(with: result)
         continuation = nil
+    }
+}
+
+/// Lists microphones via CoreAudio (id, persistent UID, name).
+enum AudioInputDevices {
+    struct Device: Identifiable, Hashable {
+        let id: AudioDeviceID
+        let uid: String
+        let name: String
+    }
+
+    static func all() -> [Device] {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr else { return [] }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids.compactMap { id in
+            guard inputChannels(id) > 0 else { return nil }
+            return Device(id: id, uid: string(id, kAudioDevicePropertyDeviceUID), name: string(id, kAudioObjectPropertyName))
+        }
+    }
+
+    private static func inputChannels(_ id: AudioDeviceID) -> Int {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration, mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &addr, 0, nil, &size) == noErr, size > 0 else { return 0 }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: 16)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, raw) == noErr else { return 0 }
+        let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+        return list.reduce(0) { $0 + Int($1.mNumberChannels) }
+    }
+
+    private static func string(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> String {
+        var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr, let v = value else { return "" }
+        return v.takeRetainedValue() as String
     }
 }
 
