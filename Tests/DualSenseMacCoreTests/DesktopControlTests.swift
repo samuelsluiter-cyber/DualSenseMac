@@ -84,4 +84,22 @@ struct DesktopControlTests {
         #expect(rows[2].contains(.character("ä")))
         #expect(rows.last?.contains(.space) == true)
     }
+
+    @Test("Entsperr-Folge: nur exaktes Ende zählt, mindestens 4 Tasten")
+    func unlockSequence() {
+        let seq: [ControllerButton] = [.dpadUp, .dpadUp, .dpadDown, .dpadDown, .cross]
+        #expect(UnlockSequenceMatcher.matches(recent: [.circle, .dpadUp, .dpadUp, .dpadDown, .dpadDown, .cross], sequence: seq))
+        #expect(!UnlockSequenceMatcher.matches(recent: [.dpadUp, .dpadDown, .dpadDown, .cross], sequence: seq))
+        #expect(!UnlockSequenceMatcher.matches(recent: [.dpadUp, .dpadUp, .dpadDown, .dpadDown, .cross, .circle], sequence: seq))
+        #expect(!UnlockSequenceMatcher.matches(recent: [.cross, .cross, .cross], sequence: [.cross, .cross, .cross]))
+    }
+
+    @Test("Neue Felder (Scroll-Kurve, Entsperren) haben sichere Standardwerte in alten Dateien")
+    func newFieldDefaults() throws {
+        let decoded = try JSONDecoder().decode(DesktopControlSettings.self, from: Data(#"{"scrollSpeed": 300}"#.utf8))
+        #expect(decoded.scrollSpeed == 300)
+        #expect(decoded.unlockEnabled == false)
+        #expect(decoded.unlockSequence.count >= 4)
+        #expect(decoded.scrollCurve > 1)
+    }
 }

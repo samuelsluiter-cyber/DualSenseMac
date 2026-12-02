@@ -34,6 +34,7 @@ struct DesktopControlView: View {
                     modeCard
                 }
                 mappingCard
+                unlockCard
                 quickLaunchCard
             }
             .padding(.vertical, 4)
@@ -115,7 +116,8 @@ struct DesktopControlView: View {
                 slider("Präzision (L2 voll)", value: bind(\.precisionFactor), range: 0.08...0.8, format: { "\(Int($0 * 100)) %" })
                 slider("Turbo (R2 voll)", value: bind(\.turboFactor), range: 1.2...5, format: { String(format: "%.1f×", $0) })
                 Divider()
-                slider("Scroll-Tempo", value: bind(\.scrollSpeed), range: 300...4000, format: { "\(Int($0)) px/s" })
+                slider("Scroll-Tempo", value: bind(\.scrollSpeed), range: 60...2500, format: { "\(Int($0)) px/s" })
+                slider("Scroll-Feinfühligkeit (Kurve)", value: bind(\.scrollCurve), range: 1...4, format: { String(format: "%.1f×", $0) })
                 slider("Touchpad-Empfindlichkeit", value: bind(\.touchpadSensitivity), range: 0.3...3, format: { String(format: "%.1f×", $0) })
                 HStack {
                     Toggle("Scrollen ↕ umkehren", isOn: bind(\.invertScrollY))
@@ -297,6 +299,77 @@ struct DesktopControlView: View {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         if panel.runModal() == .OK, let url = panel.url {
             apply(.openApp(path: url.path), to: button, slot: slot)
+        }
+    }
+
+    // MARK: Unlock
+
+    @State private var passwordInput = ""
+    @State private var passwordStored = UnlockKeychain.hasPassword
+
+    private static let sequenceButtons: [ControllerButton] = [
+        .cross, .circle, .square, .triangle, .dpadUp, .dpadDown, .dpadLeft, .dpadRight, .l1, .r1, .l2, .r2
+    ]
+
+    private var unlockCard: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Mac per Controller entsperren", systemImage: "lock.open.fill").font(.headline)
+                    Spacer()
+                    Toggle("Aktiv", isOn: bind(\.unlockEnabled))
+                        .toggleStyle(.switch)
+                        .disabled(!passwordStored || engine.settings.unlockSequence.count < 4)
+                }
+                Text("Am Sperrbildschirm weckt jede Taste den Bildschirm. Gibst du deine geheime Tastenfolge ein (max. 2 s Pause zwischen den Tasten), tippt DualSenseMac dein Passwort ein. Das Passwort liegt nur im macOS-Schlüsselbund und wird ausschließlich getippt, wenn macOS den Bildschirm wirklich als gesperrt meldet. Achtung: Wer Controller und Folge kennt, kann deinen Mac entsperren.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack {
+                    SecureField("Mac-Anmeldepasswort", text: $passwordInput)
+                        .frame(maxWidth: 260)
+                    Button("Im Schlüsselbund speichern") {
+                        if UnlockKeychain.save(passwordInput) {
+                            passwordInput = ""
+                            passwordStored = true
+                        }
+                    }
+                    .disabled(passwordInput.isEmpty)
+                    if passwordStored {
+                        Label("gespeichert", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                        Button("Entfernen", role: .destructive) {
+                            UnlockKeychain.delete()
+                            passwordStored = false
+                            engine.update { $0.unlockEnabled = false }
+                        }
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Text("Folge:").font(.callout)
+                    ForEach(Array(engine.settings.unlockSequence.enumerated()), id: \.offset) { _, button in
+                        Text(button.shortName)
+                            .font(.callout.weight(.bold))
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Color.accentColor.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    if engine.settings.unlockSequence.count < 4 {
+                        Text("mind. 4 Tasten").font(.caption).foregroundStyle(.orange)
+                    }
+                    Spacer()
+                    Button("Leeren") { engine.update { $0.unlockSequence = []; $0.unlockEnabled = false } }
+                }
+                HStack(spacing: 4) {
+                    Text("Hinzufügen:").font(.caption).foregroundStyle(.secondary)
+                    ForEach(Self.sequenceButtons) { button in
+                        Button(button.shortName) {
+                            engine.update { if $0.unlockSequence.count < 10 { $0.unlockSequence.append(button) } }
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+            .padding(6)
         }
     }
 

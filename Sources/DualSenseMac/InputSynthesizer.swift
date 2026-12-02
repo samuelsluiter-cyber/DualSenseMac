@@ -170,6 +170,11 @@ final class InputSynthesizer {
         scrollRemainderX -= Double(ix)
         scrollRemainderY -= Double(iy)
         guard let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: iy, wheel2: ix, wheel3: 0) else { return }
+        // Mark as continuous (trackpad-like) pixel scrolling. Without this, apps treat each
+        // pixel step like a mouse-wheel line (≈10× faster + system wheel acceleration).
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(iy))
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(ix))
         event.post(tap: .cghidEventTap)
     }
 
