@@ -59,3 +59,34 @@ struct MacroTests {
         #expect(old.macros.isEmpty && old.voiceCommandsEnabled)
     }
 }
+
+@Suite("Trigger-Scrollen")
+struct TriggerScrollTests {
+    @Test("Druck = Tempo: Totzone, weich am Anfang, voll = Maximum")
+    func speed() {
+        #expect(StickMath.triggerScrollSpeed(value: 0.03, maxSpeed: 2000) == 0)
+        let light = StickMath.triggerScrollSpeed(value: 0.3, maxSpeed: 2000)
+        #expect(light > 0 && light < 400)
+        #expect(abs(StickMath.triggerScrollSpeed(value: 1, maxSpeed: 2000) - 2000) < 1e-9)
+    }
+
+    @Test("Alte Standardbelegung (Präzision/Turbo) wird einmalig auf Scrollen umgestellt, eigene bleibt")
+    func migration() throws {
+        var old = DesktopControlSettings()
+        old.setBinding(ButtonBinding(.l2, tap: .precisionCursor, layer: .zoomOut))
+        old.setBinding(ButtonBinding(.r2, tap: .turboCursor, layer: .zoomIn))
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as! [String: Any]
+        json.removeValue(forKey: "settingsVersion")
+        let migrated = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(migrated.binding(for: .l2).tap == .analogScrollUp)
+        #expect(migrated.binding(for: .r2).tap == .analogScrollDown)
+
+        var custom = old
+        custom.setBinding(ButtonBinding(.r2, tap: .leftClick))
+        var json2 = try JSONSerialization.jsonObject(with: JSONEncoder().encode(custom)) as! [String: Any]
+        json2.removeValue(forKey: "settingsVersion")
+        let kept = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONSerialization.data(withJSONObject: json2))
+        #expect(kept.binding(for: .r2).tap == .leftClick)
+        #expect(kept.binding(for: .l2).tap == .precisionCursor)
+    }
+}

@@ -156,6 +156,7 @@ struct DesktopControlView: View {
                 Divider()
                 slider("Scroll-Tempo", value: bind(\.scrollSpeed), range: 60...2500, format: { "\(Int($0)) px/s" })
                 slider("Scroll-Feinfühligkeit (Kurve)", value: bind(\.scrollCurve), range: 1...4, format: { String(format: "%.1f×", $0) })
+                slider("Trigger-Scrollen (L2/R2 voll gedrückt)", value: bind(\.triggerScrollSpeed), range: 400...6000, format: { "\(Int($0)) px/s" })
                 slider("Touchpad-Empfindlichkeit", value: bind(\.touchpadSensitivity), range: 0.3...3, format: { String(format: "%.1f×", $0) })
                 HStack {
                     Toggle("Scrollen ↕ umkehren", isOn: bind(\.invertScrollY))
@@ -285,7 +286,7 @@ struct DesktopControlView: View {
                         }
                     }
                 }
-                Text("Sticks: links = Maus (L2 analog = Präzision, R2 analog = Turbo), rechts = Scrollen · L1 + rechter Stick = Lautstärke · Touchpad: 1 Finger Maus, 2 Finger Scrollen, Klick mit 2 Fingern = Rechtsklick · Steuerkreuz ←/→ hält ⌘ für den App-Umschalter, ✕ bestätigt.")
+                Text("Sticks: links = Maus, rechts = Scrollen · L2/R2 = analog scrollen (Druck = Tempo) · L1 + rechter Stick = Lautstärke · Touchpad: 1 Finger Maus, 2 Finger Scrollen, Klick mit 2 Fingern = Rechtsklick · Steuerkreuz ←/→ hält ⌘ für den App-Umschalter, ✕ bestätigt.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -319,7 +320,7 @@ struct DesktopControlView: View {
         let p = DesktopAction.presets
         func pick(_ filter: (DesktopAction) -> Bool) -> [DesktopAction] { p.filter(filter) }
         return [
-            ("Maus", [.none, .leftClick, .rightClick, .middleClick, .doubleClick, .precisionCursor, .turboCursor]),
+            ("Maus", [.none, .leftClick, .rightClick, .middleClick, .doubleClick, .analogScrollUp, .analogScrollDown, .precisionCursor, .turboCursor]),
             ("System", [.appSwitcherNext, .appSwitcherPrevious, .missionControl, .appExpose, .showDesktop, .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .dictation, .screenshotTool, .lockScreen, .fullscreen, .minimize, .closeWindow, .quitApp]),
             ("Browser", [.browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab, .reload, .addressBar, .zoomIn, .zoomOut]),
             ("Tasten", [.enter, .escape, .backspace, .tabKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll]),
