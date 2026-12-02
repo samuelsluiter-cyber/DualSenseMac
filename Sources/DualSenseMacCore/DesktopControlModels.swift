@@ -474,6 +474,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public var voicePressEnter: Bool
     /// Context prompt that nudges Whisper towards punctuation & vocabulary.
     public var voicePrompt: String
+    /// CoreAudio UID of the microphone for speech input (empty = system default input).
+    public var voiceInputDeviceUID: String
     public var invertScrollY: Bool
     public var invertScrollX: Bool
     /// Touchpad cursor sensitivity multiplier.
@@ -516,6 +518,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         voiceModelPath: String = "",
         voicePressEnter: Bool = false,
         voicePrompt: String = "Hallo, das ist ein ganz normaler deutscher Text mit korrekter Groß- und Kleinschreibung und Satzzeichen.",
+        voiceInputDeviceUID: String = "",
         invertScrollY: Bool = false,
         invertScrollX: Bool = false,
         touchpadSensitivity: Double = 1.0,
@@ -547,6 +550,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.voiceModelPath = voiceModelPath
         self.voicePressEnter = voicePressEnter
         self.voicePrompt = voicePrompt
+        self.voiceInputDeviceUID = voiceInputDeviceUID
         self.invertScrollY = invertScrollY
         self.invertScrollX = invertScrollX
         self.touchpadSensitivity = touchpadSensitivity
@@ -583,6 +587,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         voiceModelPath = try c.decodeIfPresent(String.self, forKey: .voiceModelPath) ?? d.voiceModelPath
         voicePressEnter = try c.decodeIfPresent(Bool.self, forKey: .voicePressEnter) ?? d.voicePressEnter
         voicePrompt = try c.decodeIfPresent(String.self, forKey: .voicePrompt) ?? d.voicePrompt
+        voiceInputDeviceUID = try c.decodeIfPresent(String.self, forKey: .voiceInputDeviceUID) ?? d.voiceInputDeviceUID
         invertScrollY = try c.decodeIfPresent(Bool.self, forKey: .invertScrollY) ?? d.invertScrollY
         invertScrollX = try c.decodeIfPresent(Bool.self, forKey: .invertScrollX) ?? d.invertScrollX
         touchpadSensitivity = try c.decodeIfPresent(Double.self, forKey: .touchpadSensitivity) ?? d.touchpadSensitivity

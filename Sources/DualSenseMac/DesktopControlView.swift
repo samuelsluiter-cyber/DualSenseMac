@@ -357,6 +357,17 @@ struct DesktopControlView: View {
                         statusLabel(VoiceInputService.micAuthorized, ok: "erlaubt", missing: "wird beim ersten Sprechen angefragt")
                     }
                 }
+                Picker("Mikrofon", selection: bind(\.voiceInputDeviceUID)) {
+                    Text("Systemstandard").tag("")
+                    ForEach(AudioInputDevices.all(), id: \.uid) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                    if !engine.settings.voiceInputDeviceUID.isEmpty,
+                       !AudioInputDevices.all().contains(where: { $0.uid == engine.settings.voiceInputDeviceUID }) {
+                        Text("Gewähltes Mikrofon (nicht verbunden → Systemstandard)").tag(engine.settings.voiceInputDeviceUID)
+                    }
+                }
+                .frame(maxWidth: 420)
                 HStack {
                     Picker("Sprache", selection: bind(\.voiceLanguage)) {
                         Text("Deutsch").tag("de")
