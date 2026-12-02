@@ -84,7 +84,9 @@ final class DesktopControlEngine {
     private var overlayStickRepeatAt: TimeInterval = 0
     private var volumeRepeatAt: TimeInterval = 0
     /// Smoothed scroll velocity (px/s) – eases in/out instead of following every trigger/stick jitter.
-    private var scrollVelocity: (x: Double, y: Double) = (0, 0)
+    /// Fractional wheel notches accumulated from trigger pressure (+ = up).
+    private var triggerNotchAccumulator = 0.0
+    private var triggerWasScrolling = false
     private var manualOverride: Mode?
     private var wineFrontmost = false
     private var saveWorkItem: DispatchWorkItem?
@@ -854,7 +856,8 @@ final class DesktopControlEngine {
         // Scroll stick (or volume while L1 is held)
         let dz = StickMath.applyDeadzone(x: scrollStick.x, y: scrollStick.y, deadzone: max(settings.deadzone, 0.18))
         if layerHeld {
-            scrollVelocity = (0, 0)
+            triggerNotchAccumulator = 0
+            triggerWasScrolling = false
             if abs(dz.y) > 0.5 && now >= volumeRepeatAt {
                 synth.media(dz.y > 0 ? .volumeUp : .volumeDown)
                 volumeRepeatAt = now + 0.16
@@ -863,29 +866,40 @@ final class DesktopControlEngine {
             return
         }
         let curved = StickMath.applyCurve(x: dz.x, y: dz.y, exponent: settings.scrollCurve)
-        // Target velocities in px/s
-        var vy = curved.y * settings.scrollSpeed
-        var vx = -curved.x * settings.scrollSpeed
-        // Analog trigger scrolling (L2/R2 pressure = speed)
+        var sy = curved.y * settings.scrollSpeed * dt
+        var sx = -curved.x * settings.scrollSpeed * dt
+        if settings.invertScrollY { sy = -sy }
+        if settings.invertScrollX { sx = -sx }
+        synth.scroll(dx: sx, dy: sy)
+
+        // Triggers = virtual scroll wheel: pressure sets notches per second
+        var rate = 0.0
         for (button, value) in [(ControllerButton.l2, snap.l2), (.r2, snap.r2)] {
-            let speed = StickMath.triggerScrollSpeed(value: value, maxSpeed: settings.triggerScrollSpeed)
+            let r = StickMath.triggerNotchRate(value: value, maxRate: settings.triggerNotchRate)
             switch settings.binding(for: button).tap {
-            case .analogScrollUp: vy += speed
-            case .analogScrollDown: vy -= speed
+            case .analogScrollUp: rate += r
+            case .analogScrollDown: rate -= r
             default: break
             }
         }
-        if settings.invertScrollY { vy = -vy }
-        if settings.invertScrollX { vx = -vx }
-        // Ease towards the target: ~90 ms to speed up, ~140 ms to roll out (feels like a trackpad, no jerks)
-        let speedingUp = abs(vy) > abs(scrollVelocity.y)
-        let tau = speedingUp ? 0.09 : 0.14
-        let k = 1 - exp(-dt / tau)
-        scrollVelocity.y += (vy - scrollVelocity.y) * k
-        scrollVelocity.x += (vx - scrollVelocity.x) * k
-        if abs(scrollVelocity.y) < 4 && vy == 0 { scrollVelocity.y = 0 }
-        if abs(scrollVelocity.x) < 4 && vx == 0 { scrollVelocity.x = 0 }
-        synth.scroll(dx: scrollVelocity.x * dt, dy: scrollVelocity.y * dt)
+        if settings.invertScrollY { rate = -rate }
+        if rate == 0 {
+            triggerNotchAccumulator = 0
+            triggerWasScrolling = false
+            return
+        }
+        if !triggerWasScrolling || (rate > 0) != (triggerNotchAccumulator >= 0) {
+            // First notch immediately when you start pulling – feels responsive
+            triggerNotchAccumulator = rate > 0 ? 1 : -1
+            triggerWasScrolling = true
+        } else {
+            triggerNotchAccumulator += rate * dt
+        }
+        while abs(triggerNotchAccumulator) >= 1 {
+            let up = triggerNotchAccumulator > 0
+            synth.scrollNotch(up: up)
+            triggerNotchAccumulator += up ? -1 : 1
+        }
     }
 
     // MARK: Touchpad

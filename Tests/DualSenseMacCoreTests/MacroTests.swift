@@ -90,3 +90,14 @@ struct TriggerScrollTests {
         #expect(kept.binding(for: .l2).tap == .precisionCursor)
     }
 }
+
+@Suite("Trigger als Mausrad")
+struct TriggerNotchTests {
+    @Test("Leichter Druck = ruhig, voll = Maximum, Totzone schluckt Aufliegen")
+    func rate() {
+        #expect(StickMath.triggerNotchRate(value: 0.05, maxRate: 8) == 0)
+        let light = StickMath.triggerNotchRate(value: 0.15, maxRate: 8)
+        #expect(light >= 1.5 && light < 2.5)
+        #expect(abs(StickMath.triggerNotchRate(value: 1, maxRate: 8) - 8) < 1e-9)
+    }
+}
