@@ -215,6 +215,8 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
     case quickMenu
     case gameHub
     case toggleGameMode
+    /// Console-style Home: from a game to the desktop (with mouse control) and back on the next press.
+    case gameHome
     case toggleDesktopControl
     case cheatSheet
     case nextProfile
@@ -301,6 +303,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         case .quickMenu: return "Schnellmenü"
         case .gameHub: return "Spiele-Hub"
         case .toggleGameMode: return "Spielmodus ⇄ Desktopmodus"
+        case .gameHome: return "Home: Spiel ⇄ Schreibtisch"
         case .toggleDesktopControl: return "Mac-Steuerung an/aus"
         case .cheatSheet: return "Belegung einblenden"
         case .nextProfile: return "Nächstes Trigger-Profil"
@@ -365,7 +368,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll,
         .media(.volumeUp), .media(.volumeDown), .media(.mute), .media(.playPause),
         .media(.next), .media(.previous), .media(.brightnessUp), .media(.brightnessDown),
-        .onScreenKeyboard, .quickMenu, .gameHub, .toggleGameMode, .toggleDesktopControl,
+        .onScreenKeyboard, .quickMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl,
         .cheatSheet, .nextProfile
     ]
 }
@@ -457,6 +460,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     /// Unlock the Mac from the lock screen with a secret controller sequence (password lives in the Keychain).
     public var unlockEnabled: Bool
     public var unlockSequence: [ControllerButton]
+    /// What a short PS press does while a game is in front (hold PS always toggles the mode).
+    public var gamePSTap: DesktopAction
     public var invertScrollY: Bool
     public var invertScrollX: Bool
     /// Touchpad cursor sensitivity multiplier.
@@ -494,6 +499,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         scrollCurve: Double = 2.4,
         unlockEnabled: Bool = false,
         unlockSequence: [ControllerButton] = [.dpadUp, .dpadUp, .dpadDown, .dpadDown, .cross],
+        gamePSTap: DesktopAction = .gameHome,
         invertScrollY: Bool = false,
         invertScrollX: Bool = false,
         touchpadSensitivity: Double = 1.0,
@@ -520,6 +526,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.scrollCurve = scrollCurve
         self.unlockEnabled = unlockEnabled
         self.unlockSequence = unlockSequence
+        self.gamePSTap = gamePSTap
         self.invertScrollY = invertScrollY
         self.invertScrollX = invertScrollX
         self.touchpadSensitivity = touchpadSensitivity
@@ -551,6 +558,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         scrollCurve = try c.decodeIfPresent(Double.self, forKey: .scrollCurve) ?? d.scrollCurve
         unlockEnabled = try c.decodeIfPresent(Bool.self, forKey: .unlockEnabled) ?? d.unlockEnabled
         unlockSequence = try c.decodeIfPresent([ControllerButton].self, forKey: .unlockSequence) ?? d.unlockSequence
+        gamePSTap = (try? c.decodeIfPresent(DesktopAction.self, forKey: .gamePSTap)) ?? d.gamePSTap
         invertScrollY = try c.decodeIfPresent(Bool.self, forKey: .invertScrollY) ?? d.invertScrollY
         invertScrollX = try c.decodeIfPresent(Bool.self, forKey: .invertScrollX) ?? d.invertScrollX
         touchpadSensitivity = try c.decodeIfPresent(Double.self, forKey: .touchpadSensitivity) ?? d.touchpadSensitivity

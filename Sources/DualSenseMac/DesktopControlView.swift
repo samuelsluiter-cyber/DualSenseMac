@@ -151,6 +151,15 @@ struct DesktopControlView: View {
                 Text("Im Spielmodus gehört der Controller komplett dem Spiel. PS-Taste lang drücken oder Create + Options wechselt jederzeit zurück.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Picker("PS kurz im Spiel", selection: bind(\.gamePSTap)) {
+                    Text("Home: Schreibtisch ⇄ zurück ins Spiel").tag(DesktopAction.gameHome)
+                    Text("Bildschirmfoto-Werkzeug").tag(DesktopAction.screenshotTool)
+                    Text("Ton aus/an").tag(DesktopAction.media(.mute))
+                    Text("Play / Pause").tag(DesktopAction.media(.playPause))
+                    Text("Diktat").tag(DesktopAction.dictation)
+                    Text("Nächstes Trigger-Profil").tag(DesktopAction.nextProfile)
+                    Text("Nichts (PS bleibt beim Spiel)").tag(DesktopAction.none)
+                }
                 Toggle("Spiele automatisch erkennen (App-Kategorie „Spiele“, Steam)", isOn: bind(\.autoGameModeForGameApps))
                 Toggle("Wine / Whisky / CrossOver-Spiele automatisch", isOn: bind(\.autoGameModeForWine))
                 Toggle("Moduswechsel mit Vibration & Einblendung", isOn: bind(\.announceModeChanges))
@@ -289,7 +298,7 @@ struct DesktopControlView: View {
             ("Browser", [.browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab, .reload, .addressBar, .zoomIn, .zoomOut]),
             ("Tasten", [.enter, .escape, .backspace, .tabKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll]),
             ("Medien", pick { if case .media = $0 { return true } else { return false } }),
-            ("DualSenseMac", [.onScreenKeyboard, .quickMenu, .gameHub, .toggleGameMode, .toggleDesktopControl, .cheatSheet, .nextProfile])
+            ("DualSenseMac", [.onScreenKeyboard, .quickMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl, .cheatSheet, .nextProfile])
         ]
     }
 

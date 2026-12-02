@@ -115,4 +115,14 @@ struct DesktopControlTests {
         let t2 = DualSenseTelemetry.parse(report: report, transport: .usb)
         #expect(t2?.psPressed == false && t2?.mutePressed == false)
     }
+
+    @Test("PS im Spiel: Standard Home, Auswahl überlebt Speichern")
+    func gamePSTap() throws {
+        let old = try JSONDecoder().decode(DesktopControlSettings.self, from: Data("{}".utf8))
+        #expect(old.gamePSTap == .gameHome)
+        var s = DesktopControlSettings()
+        s.gamePSTap = .media(.playPause)
+        let back = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(s))
+        #expect(back.gamePSTap == .media(.playPause))
+    }
 }
