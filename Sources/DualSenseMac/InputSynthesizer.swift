@@ -237,6 +237,24 @@ final class InputSynthesizer {
         event.post(tap: .cghidEventTap)
     }
 
+    // MARK: Dock / Mission Control
+
+    private typealias CoreDockSendNotificationFn = @convention(c) (CFString, Int32) -> Void
+    private static let coreDockSend: CoreDockSendNotificationFn? = {
+        guard let handle = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_NOW),
+              let sym = dlsym(handle, "CoreDockSendNotification") else { return nil }
+        return unsafeBitCast(sym, to: CoreDockSendNotificationFn.self)
+    }()
+
+    /// Triggers Dock features directly (works regardless of keyboard shortcut settings).
+    /// Returns false if the private entry point is unavailable so callers can fall back to a shortcut.
+    @discardableResult
+    func dock(_ notification: String) -> Bool {
+        guard let send = Self.coreDockSend else { return false }
+        send(notification as CFString, 0)
+        return true
+    }
+
     // MARK: Media keys
 
     func media(_ key: MediaKey) {

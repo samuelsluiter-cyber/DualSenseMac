@@ -388,7 +388,7 @@ struct DesktopControlView: View {
     // MARK: Quick launch
 
     private var quickLaunchCard: some View {
-        GroupBox("Schnellmenü-Apps (PS-Taste)") {
+        GroupBox("Schnellmenü-Apps (L1 + PS)") {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(engine.settings.quickLaunch) { item in
                     HStack {

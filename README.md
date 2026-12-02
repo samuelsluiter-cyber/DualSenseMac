@@ -40,7 +40,7 @@ Einmalig nötig: *Systemeinstellungen → Datenschutz & Sicherheit → Bedienung
 | L3 / R3 | Diktat / Mittelklick | | Ton aus / Play-Pause |
 | Options | Spotlight | Vollbild | Mitteilungszentrale |
 | Create | Escape | Bildschirmfoto-Werkzeug | Belegung einblenden |
-| PS | Schnellmenü | Spielmodus ⇄ Desktop | Spiele-Hub |
+| PS | Schreibtisch zeigen (nochmal = Fenster zurück) | Spielmodus ⇄ Desktop | Schnellmenü (mit Spiele-Hub) |
 | **Create + Options** | Spielmodus ⇄ Desktop (funktioniert immer) | | |
 
 Alles ist im Tab **Mac-Steuerung** frei belegbar (inkl. eigener Tastenkombinationen und „App öffnen“).
