@@ -530,9 +530,14 @@ final class DesktopControlEngine {
             synth.press(KeyCodes.tab, shift: action == .appSwitcherPrevious)
             switcherDeadline = ProcessInfo.processInfo.systemUptime + 1.1
         case .missionControl:
-            openSystemApp("/System/Applications/Mission Control.app", fallback: KeyCombo(KeyCodes.upArrow, control: true))
-        case .appExpose: synth.press(KeyCodes.downArrow, control: true)
-        case .showDesktop: synth.press(103, function: true) // F11
+            if !synth.dock("com.apple.expose.awake") {
+                openSystemApp("/System/Applications/Mission Control.app", fallback: KeyCombo(KeyCodes.upArrow, control: true))
+            }
+        case .appExpose:
+            if !synth.dock("com.apple.expose.front.awake") { synth.press(KeyCodes.downArrow, control: true) }
+        case .showDesktop:
+            // Toggles: press again to bring the windows back
+            if !synth.dock("com.apple.showdesktop.awake") { synth.press(103, function: true) }
         case .spaceLeft: synth.press(KeyCodes.leftArrow, control: true)
         case .spaceRight: synth.press(KeyCodes.rightArrow, control: true)
         case .spotlight: synth.press(KeyCodes.space, command: true)
