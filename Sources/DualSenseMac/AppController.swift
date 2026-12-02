@@ -257,6 +257,11 @@ public final class AppController {
                 guard let self else { return }
                 let justConnected = !self.hidStatus.connected && status.connected
                 self.hidStatus = status
+                // Raw HID buttons the system overlay can't intercept (PS, mute)
+                var hidButtons: Set<ControllerButton> = []
+                if status.connected && status.telemetry.psPressed { hidButtons.insert(.ps) }
+                if status.connected && status.telemetry.mutePressed { hidButtons.insert(.mute) }
+                self.desktop.hidButtons = hidButtons
                 if justConnected {
                     self.audioEngine.refreshAudioDevices()
                     self.pushCurrentStateToHardware()

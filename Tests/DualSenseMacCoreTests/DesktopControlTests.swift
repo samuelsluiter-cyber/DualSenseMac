@@ -102,4 +102,17 @@ struct DesktopControlTests {
         #expect(decoded.unlockSequence.count >= 4)
         #expect(decoded.scrollCurve > 1)
     }
+
+    @Test("PS- und Mute-Taste werden aus dem USB-HID-Report gelesen")
+    func psAndMuteFromHID() {
+        var report = [UInt8](repeating: 0, count: 64)
+        report[0] = 0x01
+        report[10] = 0x05 // PS + mute
+        let t = DualSenseTelemetry.parse(report: report, transport: .usb)
+        #expect(t?.psPressed == true)
+        #expect(t?.mutePressed == true)
+        report[10] = 0x02 // only touchpad click
+        let t2 = DualSenseTelemetry.parse(report: report, transport: .usb)
+        #expect(t2?.psPressed == false && t2?.mutePressed == false)
+    }
 }
