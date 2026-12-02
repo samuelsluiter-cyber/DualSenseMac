@@ -1,0 +1,675 @@
+import Foundation
+
+// MARK: - Controller Buttons
+
+/// All physical buttons that can be mapped for Mac desktop control (PlayStation naming).
+public enum ControllerButton: String, Codable, CaseIterable, Identifiable, Sendable {
+    case cross, circle, square, triangle
+    case l1, r1, l2, r2
+    case dpadUp, dpadDown, dpadLeft, dpadRight
+    case l3, r3
+    case options, create, ps, touchpadClick
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .cross: return "✕ Kreuz"
+        case .circle: return "○ Kreis"
+        case .square: return "□ Quadrat"
+        case .triangle: return "△ Dreieck"
+        case .l1: return "L1"
+        case .r1: return "R1"
+        case .l2: return "L2"
+        case .r2: return "R2"
+        case .dpadUp: return "Steuerkreuz ↑"
+        case .dpadDown: return "Steuerkreuz ↓"
+        case .dpadLeft: return "Steuerkreuz ←"
+        case .dpadRight: return "Steuerkreuz →"
+        case .l3: return "L3 (Stick links drücken)"
+        case .r3: return "R3 (Stick rechts drücken)"
+        case .options: return "Options ≡"
+        case .create: return "Create / Share"
+        case .ps: return "PS-Taste"
+        case .touchpadClick: return "Touchpad-Klick"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .cross: return "✕"
+        case .circle: return "○"
+        case .square: return "□"
+        case .triangle: return "△"
+        case .l1: return "L1"
+        case .r1: return "R1"
+        case .l2: return "L2"
+        case .r2: return "R2"
+        case .dpadUp: return "↑"
+        case .dpadDown: return "↓"
+        case .dpadLeft: return "←"
+        case .dpadRight: return "→"
+        case .l3: return "L3"
+        case .r3: return "R3"
+        case .options: return "Options"
+        case .create: return "Create"
+        case .ps: return "PS"
+        case .touchpadClick: return "Touchpad"
+        }
+    }
+
+    public var isDpad: Bool {
+        switch self {
+        case .dpadUp, .dpadDown, .dpadLeft, .dpadRight: return true
+        default: return false
+        }
+    }
+}
+
+// MARK: - Key Combos
+
+public struct KeyCombo: Codable, Equatable, Hashable, Sendable {
+    public var keyCode: UInt16
+    public var command: Bool
+    public var option: Bool
+    public var control: Bool
+    public var shift: Bool
+
+    public init(_ keyCode: UInt16, command: Bool = false, option: Bool = false, control: Bool = false, shift: Bool = false) {
+        self.keyCode = keyCode
+        self.command = command
+        self.option = option
+        self.control = control
+        self.shift = shift
+    }
+
+    public var displayString: String {
+        var s = ""
+        if control { s += "⌃" }
+        if option { s += "⌥" }
+        if shift { s += "⇧" }
+        if command { s += "⌘" }
+        s += KeyCodes.name(for: keyCode)
+        return s
+    }
+}
+
+/// Positional macOS virtual key codes (kVK_*). Names follow a German QWERTZ keyboard where they differ.
+public enum KeyCodes {
+    public static let returnKey: UInt16 = 36
+    public static let tab: UInt16 = 48
+    public static let space: UInt16 = 49
+    public static let delete: UInt16 = 51
+    public static let escape: UInt16 = 53
+    public static let command: UInt16 = 55
+    public static let shift: UInt16 = 56
+    public static let option: UInt16 = 58
+    public static let control: UInt16 = 59
+    public static let function: UInt16 = 63
+    public static let forwardDelete: UInt16 = 117
+    public static let leftArrow: UInt16 = 123
+    public static let rightArrow: UInt16 = 124
+    public static let downArrow: UInt16 = 125
+    public static let upArrow: UInt16 = 126
+    public static let home: UInt16 = 115
+    public static let end: UInt16 = 119
+    public static let pageUp: UInt16 = 116
+    public static let pageDown: UInt16 = 121
+
+    /// Ordered list for pickers: (code, name)
+    public static let all: [(UInt16, String)] = [
+        (0, "A"), (11, "B"), (8, "C"), (2, "D"), (14, "E"), (3, "F"), (5, "G"), (4, "H"), (34, "I"),
+        (38, "J"), (40, "K"), (37, "L"), (46, "M"), (45, "N"), (31, "O"), (35, "P"), (12, "Q"), (15, "R"),
+        (1, "S"), (17, "T"), (32, "U"), (9, "V"), (13, "W"), (7, "X"), (16, "Z"), (6, "Y"),
+        (29, "0"), (18, "1"), (19, "2"), (20, "3"), (21, "4"), (23, "5"), (22, "6"), (26, "7"), (28, "8"), (25, "9"),
+        (33, "Ü"), (30, "+"), (41, "Ö"), (39, "Ä"), (43, ","), (47, "."), (44, "-"), (27, "ß"), (24, "´"),
+        (returnKey, "↩ Return"), (tab, "⇥ Tab"), (space, "␣ Leertaste"), (delete, "⌫ Löschen"),
+        (forwardDelete, "⌦ Entf"), (escape, "⎋ Esc"),
+        (leftArrow, "← Pfeil"), (rightArrow, "→ Pfeil"), (upArrow, "↑ Pfeil"), (downArrow, "↓ Pfeil"),
+        (home, "Pos1"), (end, "Ende"), (pageUp, "Bild ↑"), (pageDown, "Bild ↓"),
+        (122, "F1"), (120, "F2"), (99, "F3"), (118, "F4"), (96, "F5"), (97, "F6"),
+        (98, "F7"), (100, "F8"), (101, "F9"), (109, "F10"), (103, "F11"), (111, "F12")
+    ]
+
+    public static func name(for code: UInt16) -> String {
+        all.first(where: { $0.0 == code })?.1 ?? "Key \(code)"
+    }
+}
+
+// MARK: - Media keys
+
+public enum MediaKey: String, Codable, CaseIterable, Sendable {
+    case volumeUp, volumeDown, mute, playPause, next, previous, brightnessUp, brightnessDown
+
+    /// NX_KEYTYPE_* constants from IOKit/hidsystem/ev_keymap.h
+    public var nxKeyType: Int32 {
+        switch self {
+        case .volumeUp: return 0
+        case .volumeDown: return 1
+        case .brightnessUp: return 2
+        case .brightnessDown: return 3
+        case .mute: return 7
+        case .playPause: return 16
+        case .next: return 17
+        case .previous: return 18
+        }
+    }
+}
+
+// MARK: - Actions
+
+public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable {
+    case none
+    // Mouse
+    case leftClick
+    case rightClick
+    case middleClick
+    case doubleClick
+    // Analog modifiers (L2 / R2)
+    case precisionCursor
+    case turboCursor
+    // Keys
+    case keyCombo(KeyCombo)
+    case media(MediaKey)
+    // System
+    case appSwitcherNext
+    case appSwitcherPrevious
+    case missionControl
+    case appExpose
+    case showDesktop
+    case spaceLeft
+    case spaceRight
+    case spotlight
+    case notificationCenter
+    case dictation
+    case screenshotTool
+    case lockScreen
+    case fullscreen
+    case minimize
+    case closeWindow
+    case quitApp
+    // Browser
+    case browserBack
+    case browserForward
+    case tabNext
+    case tabPrevious
+    case newTab
+    case closeTab
+    case reopenTab
+    case reload
+    case addressBar
+    case zoomIn
+    case zoomOut
+    // Keys shortcuts
+    case enter
+    case escape
+    case backspace
+    case tabKey
+    case arrowUp, arrowDown, arrowLeft, arrowRight
+    case pageUp, pageDown
+    case copy, paste, cut, undo, selectAll
+    // DualSenseMac features
+    case onScreenKeyboard
+    case quickMenu
+    case gameHub
+    case toggleGameMode
+    case toggleDesktopControl
+    case cheatSheet
+    case nextProfile
+    case openApp(path: String)
+    case openURL(String)
+
+    public var id: String { stableKey }
+
+    /// Stable identity for pickers.
+    public var stableKey: String {
+        switch self {
+        case .keyCombo(let c): return "keyCombo:\(c.keyCode):\(c.command):\(c.option):\(c.control):\(c.shift)"
+        case .media(let m): return "media:\(m.rawValue)"
+        case .openApp(let p): return "openApp:\(p)"
+        case .openURL(let u): return "openURL:\(u)"
+        default: return String(describing: self)
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .none: return "– (keine)"
+        case .leftClick: return "Linksklick (halten = ziehen)"
+        case .rightClick: return "Rechtsklick"
+        case .middleClick: return "Mittelklick (Link in neuem Tab)"
+        case .doubleClick: return "Doppelklick"
+        case .precisionCursor: return "Präzisions-Cursor (analog)"
+        case .turboCursor: return "Turbo-Cursor (analog)"
+        case .keyCombo(let c): return "Tasten: \(c.displayString)"
+        case .media(let m):
+            switch m {
+            case .volumeUp: return "Lauter"
+            case .volumeDown: return "Leiser"
+            case .mute: return "Ton aus/an"
+            case .playPause: return "Play / Pause"
+            case .next: return "Nächster Titel"
+            case .previous: return "Vorheriger Titel"
+            case .brightnessUp: return "Heller"
+            case .brightnessDown: return "Dunkler"
+            }
+        case .appSwitcherNext: return "App-Umschalter → (⌘⇥)"
+        case .appSwitcherPrevious: return "App-Umschalter ← (⌘⇧⇥)"
+        case .missionControl: return "Mission Control"
+        case .appExpose: return "App-Exposé (Fenster der App)"
+        case .showDesktop: return "Schreibtisch zeigen"
+        case .spaceLeft: return "Space nach links (⌃←)"
+        case .spaceRight: return "Space nach rechts (⌃→)"
+        case .spotlight: return "Spotlight (⌘␣)"
+        case .notificationCenter: return "Mitteilungszentrale"
+        case .dictation: return "Diktat starten"
+        case .screenshotTool: return "Bildschirmfoto-Werkzeug (⌘⇧5)"
+        case .lockScreen: return "Bildschirm sperren"
+        case .fullscreen: return "Vollbild an/aus (⌃⌘F)"
+        case .minimize: return "Fenster minimieren (⌘M)"
+        case .closeWindow: return "Fenster schließen (⌘W)"
+        case .quitApp: return "App beenden (⌘Q)"
+        case .browserBack: return "Zurück (⌘←)"
+        case .browserForward: return "Vorwärts (⌘→)"
+        case .tabNext: return "Nächster Tab (⌃⇥)"
+        case .tabPrevious: return "Vorheriger Tab (⌃⇧⇥)"
+        case .newTab: return "Neuer Tab (⌘T)"
+        case .closeTab: return "Tab schließen (⌘W)"
+        case .reopenTab: return "Tab wiederherstellen (⌘⇧T)"
+        case .reload: return "Neu laden (⌘R)"
+        case .addressBar: return "Adressleiste (⌘L)"
+        case .zoomIn: return "Zoom + (⌘+)"
+        case .zoomOut: return "Zoom − (⌘−)"
+        case .enter: return "Return ↩"
+        case .escape: return "Escape ⎋"
+        case .backspace: return "Löschen ⌫"
+        case .tabKey: return "Tab ⇥"
+        case .arrowUp: return "Pfeil ↑"
+        case .arrowDown: return "Pfeil ↓"
+        case .arrowLeft: return "Pfeil ←"
+        case .arrowRight: return "Pfeil →"
+        case .pageUp: return "Bild ↑"
+        case .pageDown: return "Bild ↓"
+        case .copy: return "Kopieren (⌘C)"
+        case .paste: return "Einfügen (⌘V)"
+        case .cut: return "Ausschneiden (⌘X)"
+        case .undo: return "Widerrufen (⌘Z)"
+        case .selectAll: return "Alles auswählen (⌘A)"
+        case .onScreenKeyboard: return "Bildschirmtastatur"
+        case .quickMenu: return "Schnellmenü"
+        case .gameHub: return "Spiele-Hub"
+        case .toggleGameMode: return "Spielmodus ⇄ Desktopmodus"
+        case .toggleDesktopControl: return "Mac-Steuerung an/aus"
+        case .cheatSheet: return "Belegung einblenden"
+        case .nextProfile: return "Nächstes Trigger-Profil"
+        case .openApp(let path):
+            return "App öffnen: \((path as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: ""))"
+        case .openURL(let url): return "URL öffnen: \(url)"
+        }
+    }
+
+    /// Short label for HUD and cheat sheet.
+    public var shortLabel: String {
+        switch self {
+        case .leftClick: return "Klick"
+        case .rightClick: return "Rechtsklick"
+        case .middleClick: return "Mittelklick"
+        case .precisionCursor: return "Präzision"
+        case .turboCursor: return "Turbo"
+        case .appSwitcherNext: return "App →"
+        case .appSwitcherPrevious: return "App ←"
+        case .onScreenKeyboard: return "Tastatur"
+        case .quickMenu: return "Schnellmenü"
+        case .toggleGameMode: return "Spielmodus"
+        default:
+            let name = displayName
+            if let idx = name.firstIndex(of: "(") {
+                return String(name[..<idx]).trimmingCharacters(in: .whitespaces)
+            }
+            return name
+        }
+    }
+
+    /// Whether this action should mirror press/release (mouse buttons) instead of firing once.
+    public var isMomentary: Bool {
+        switch self {
+        case .leftClick, .rightClick, .middleClick, .precisionCursor, .turboCursor: return true
+        default: return false
+        }
+    }
+
+    /// Actions that auto-repeat while the button is held (like a held keyboard key).
+    public var autoRepeats: Bool {
+        switch self {
+        case .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .backspace, .pageUp, .pageDown,
+             .media(.volumeUp), .media(.volumeDown), .media(.brightnessUp), .media(.brightnessDown),
+             .zoomIn, .zoomOut:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Preset list for pickers (custom key combos / apps are added separately in the UI).
+    public static let presets: [DesktopAction] = [
+        .none,
+        .leftClick, .rightClick, .middleClick, .doubleClick, .precisionCursor, .turboCursor,
+        .appSwitcherNext, .appSwitcherPrevious, .missionControl, .appExpose, .showDesktop,
+        .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .dictation, .screenshotTool,
+        .lockScreen, .fullscreen, .minimize, .closeWindow, .quitApp,
+        .browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab,
+        .reload, .addressBar, .zoomIn, .zoomOut,
+        .enter, .escape, .backspace, .tabKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight,
+        .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll,
+        .media(.volumeUp), .media(.volumeDown), .media(.mute), .media(.playPause),
+        .media(.next), .media(.previous), .media(.brightnessUp), .media(.brightnessDown),
+        .onScreenKeyboard, .quickMenu, .gameHub, .toggleGameMode, .toggleDesktopControl,
+        .cheatSheet, .nextProfile
+    ]
+}
+
+// MARK: - Bindings
+
+public struct ButtonBinding: Codable, Equatable, Identifiable, Sendable {
+    public var button: ControllerButton
+    /// Fires on a normal press (or immediately for momentary actions).
+    public var tap: DesktopAction
+    /// Fires when held longer than the hold threshold (optional).
+    public var hold: DesktopAction
+    /// Fires while L1 (the "Shift layer") is held.
+    public var layer: DesktopAction
+
+    public var id: String { button.rawValue }
+
+    public init(_ button: ControllerButton, tap: DesktopAction, hold: DesktopAction = .none, layer: DesktopAction = .none) {
+        self.button = button
+        self.tap = tap
+        self.hold = hold
+        self.layer = layer
+    }
+
+    public static let defaults: [ButtonBinding] = [
+        ButtonBinding(.cross, tap: .leftClick, layer: .enter),
+        ButtonBinding(.circle, tap: .browserBack, layer: .closeTab),
+        ButtonBinding(.square, tap: .rightClick, layer: .newTab),
+        ButtonBinding(.triangle, tap: .onScreenKeyboard, layer: .reload),
+        ButtonBinding(.l1, tap: .tabPrevious, layer: .none),
+        ButtonBinding(.r1, tap: .tabNext, layer: .browserForward),
+        ButtonBinding(.l2, tap: .precisionCursor, layer: .zoomOut),
+        ButtonBinding(.r2, tap: .turboCursor, layer: .zoomIn),
+        ButtonBinding(.dpadLeft, tap: .appSwitcherPrevious, layer: .spaceLeft),
+        ButtonBinding(.dpadRight, tap: .appSwitcherNext, layer: .spaceRight),
+        ButtonBinding(.dpadUp, tap: .missionControl, layer: .fullscreen),
+        ButtonBinding(.dpadDown, tap: .appExpose, layer: .minimize),
+        ButtonBinding(.l3, tap: .dictation, layer: .media(.mute)),
+        ButtonBinding(.r3, tap: .middleClick, layer: .media(.playPause)),
+        ButtonBinding(.options, tap: .spotlight, hold: .fullscreen, layer: .notificationCenter),
+        ButtonBinding(.create, tap: .escape, hold: .screenshotTool, layer: .cheatSheet),
+        ButtonBinding(.ps, tap: .quickMenu, hold: .toggleGameMode, layer: .gameHub),
+        ButtonBinding(.touchpadClick, tap: .leftClick, layer: .rightClick)
+    ]
+}
+
+/// The button that acts as the "Shift layer" modifier. Tapped alone it fires its own tap action.
+public let desktopLayerButton: ControllerButton = .l1
+
+// MARK: - Quick launch
+
+public struct QuickLaunchItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var path: String
+
+    public init(id: UUID = UUID(), name: String, path: String) {
+        self.id = id
+        self.name = name
+        self.path = path
+    }
+
+    public static let defaults: [QuickLaunchItem] = [
+        QuickLaunchItem(name: "Safari", path: "/Applications/Safari.app"),
+        QuickLaunchItem(name: "Finder", path: "/System/Library/CoreServices/Finder.app"),
+        QuickLaunchItem(name: "Musik", path: "/System/Applications/Music.app"),
+        QuickLaunchItem(name: "Steam", path: "/Applications/Steam.app"),
+        QuickLaunchItem(name: "Systemeinstellungen", path: "/System/Applications/System Settings.app")
+    ]
+}
+
+// MARK: - Settings
+
+public struct DesktopControlSettings: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    /// Cursor speed at full stick deflection in points per second.
+    public var cursorSpeed: Double
+    /// Response curve exponent (1 = linear, 2+ = more precise near center).
+    public var curveExponent: Double
+    /// Radial dead zone (0 ... 0.4).
+    public var deadzone: Double
+    /// Extra acceleration while the stick is held at the rim (0 = off, 1 = up to 2x).
+    public var rimAcceleration: Double
+    /// Scroll speed in pixels per second at full deflection.
+    public var scrollSpeed: Double
+    public var invertScrollY: Bool
+    public var invertScrollX: Bool
+    /// Touchpad cursor sensitivity multiplier.
+    public var touchpadSensitivity: Double
+    /// Cursor multiplier when L2 is fully pressed (precision).
+    public var precisionFactor: Double
+    /// Cursor multiplier when R2 is fully pressed (turbo).
+    public var turboFactor: Double
+    /// Seconds before a press counts as "hold".
+    public var holdThreshold: Double
+    /// Swap sticks: right stick = cursor, left = scroll.
+    public var swapSticks: Bool
+    public var hapticFeedback: Bool
+    public var showHUD: Bool
+    /// Automatically switch to game mode for apps in the "Games" category.
+    public var autoGameModeForGameApps: Bool
+    /// Automatically switch to game mode when a Wine / Whisky / CrossOver game is frontmost.
+    public var autoGameModeForWine: Bool
+    /// Always game mode for these bundle IDs.
+    public var gameModeBundleIDs: [String]
+    /// Never game mode for these bundle IDs (e.g. a browser for cloud gaming you still want to steer).
+    public var desktopOnlyBundleIDs: [String]
+    public var bindings: [ButtonBinding]
+    public var quickLaunch: [QuickLaunchItem]
+    /// Shows a short haptic "double tick" + HUD when the mode changes.
+    public var announceModeChanges: Bool
+
+    public init(
+        enabled: Bool = true,
+        cursorSpeed: Double = 1500,
+        curveExponent: Double = 2.0,
+        deadzone: Double = 0.12,
+        rimAcceleration: Double = 0.6,
+        scrollSpeed: Double = 1400,
+        invertScrollY: Bool = false,
+        invertScrollX: Bool = false,
+        touchpadSensitivity: Double = 1.0,
+        precisionFactor: Double = 0.25,
+        turboFactor: Double = 2.5,
+        holdThreshold: Double = 0.45,
+        swapSticks: Bool = false,
+        hapticFeedback: Bool = true,
+        showHUD: Bool = true,
+        autoGameModeForGameApps: Bool = true,
+        autoGameModeForWine: Bool = true,
+        gameModeBundleIDs: [String] = [],
+        desktopOnlyBundleIDs: [String] = [],
+        bindings: [ButtonBinding] = ButtonBinding.defaults,
+        quickLaunch: [QuickLaunchItem] = QuickLaunchItem.defaults,
+        announceModeChanges: Bool = true
+    ) {
+        self.enabled = enabled
+        self.cursorSpeed = cursorSpeed
+        self.curveExponent = curveExponent
+        self.deadzone = deadzone
+        self.rimAcceleration = rimAcceleration
+        self.scrollSpeed = scrollSpeed
+        self.invertScrollY = invertScrollY
+        self.invertScrollX = invertScrollX
+        self.touchpadSensitivity = touchpadSensitivity
+        self.precisionFactor = precisionFactor
+        self.turboFactor = turboFactor
+        self.holdThreshold = holdThreshold
+        self.swapSticks = swapSticks
+        self.hapticFeedback = hapticFeedback
+        self.showHUD = showHUD
+        self.autoGameModeForGameApps = autoGameModeForGameApps
+        self.autoGameModeForWine = autoGameModeForWine
+        self.gameModeBundleIDs = gameModeBundleIDs
+        self.desktopOnlyBundleIDs = desktopOnlyBundleIDs
+        self.bindings = DesktopControlSettings.completeBindings(bindings)
+        self.quickLaunch = quickLaunch
+        self.announceModeChanges = announceModeChanges
+    }
+
+    /// Tolerant decoding: missing keys fall back to defaults so future versions never wipe settings.
+    public init(from decoder: Decoder) throws {
+        let d = DesktopControlSettings()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+        cursorSpeed = try c.decodeIfPresent(Double.self, forKey: .cursorSpeed) ?? d.cursorSpeed
+        curveExponent = try c.decodeIfPresent(Double.self, forKey: .curveExponent) ?? d.curveExponent
+        deadzone = try c.decodeIfPresent(Double.self, forKey: .deadzone) ?? d.deadzone
+        rimAcceleration = try c.decodeIfPresent(Double.self, forKey: .rimAcceleration) ?? d.rimAcceleration
+        scrollSpeed = try c.decodeIfPresent(Double.self, forKey: .scrollSpeed) ?? d.scrollSpeed
+        invertScrollY = try c.decodeIfPresent(Bool.self, forKey: .invertScrollY) ?? d.invertScrollY
+        invertScrollX = try c.decodeIfPresent(Bool.self, forKey: .invertScrollX) ?? d.invertScrollX
+        touchpadSensitivity = try c.decodeIfPresent(Double.self, forKey: .touchpadSensitivity) ?? d.touchpadSensitivity
+        precisionFactor = try c.decodeIfPresent(Double.self, forKey: .precisionFactor) ?? d.precisionFactor
+        turboFactor = try c.decodeIfPresent(Double.self, forKey: .turboFactor) ?? d.turboFactor
+        holdThreshold = try c.decodeIfPresent(Double.self, forKey: .holdThreshold) ?? d.holdThreshold
+        swapSticks = try c.decodeIfPresent(Bool.self, forKey: .swapSticks) ?? d.swapSticks
+        hapticFeedback = try c.decodeIfPresent(Bool.self, forKey: .hapticFeedback) ?? d.hapticFeedback
+        showHUD = try c.decodeIfPresent(Bool.self, forKey: .showHUD) ?? d.showHUD
+        autoGameModeForGameApps = try c.decodeIfPresent(Bool.self, forKey: .autoGameModeForGameApps) ?? d.autoGameModeForGameApps
+        autoGameModeForWine = try c.decodeIfPresent(Bool.self, forKey: .autoGameModeForWine) ?? d.autoGameModeForWine
+        gameModeBundleIDs = try c.decodeIfPresent([String].self, forKey: .gameModeBundleIDs) ?? d.gameModeBundleIDs
+        desktopOnlyBundleIDs = try c.decodeIfPresent([String].self, forKey: .desktopOnlyBundleIDs) ?? d.desktopOnlyBundleIDs
+        let decodedBindings = try c.decodeIfPresent([ButtonBinding].self, forKey: .bindings) ?? d.bindings
+        bindings = DesktopControlSettings.completeBindings(decodedBindings)
+        quickLaunch = try c.decodeIfPresent([QuickLaunchItem].self, forKey: .quickLaunch) ?? d.quickLaunch
+        announceModeChanges = try c.decodeIfPresent(Bool.self, forKey: .announceModeChanges) ?? d.announceModeChanges
+    }
+
+    /// Ensures every button has exactly one binding (adds defaults for missing ones).
+    public static func completeBindings(_ bindings: [ButtonBinding]) -> [ButtonBinding] {
+        ControllerButton.allCases.map { button in
+            bindings.first(where: { $0.button == button })
+                ?? ButtonBinding.defaults.first(where: { $0.button == button })
+                ?? ButtonBinding(button, tap: .none)
+        }
+    }
+
+    public func binding(for button: ControllerButton) -> ButtonBinding {
+        bindings.first(where: { $0.button == button }) ?? ButtonBinding(button, tap: .none)
+    }
+
+    public mutating func setBinding(_ binding: ButtonBinding) {
+        if let idx = bindings.firstIndex(where: { $0.button == binding.button }) {
+            bindings[idx] = binding
+        } else {
+            bindings.append(binding)
+        }
+    }
+}
+
+public enum DesktopSettingsPersistence {
+    public static func defaultURL() -> URL {
+        ProfilePersistence.defaultStorageURL()
+            .deletingLastPathComponent()
+            .appendingPathComponent("desktop-control.json")
+    }
+
+    public static func load(from url: URL = defaultURL()) -> DesktopControlSettings {
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(DesktopControlSettings.self, from: data) else {
+            return DesktopControlSettings()
+        }
+        return decoded
+    }
+
+    public static func save(_ settings: DesktopControlSettings, to url: URL = defaultURL()) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(settings).write(to: url, options: .atomic)
+    }
+}
+
+// MARK: - Stick math
+
+public enum StickMath {
+    /// Radial dead zone with rescaling so movement starts smoothly at the edge of the dead zone.
+    public static func applyDeadzone(x: Double, y: Double, deadzone: Double) -> (x: Double, y: Double) {
+        let magnitude = (x * x + y * y).squareRoot()
+        guard magnitude > deadzone, magnitude > 0 else { return (0, 0) }
+        let clamped = min(magnitude, 1.0)
+        let scaled = (clamped - deadzone) / max(1.0 - deadzone, 0.0001)
+        return (x / magnitude * scaled, y / magnitude * scaled)
+    }
+
+    /// Applies the response curve to a dead-zoned vector, preserving direction.
+    public static func applyCurve(x: Double, y: Double, exponent: Double) -> (x: Double, y: Double) {
+        let magnitude = (x * x + y * y).squareRoot()
+        guard magnitude > 0 else { return (0, 0) }
+        let curved = pow(min(magnitude, 1.0), max(exponent, 0.1))
+        return (x / magnitude * curved, y / magnitude * curved)
+    }
+
+    /// Full pipeline: raw stick → velocity in points/second.
+    /// `rimTime` is how long (s) the stick has been at > 95 % deflection, used for rim acceleration.
+    public static func cursorVelocity(
+        x: Double, y: Double,
+        settings: DesktopControlSettings,
+        speedMultiplier: Double = 1.0,
+        rimTime: Double = 0
+    ) -> (dx: Double, dy: Double) {
+        let dz = applyDeadzone(x: x, y: y, deadzone: settings.deadzone)
+        let curved = applyCurve(x: dz.x, y: dz.y, exponent: settings.curveExponent)
+        let rimBoost = 1.0 + settings.rimAcceleration * min(rimTime / 0.8, 1.0)
+        let speed = settings.cursorSpeed * speedMultiplier * rimBoost
+        // Stick Y is up-positive, screen Y is down-positive
+        return (curved.x * speed, -curved.y * speed)
+    }
+
+    /// Combines analog L2 (precision) and R2 (turbo) values into a single speed multiplier.
+    public static func speedMultiplier(precision: Double, turbo: Double, settings: DesktopControlSettings) -> Double {
+        let p = max(0, min(precision, 1))
+        let t = max(0, min(turbo, 1))
+        let precisionMul = 1.0 + (settings.precisionFactor - 1.0) * p
+        let turboMul = 1.0 + (settings.turboFactor - 1.0) * t
+        return precisionMul * turboMul
+    }
+}
+
+// MARK: - On-screen keyboard layout
+
+public enum OnScreenKeyboardLayout {
+    public enum Key: Equatable, Sendable {
+        case character(String)
+        case backspace, space, enter, shift, symbols, left, right, tab, dictation, close
+    }
+
+    public static let letterRows: [[String]] = [
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "ß"],
+        ["q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "ü"],
+        ["a", "s", "d", "f", "g", "h", "j", "k", "l", "ö", "ä"],
+        ["y", "x", "c", "v", "b", "n", "m", ",", ".", "-", "@"]
+    ]
+
+    public static let symbolRows: [[String]] = [
+        ["!", "\"", "§", "$", "%", "&", "/", "(", ")", "=", "?"],
+        ["+", "*", "#", "'", "<", ">", "|", "{", "}", "[", "]"],
+        ["€", "^", "°", "~", "\\", ":", ";", "_", "`", "´", "…"],
+        [".com", ".de", "https://", "www.", "😀", "👍", "❤️", "😂", "🎮", "🙏", "✅"]
+    ]
+
+    public static let bottomRow: [Key] = [.shift, .symbols, .dictation, .space, .left, .right, .backspace, .enter]
+
+    public static func rows(symbols: Bool) -> [[Key]] {
+        let base = (symbols ? symbolRows : letterRows).map { row in row.map { Key.character($0) } }
+        return base + [bottomRow]
+    }
+}

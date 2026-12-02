@@ -22,9 +22,20 @@ struct DualSenseMacApp: App {
             menuBarContent
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: controller.hidStatus.connected ? "gamecontroller.fill" : "gamecontroller")
+                Image(systemName: controller.desktop.mode == .desktop && controller.anyControllerConnected
+                      ? "cursorarrow.motionlines"
+                      : (controller.anyControllerConnected ? "gamecontroller.fill" : "gamecontroller"))
                 if controller.hidStatus.connected && controller.hidStatus.telemetry.batteryPercent > 0 {
                     Text("\(controller.hidStatus.telemetry.batteryPercent)%")
+                } else if let pct = controller.desktop.controllerInfo?.batteryPercent, pct > 0 {
+                    Text("\(pct)%")
+                }
+            }
+            .onAppear {
+                controller.openDashboardAction = {
+                    NSApp.setActivationPolicy(.regular)
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: "main")
                 }
             }
         }
@@ -37,6 +48,20 @@ struct DualSenseMacApp: App {
                  ? "\(controller.hidStatus.model.rawValue) (\(controller.hidStatus.transport.rawValue)) – \(controller.hidStatus.telemetry.batteryPercent)%"
                  : "Kein DualSense verbunden")
             Text("Aktiv: \(controller.wineSnapshot.primaryDisplayTarget)")
+            Text("Modus: \(controller.desktop.mode.rawValue)")
+
+            Divider()
+
+            Button(controller.desktop.settings.enabled ? "✓ Mac-Steuerung per Controller" : "Mac-Steuerung per Controller aktivieren") {
+                controller.desktop.update { $0.enabled.toggle() }
+            }
+            Button(controller.desktop.mode == .game ? "Zum Desktopmodus wechseln" : "Zum Spielmodus wechseln") {
+                controller.desktop.toggleGameMode()
+            }
+            .disabled(controller.desktop.mode == .off)
+            Button("Belegung einblenden") {
+                controller.desktop.perform(.cheatSheet)
+            }
 
             Divider()
 

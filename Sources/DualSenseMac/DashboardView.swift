@@ -3,12 +3,13 @@ import DualSenseMacCore
 
 struct DashboardView: View {
     @Bindable var controller: AppController
-    @State private var selectedTab: Tab = .triggers
+    @State private var selectedTab: Tab = .macControl
     @State private var newRuleType: AppMatchType = .wineExe
     @State private var newRulePattern: String = ""
     @State private var udpPortText: String = "6969"
 
     enum Tab: String, CaseIterable, Identifiable {
+        case macControl = "Mac-Steuerung"
         case triggers = "Trigger & LEDs"
         case audioHaptics = "Audio-Haptik"
         case profiles = "Profile & Auto-Switch"
@@ -17,6 +18,7 @@ struct DashboardView: View {
         var id: String { rawValue }
         var icon: String {
             switch self {
+            case .macControl: return "cursorarrow.rays"
             case .triggers: return "gamecontroller.fill"
             case .audioHaptics: return "waveform.path.ecg"
             case .profiles: return "square.stack.3d.up.fill"
@@ -30,6 +32,10 @@ struct DashboardView: View {
             headerBar
             Divider()
             TabView(selection: $selectedTab) {
+                DesktopControlView(engine: controller.desktop)
+                    .tabItem { Label(Tab.macControl.rawValue, systemImage: Tab.macControl.icon) }
+                    .tag(Tab.macControl)
+
                 triggersTab
                     .tabItem { Label(Tab.triggers.rawValue, systemImage: Tab.triggers.icon) }
                     .tag(Tab.triggers)
@@ -48,7 +54,7 @@ struct DashboardView: View {
             }
             .padding(16)
         }
-        .frame(minWidth: 820, minHeight: 620)
+        .frame(minWidth: 980, minHeight: 680)
         .onAppear {
             udpPortText = String(controller.store.udpPort)
         }
@@ -72,12 +78,13 @@ struct DashboardView: View {
         HStack(spacing: 14) {
             HStack(spacing: 8) {
                 Circle()
-                    .fill(controller.hidStatus.connected ? Color.green : Color.orange)
+                    .fill(controller.anyControllerConnected ? Color.green : Color.orange)
                     .frame(width: 10, height: 10)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(controller.hidStatus.connected
-                         ? "\(controller.hidStatus.model.rawValue) (\(controller.hidStatus.transport.rawValue))"
-                         : "Warte auf DualSense (USB-C / Bluetooth)…")
+                         ? "\(controller.hidStatus.model.rawValue) (\(controller.hidStatus.transport.rawValue)) · \(controller.desktop.mode.rawValue)"
+                         : (controller.desktop.controllerInfo.map { "\($0.kind.rawValue)\($0.batteryPercent.map { " · \($0)%" } ?? "") · \(controller.desktop.mode.rawValue)" }
+                            ?? "Warte auf DualSense / DualShock 4 (USB / Bluetooth)…"))
                         .font(.headline)
                     HStack(spacing: 8) {
                         if controller.hidStatus.connected {

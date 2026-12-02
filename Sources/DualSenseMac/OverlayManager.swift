@@ -1,0 +1,433 @@
+import SwiftUI
+import AppKit
+import DualSenseMacCore
+
+// MARK: - Model
+
+struct QuickMenuTile: Identifiable, Equatable {
+    enum Kind: Equatable {
+        case action(DesktopAction)
+        case app(path: String)
+        case openDashboard
+    }
+    let id: String
+    let title: String
+    let symbol: String
+    let kind: Kind
+}
+
+@MainActor
+@Observable
+final class OverlayModel {
+    enum Screen: Equatable {
+        case none, keyboard, quickMenu, gameHub, cheatSheet
+    }
+
+    var screen: Screen = .none
+
+    // Keyboard
+    var kbRow = 1
+    var kbCol = 0
+    var kbShift = false
+    var kbCapsLock = false
+    var kbSymbols = false
+    var kbLastTyped = ""
+
+    // Grids (quick menu / game hub)
+    var gridIndex = 0
+    var quickTiles: [QuickMenuTile] = []
+    var games: [GameLibraryScanner.GameEntry] = []
+    var gamesLoading = false
+    let gridColumns = 5
+
+    // Cheat sheet
+    var bindings: [ButtonBinding] = []
+
+    // HUD toast
+    var toastText: String?
+    var toastSymbol: String = "gamecontroller.fill"
+    var toastID = UUID()
+
+    var keyboardRows: [[OnScreenKeyboardLayout.Key]] {
+        OnScreenKeyboardLayout.rows(symbols: kbSymbols)
+    }
+
+    var selectedKey: OnScreenKeyboardLayout.Key? {
+        let rows = keyboardRows
+        guard rows.indices.contains(kbRow), rows[kbRow].indices.contains(kbCol) else { return nil }
+        return rows[kbRow][kbCol]
+    }
+
+    func moveKeyboard(dx: Int, dy: Int) {
+        let rows = keyboardRows
+        if dy != 0 {
+            let oldCount = rows[kbRow].count
+            let newRow = (kbRow + dy + rows.count) % rows.count
+            let newCount = rows[newRow].count
+            let ratio = oldCount > 1 ? Double(kbCol) / Double(oldCount - 1) : 0
+            kbRow = newRow
+            kbCol = Int((ratio * Double(newCount - 1)).rounded())
+        }
+        if dx != 0 {
+            let count = rows[kbRow].count
+            kbCol = (kbCol + dx + count) % count
+        }
+    }
+
+    var gridCount: Int {
+        screen == .gameHub ? games.count : quickTiles.count
+    }
+
+    func moveGrid(dx: Int, dy: Int) {
+        let count = gridCount
+        guard count > 0 else { return }
+        var idx = gridIndex + dx + dy * gridColumns
+        if idx < 0 { idx = dy != 0 ? gridIndex : count - 1 }
+        if idx >= count { idx = dy != 0 ? gridIndex : 0 }
+        gridIndex = max(0, min(idx, count - 1))
+    }
+}
+
+// MARK: - Panel management
+
+@MainActor
+final class OverlayManager {
+    let model = OverlayModel()
+    private var mainPanel: NSPanel?
+    private var toastPanel: NSPanel?
+    private var toastWorkItem: DispatchWorkItem?
+
+    private func makePanel<Content: View>(_ content: Content) -> NSPanel {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) - 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        let host = NSHostingView(rootView: content)
+        host.sizingOptions = [.preferredContentSize]
+        panel.contentView = host
+        return panel
+    }
+
+    /// Screen that currently contains the mouse cursor.
+    private var activeScreen: NSScreen {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens[0]
+    }
+
+    func show(_ screen: OverlayModel.Screen) {
+        model.screen = screen
+        if mainPanel == nil {
+            mainPanel = makePanel(OverlayRootView(model: model))
+        }
+        guard let panel = mainPanel else { return }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let size = panel.contentView?.fittingSize ?? NSSize(width: 800, height: 400)
+        let frame = activeScreen.visibleFrame
+        let origin: NSPoint
+        if screen == .keyboard {
+            origin = NSPoint(x: frame.midX - size.width / 2, y: frame.minY + 24)
+        } else {
+            origin = NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2)
+        }
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        panel.orderFrontRegardless()
+    }
+
+    /// Re-fit the panel after content changes (e.g. game list loaded).
+    func relayout() {
+        guard model.screen != .none else { return }
+        show(model.screen)
+    }
+
+    func hide() {
+        model.screen = .none
+        mainPanel?.orderOut(nil)
+    }
+
+    func toast(_ text: String, symbol: String = "gamecontroller.fill") {
+        model.toastText = text
+        model.toastSymbol = symbol
+        model.toastID = UUID()
+        if toastPanel == nil {
+            toastPanel = makePanel(ToastView(model: model))
+        }
+        guard let panel = toastPanel else { return }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let size = panel.contentView?.fittingSize ?? NSSize(width: 300, height: 60)
+        let frame = activeScreen.visibleFrame
+        panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 40, width: size.width, height: size.height), display: true)
+        panel.orderFrontRegardless()
+
+        toastWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.toastPanel?.orderOut(nil)
+            self?.model.toastText = nil
+        }
+        toastWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: item)
+    }
+}
+
+// MARK: - Views
+
+private let overlayAccent = Color(red: 0.0, green: 0.44, blue: 1.0)
+
+struct ToastView: View {
+    let model: OverlayModel
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: model.toastSymbol)
+                .font(.title2)
+            Text(model.toastText ?? "")
+                .font(.title3.weight(.semibold))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 14)
+        .background(.black.opacity(0.78), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.15)))
+        .padding(10)
+    }
+}
+
+struct OverlayRootView: View {
+    let model: OverlayModel
+
+    var body: some View {
+        Group {
+            switch model.screen {
+            case .keyboard: KeyboardOverlayView(model: model)
+            case .quickMenu: QuickMenuView(model: model)
+            case .gameHub: GameHubView(model: model)
+            case .cheatSheet: CheatSheetView(model: model)
+            case .none: EmptyView()
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .padding(12)
+    }
+}
+
+private struct OverlayCard<Content: View>: View {
+    let title: String
+    let hint: String
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(title).font(.title2.weight(.bold))
+                Spacer()
+                Text(hint).font(.callout).foregroundStyle(.secondary)
+            }
+            content
+        }
+        .foregroundStyle(.white)
+        .padding(22)
+        .background(Color.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.12)))
+    }
+}
+
+// MARK: Keyboard
+
+struct KeyboardOverlayView: View {
+    let model: OverlayModel
+
+    var body: some View {
+        OverlayCard(
+            title: "Tastatur",
+            hint: "✕ tippen · □ löschen · △ Leerzeichen · R2 Return · L1 ⇧ · R1 Symbole · ○ schließen"
+        ) {
+            VStack(spacing: 8) {
+                ForEach(Array(model.keyboardRows.enumerated()), id: \.offset) { rowIdx, row in
+                    HStack(spacing: 8) {
+                        ForEach(Array(row.enumerated()), id: \.offset) { colIdx, key in
+                            keyView(key, selected: rowIdx == model.kbRow && colIdx == model.kbCol)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: 900)
+    }
+
+    private func label(for key: OnScreenKeyboardLayout.Key) -> (String, Bool) {
+        switch key {
+        case .character(let c):
+            let upper = (model.kbShift || model.kbCapsLock) && !model.kbSymbols
+            return (upper ? c.uppercased() : c, false)
+        case .backspace: return ("delete.left", true)
+        case .space: return ("space", true)
+        case .enter: return ("return", true)
+        case .shift: return (model.kbCapsLock ? "capslock.fill" : (model.kbShift ? "shift.fill" : "shift"), true)
+        case .symbols: return (model.kbSymbols ? "ABC" : "#+=", false)
+        case .left: return ("arrow.left", true)
+        case .right: return ("arrow.right", true)
+        case .tab: return ("arrow.right.to.line", true)
+        case .dictation: return ("mic.fill", true)
+        case .close: return ("xmark", true)
+        }
+    }
+
+    @ViewBuilder
+    private func keyView(_ key: OnScreenKeyboardLayout.Key, selected: Bool) -> some View {
+        let (text, isSymbol) = label(for: key)
+        let wide = key == .space
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(selected ? overlayAccent : Color.white.opacity(0.1))
+            if isSymbol {
+                Image(systemName: text).font(.title3)
+            } else {
+                Text(text).font(.title3.weight(.medium))
+            }
+        }
+        .frame(width: wide ? 230 : 66, height: 54)
+        .scaleEffect(selected ? 1.08 : 1)
+        .animation(.easeOut(duration: 0.08), value: selected)
+    }
+}
+
+// MARK: Grid (quick menu & game hub)
+
+private struct GridTile: View {
+    let title: String
+    let icon: NSImage?
+    let symbol: String
+    let selected: Bool
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Group {
+                if let icon {
+                    Image(nsImage: icon).resizable().interpolation(.high)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 34)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(width: 64, height: 64)
+            Text(title)
+                .font(.callout.weight(.medium))
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .frame(height: 36, alignment: .top)
+        }
+        .frame(width: 132, height: 132)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(selected ? overlayAccent.opacity(0.9) : Color.white.opacity(0.07))
+        )
+        .scaleEffect(selected ? 1.06 : 1)
+        .animation(.easeOut(duration: 0.1), value: selected)
+    }
+}
+
+struct QuickMenuView: View {
+    let model: OverlayModel
+
+    var body: some View {
+        OverlayCard(title: "Schnellmenü", hint: "✕ öffnen · ○ / PS schließen") {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(132), spacing: 12), count: model.gridColumns), spacing: 12) {
+                ForEach(Array(model.quickTiles.enumerated()), id: \.element.id) { idx, tile in
+                    GridTile(
+                        title: tile.title,
+                        icon: { if case .app(let path) = tile.kind { return NSWorkspace.shared.icon(forFile: path) } else { return nil } }(),
+                        symbol: tile.symbol,
+                        selected: idx == model.gridIndex
+                    )
+                }
+            }
+        }
+    }
+}
+
+struct GameHubView: View {
+    let model: OverlayModel
+
+    var body: some View {
+        OverlayCard(title: "Spiele-Hub", hint: "✕ starten (Spielmodus an) · ○ schließen") {
+            if model.gamesLoading {
+                ProgressView().frame(width: 400, height: 140)
+            } else if model.games.isEmpty {
+                Text("Keine Spiele gefunden. Spiele mit der Kategorie „Spiele“, Steam-Spiele und Launcher erscheinen hier automatisch.")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 600, height: 120)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(132), spacing: 12), count: model.gridColumns), spacing: 12) {
+                            ForEach(Array(model.games.enumerated()), id: \.element.id) { idx, game in
+                                GridTile(
+                                    title: game.name,
+                                    icon: NSWorkspace.shared.icon(forFile: game.path),
+                                    symbol: "gamecontroller",
+                                    selected: idx == model.gridIndex
+                                )
+                                .id(idx)
+                            }
+                        }
+                        .padding(4)
+                    }
+                    .frame(height: min(CGFloat((model.games.count + model.gridColumns - 1) / model.gridColumns) * 144, 450))
+                    .onChange(of: model.gridIndex) { _, newValue in
+                        proxy.scrollTo(newValue, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: Cheat sheet
+
+struct CheatSheetView: View {
+    let model: OverlayModel
+
+    var body: some View {
+        OverlayCard(title: "Controller-Belegung", hint: "Beliebige Taste schließt") {
+            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
+                GridRow {
+                    Text("Taste").foregroundStyle(.secondary)
+                    Text("Drücken").foregroundStyle(.secondary)
+                    Text("Halten").foregroundStyle(.secondary)
+                    Text("L1 + Taste").foregroundStyle(.secondary)
+                }
+                .font(.caption.weight(.semibold))
+                Divider().gridCellColumns(4)
+                ForEach(model.bindings) { b in
+                    GridRow {
+                        Text(b.button.shortName).font(.body.weight(.bold)).frame(width: 80, alignment: .leading)
+                        Text(b.tap == .none ? "–" : b.tap.shortLabel)
+                        Text(b.hold == .none ? "–" : b.hold.shortLabel).foregroundStyle(.secondary)
+                        Text(b.layer == .none ? "–" : b.layer.shortLabel).foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+                }
+                Divider().gridCellColumns(4)
+                GridRow {
+                    Text("Sticks").font(.body.weight(.bold))
+                    Text("Links: Maus · Rechts: Scrollen").gridCellColumns(3)
+                }
+                GridRow {
+                    Text("Touchpad").font(.body.weight(.bold))
+                    Text("1 Finger: Maus · 2 Finger: Scrollen · Klick mit 2 Fingern: Rechtsklick").gridCellColumns(3)
+                }
+                GridRow {
+                    Text("Combo").font(.body.weight(.bold))
+                    Text("Create + Options: Spielmodus ⇄ Desktop · L1 + rechter Stick: Lautstärke").gridCellColumns(3)
+                }
+            }
+            .frame(width: 720, alignment: .leading)
+        }
+    }
+}
