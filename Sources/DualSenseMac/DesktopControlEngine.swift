@@ -1,0 +1,847 @@
+import Foundation
+import AppKit
+import CoreGraphics
+import DualSenseMacCore
+
+/// Turns controller input into full Mac control (cursor, clicks, scrolling, shortcuts, overlays)
+/// and automatically steps aside while a game is in front.
+@MainActor
+@Observable
+final class DesktopControlEngine {
+    enum Mode: String {
+        case desktop = "Desktopmodus"
+        case game = "Spielmodus"
+        case off = "Aus"
+
+        var symbol: String {
+            switch self {
+            case .desktop: return "cursorarrow.motionlines"
+            case .game: return "gamecontroller.fill"
+            case .off: return "pause.circle"
+            }
+        }
+    }
+
+    // Public observable state
+    private(set) var settings: DesktopControlSettings
+    private(set) var mode: Mode = .desktop
+    private(set) var modeReason: String = ""
+    private(set) var accessibilityGranted = InputSynthesizer.isTrusted
+    private(set) var controllerInfo: GamepadInputService.ConnectedInfo?
+    private(set) var lastActionName: String = ""
+    private(set) var frontmostName: String = ""
+    private(set) var frontmostBundleID: String = ""
+
+    // Collaborators
+    let input = GamepadInputService()
+    let synth = InputSynthesizer()
+    let overlays = OverlayManager()
+    let library = GameLibraryScanner()
+
+    /// Haptic tick hook – AppController routes this to DualSense HID or GameController haptics.
+    var onHaptic: ((_ strong: Bool) -> Void)?
+    var onOpenDashboard: (() -> Void)?
+    var onNextProfile: (() -> Void)?
+    var onModeChange: ((Mode) -> Void)?
+
+    // Runtime
+    private var timer: DispatchSourceTimer?
+    private var lastTick: TimeInterval = ProcessInfo.processInfo.systemUptime
+    private var previous = GamepadSnapshot()
+    private var currentPressed: Set<ControllerButton> = []
+    private var skipRelease: Set<ControllerButton> = []
+    private var pressStart: [ControllerButton: TimeInterval] = [:]
+    private var holdFired: Set<ControllerButton> = []
+    private var consumed: Set<ControllerButton> = []
+    private var activeMomentary: [ControllerButton: DesktopAction] = [:]
+    private var repeatAction: [ControllerButton: DesktopAction] = [:]
+    private var nextRepeat: [ControllerButton: TimeInterval] = [:]
+    private var layerUsed = false
+    private var switcherDeadline: TimeInterval = 0
+    private var rimSince: TimeInterval?
+    private var lastTouch: (x: Double, y: Double)?
+    private var touchWasTwoFinger = false
+    private var touchClickWasTwoFinger = false
+    private var overlayStickRepeatAt: TimeInterval = 0
+    private var volumeRepeatAt: TimeInterval = 0
+    private var manualOverride: Mode?
+    private var wineFrontmost = false
+    private var saveWorkItem: DispatchWorkItem?
+    private var permissionPollCounter = 0
+
+    init() {
+        settings = DesktopSettingsPersistence.load()
+        input.onConnectionChange = { [weak self] info in
+            guard let self else { return }
+            let wasConnected = self.controllerInfo != nil
+            self.controllerInfo = info
+            if info == nil {
+                self.releaseEverything()
+            } else if !wasConnected {
+                self.toast("\(info?.kind.rawValue ?? "Controller") verbunden · \(self.mode.rawValue)", symbol: "gamecontroller.fill")
+            }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let name = app?.localizedName ?? ""
+            let bundleID = app?.bundleIdentifier ?? ""
+            let url = app?.bundleURL
+            MainActor.assumeIsolated {
+                self?.frontmostChanged(name: name, bundleID: bundleID, bundleURL: url)
+            }
+        }
+        if let app = NSWorkspace.shared.frontmostApplication {
+            frontmostChanged(name: app.localizedName ?? "", bundleID: app.bundleIdentifier ?? "", bundleURL: app.bundleURL)
+        }
+        start()
+    }
+
+    // MARK: - Lifecycle
+
+    func start() {
+        guard timer == nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(deadline: .now(), repeating: .milliseconds(8)) // ~120 Hz
+        t.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        t.resume()
+        timer = t
+    }
+
+    func stop() {
+        timer?.cancel()
+        timer = nil
+        releaseEverything()
+        overlays.hide()
+    }
+
+    // MARK: - Settings API
+
+    func update(_ mutate: (inout DesktopControlSettings) -> Void) {
+        var s = settings
+        mutate(&s)
+        guard s != settings else { return }
+        let enabledChanged = s.enabled != settings.enabled
+        settings = s
+        scheduleSave()
+        if enabledChanged {
+            if !s.enabled { releaseEverything(); overlays.hide() }
+            recomputeMode()
+        }
+    }
+
+    func resetBindings() {
+        update { $0.bindings = ButtonBinding.defaults }
+    }
+
+    func requestAccessibility() {
+        InputSynthesizer.requestAccessibility()
+    }
+
+    func addCurrentAppToGameList() {
+        guard !frontmostBundleID.isEmpty, frontmostBundleID != Bundle.main.bundleIdentifier else { return }
+        update {
+            $0.desktopOnlyBundleIDs.removeAll { $0 == self.frontmostBundleID }
+            if !$0.gameModeBundleIDs.contains(frontmostBundleID) { $0.gameModeBundleIDs.append(frontmostBundleID) }
+        }
+        recomputeMode()
+    }
+
+    func setWineFrontmost(_ value: Bool) {
+        guard value != wineFrontmost else { return }
+        wineFrontmost = value
+        recomputeMode()
+    }
+
+    func toggleGameMode() {
+        let target: Mode = mode == .game ? .desktop : .game
+        manualOverride = target
+        recomputeMode()
+    }
+
+    private func scheduleSave() {
+        saveWorkItem?.cancel()
+        let item = DispatchWorkItem { [settings] in
+            try? DesktopSettingsPersistence.save(settings)
+        }
+        saveWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+    }
+
+    // MARK: - Mode detection
+
+    private var frontmostURL: URL?
+
+    private func frontmostChanged(name: String, bundleID: String, bundleURL: URL?) {
+        // Ignore ourselves so opening the dashboard doesn't flip modes
+        if bundleID == Bundle.main.bundleIdentifier { return }
+        frontmostName = name
+        frontmostBundleID = bundleID
+        frontmostURL = bundleURL
+        manualOverride = nil
+        recomputeMode()
+    }
+
+    private func recomputeMode() {
+        let newMode: Mode
+        var reason = ""
+        if !settings.enabled {
+            newMode = .off
+            reason = "Mac-Steuerung deaktiviert"
+        } else if let manual = manualOverride {
+            newMode = manual
+            reason = "manuell umgeschaltet"
+        } else if settings.desktopOnlyBundleIDs.contains(frontmostBundleID) {
+            newMode = .desktop
+            reason = "\(frontmostName) ist als Desktop-App markiert"
+        } else if settings.gameModeBundleIDs.contains(frontmostBundleID) {
+            newMode = .game
+            reason = "\(frontmostName) steht auf deiner Spieleliste"
+        } else if settings.autoGameModeForWine && wineFrontmost {
+            newMode = .game
+            reason = "Wine/Whisky-Spiel im Vordergrund"
+        } else if settings.autoGameModeForGameApps && library.isGame(bundleURL: frontmostURL, bundleID: frontmostBundleID) {
+            newMode = .game
+            reason = "\(frontmostName) ist ein Spiel"
+        } else {
+            newMode = .desktop
+            reason = frontmostName.isEmpty ? "" : "\(frontmostName) im Vordergrund"
+        }
+        modeReason = reason
+        guard newMode != mode else { return }
+        mode = newMode
+        releaseEverything()
+        if newMode != .desktop { overlays.hide() }
+        onModeChange?(newMode)
+        if settings.announceModeChanges && controllerInfo != nil {
+            toast(newMode.rawValue, symbol: newMode.symbol)
+            haptic(strong: true)
+        }
+    }
+
+    // MARK: - Main loop
+
+    private func tick() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = min(now - lastTick, 0.05)
+        lastTick = now
+
+        permissionPollCounter += 1
+        if permissionPollCounter >= 120 {
+            permissionPollCounter = 0
+            let trusted = InputSynthesizer.isTrusted
+            if trusted != accessibilityGranted { accessibilityGranted = trusted }
+        }
+
+        guard let snap = input.snapshot() else {
+            if !previous.pressed.isEmpty { releaseEverything() }
+            previous = GamepadSnapshot()
+            return
+        }
+        defer { previous = snap }
+
+        let justPressed = snap.pressed.subtracting(previous.pressed)
+        let justReleased = previous.pressed.subtracting(snap.pressed)
+
+        currentPressed = snap.pressed
+
+        // Clear "consumed" flags once a button is released – its release must not fire anything.
+        skipRelease = []
+        for b in justReleased where consumed.contains(b) {
+            consumed.remove(b)
+            skipRelease.insert(b)
+            if let momentary = activeMomentary.removeValue(forKey: b) { end(momentary) }
+            pressStart[b] = nil
+            holdFired.remove(b)
+            repeatAction[b] = nil
+            nextRepeat[b] = nil
+        }
+
+        // Global chord: Create + Options toggles game/desktop mode – works in every mode.
+        if snap.pressed.contains(.create) && snap.pressed.contains(.options)
+            && (justPressed.contains(.create) || justPressed.contains(.options)) {
+            consumed.formUnion([.create, .options])
+            if mode == .off {
+                update { $0.enabled = true }
+            } else {
+                toggleGameMode()
+            }
+            return
+        }
+
+        switch mode {
+        case .off:
+            return
+        case .game:
+            handleGameMode(snap: snap, justPressed: justPressed, justReleased: justReleased, now: now)
+            return
+        case .desktop:
+            break
+        }
+
+        guard accessibilityGranted else { return }
+
+        if overlays.model.screen != .none {
+            handleOverlay(snap: snap, justPressed: justPressed, justReleased: justReleased, now: now, dt: dt)
+            return
+        }
+
+        handleButtons(snap: snap, justPressed: justPressed, justReleased: justReleased, now: now)
+        handleSticks(snap: snap, now: now, dt: dt)
+        handleTouchpad(snap: snap)
+        handleAppSwitcherTimeout(snap: snap, now: now)
+    }
+
+    /// In game mode the controller belongs to the game – only "hold PS" brings you back.
+    private func handleGameMode(snap: GamepadSnapshot, justPressed: Set<ControllerButton>, justReleased: Set<ControllerButton>, now: TimeInterval) {
+        if justPressed.contains(.ps) { pressStart[.ps] = now; holdFired.remove(.ps) }
+        if snap.pressed.contains(.ps), let start = pressStart[.ps], !holdFired.contains(.ps),
+           now - start >= max(settings.holdThreshold, 0.8) {
+            holdFired.insert(.ps)
+            consumed.insert(.ps)
+            toggleGameMode()
+        }
+        if justReleased.contains(.ps) { pressStart[.ps] = nil; holdFired.remove(.ps) }
+    }
+
+    // MARK: Buttons
+
+    private func handleButtons(snap: GamepadSnapshot, justPressed: Set<ControllerButton>, justReleased: Set<ControllerButton>, now: TimeInterval) {
+        let layerHeld = snap.pressed.contains(desktopLayerButton)
+
+        // App switcher: ✕ confirms, ○ cancels
+        if synth.isHoldingCommand {
+            if justPressed.contains(.cross) {
+                consumed.insert(.cross)
+                synth.releaseHeldCommand()
+                haptic()
+                return
+            }
+            if justPressed.contains(.circle) {
+                consumed.insert(.circle)
+                synth.press(KeyCodes.escape)
+                synth.releaseHeldCommand()
+                return
+            }
+        }
+
+        for button in ControllerButton.allCases {
+            guard !consumed.contains(button), !skipRelease.contains(button) else { continue }
+            let binding = settings.binding(for: button)
+
+            if justPressed.contains(button) {
+                pressStart[button] = now
+                holdFired.remove(button)
+
+                if button == desktopLayerButton {
+                    layerUsed = false
+                    continue
+                }
+
+                // Two-finger touchpad click = right click
+                if button == .touchpadClick && snap.touch2 != nil && !layerHeld {
+                    touchClickWasTwoFinger = true
+                    activeMomentary[button] = .rightClick
+                    begin(.rightClick)
+                    continue
+                }
+
+                if layerHeld && binding.layer != .none {
+                    layerUsed = true
+                    consumed.insert(button) // layer press never also fires tap/hold
+                    pressStart[button] = now
+                    fire(binding.layer, button: button, now: now, isMomentaryStart: true)
+                    continue
+                }
+                if layerHeld && button.isDpad == false && button != .l2 && button != .r2 {
+                    layerUsed = true
+                }
+
+                if binding.hold == .none {
+                    fire(binding.tap, button: button, now: now, isMomentaryStart: true)
+                }
+                continue
+            }
+
+            if snap.pressed.contains(button) {
+                // Hold detection
+                if binding.hold != .none, button != desktopLayerButton, !holdFired.contains(button),
+                   let start = pressStart[button], now - start >= settings.holdThreshold {
+                    holdFired.insert(button)
+                    fire(binding.hold, button: button, now: now, isMomentaryStart: false)
+                    haptic(strong: true)
+                }
+                // Auto-repeat
+                if let action = repeatAction[button], let at = nextRepeat[button], now >= at {
+                    perform(action)
+                    nextRepeat[button] = now + (isSwitcher(action) ? 0.22 : 0.06)
+                }
+                continue
+            }
+
+            if justReleased.contains(button) {
+                defer {
+                    pressStart[button] = nil
+                    holdFired.remove(button)
+                    repeatAction[button] = nil
+                    nextRepeat[button] = nil
+                }
+
+                if let momentary = activeMomentary.removeValue(forKey: button) {
+                    end(momentary)
+                    if button == .touchpadClick { touchClickWasTwoFinger = false }
+                    continue
+                }
+
+                if button == desktopLayerButton {
+                    if !layerUsed, let start = pressStart[button], now - start < 0.6 {
+                        fire(binding.tap, button: button, now: now, isMomentaryStart: false)
+                        if binding.tap.isMomentary { end(binding.tap) }
+                    }
+                    layerUsed = false
+                    continue
+                }
+
+                if binding.hold != .none && !holdFired.contains(button) {
+                    fire(binding.tap, button: button, now: now, isMomentaryStart: false)
+                    if binding.tap.isMomentary { end(binding.tap) }
+                }
+            }
+        }
+    }
+
+    private func isSwitcher(_ action: DesktopAction) -> Bool {
+        action == .appSwitcherNext || action == .appSwitcherPrevious
+    }
+
+    /// Fires an action. Momentary actions (mouse buttons) go down here and up on release.
+    private func fire(_ action: DesktopAction, button: ControllerButton, now: TimeInterval, isMomentaryStart: Bool) {
+        guard action != .none else { return }
+        if action.isMomentary {
+            if action == .precisionCursor || action == .turboCursor { return } // analog, handled in sticks
+            begin(action)
+            if isMomentaryStart { activeMomentary[button] = action }
+            return
+        }
+        perform(action)
+        if isMomentaryStart && (action.autoRepeats || isSwitcher(action)) {
+            repeatAction[button] = action
+            nextRepeat[button] = now + (isSwitcher(action) ? 0.45 : 0.38)
+        }
+    }
+
+    private func begin(_ action: DesktopAction) {
+        switch action {
+        case .leftClick: synth.mouseButton(.left, down: true); haptic()
+        case .rightClick: synth.mouseButton(.right, down: true); haptic()
+        case .middleClick: synth.mouseButton(.center, down: true); haptic()
+        default: break
+        }
+    }
+
+    private func end(_ action: DesktopAction) {
+        switch action {
+        case .leftClick: synth.mouseButton(.left, down: false)
+        case .rightClick: synth.mouseButton(.right, down: false)
+        case .middleClick: synth.mouseButton(.center, down: false)
+        default: break
+        }
+    }
+
+    // MARK: Action execution
+
+    func perform(_ action: DesktopAction) {
+        lastActionName = action.shortLabel
+        switch action {
+        case .none, .precisionCursor, .turboCursor:
+            return
+        case .leftClick: synth.click(.left)
+        case .rightClick: synth.click(.right)
+        case .middleClick: synth.click(.center)
+        case .doubleClick: synth.doubleClick()
+        case .keyCombo(let combo): synth.press(combo)
+        case .media(let key):
+            synth.media(key)
+        case .appSwitcherNext, .appSwitcherPrevious:
+            synth.holdCommand()
+            synth.press(KeyCodes.tab, shift: action == .appSwitcherPrevious)
+            switcherDeadline = ProcessInfo.processInfo.systemUptime + 1.1
+        case .missionControl:
+            openSystemApp("/System/Applications/Mission Control.app", fallback: KeyCombo(KeyCodes.upArrow, control: true))
+        case .appExpose: synth.press(KeyCodes.downArrow, control: true)
+        case .showDesktop: synth.press(103, function: true) // F11
+        case .spaceLeft: synth.press(KeyCodes.leftArrow, control: true)
+        case .spaceRight: synth.press(KeyCodes.rightArrow, control: true)
+        case .spotlight: synth.press(KeyCodes.space, command: true)
+        case .notificationCenter: synth.press(45, function: true)
+        case .dictation: synth.pressFunctionTwice(); toast("Diktat", symbol: "mic.fill")
+        case .screenshotTool: synth.press(23, command: true, shift: true)
+        case .lockScreen: synth.press(12, command: true, control: true)
+        case .fullscreen: synth.press(3, command: true, control: true)
+        case .minimize: synth.press(46, command: true)
+        case .closeWindow: synth.press(13, command: true)
+        case .quitApp: synth.press(12, command: true)
+        // ⌘← / ⌘→ work in Safari, Chrome, Firefox & Arc on every keyboard layout (⌘[ would be ⌘Ü on QWERTZ)
+        case .browserBack: synth.press(KeyCodes.leftArrow, command: true)
+        case .browserForward: synth.press(KeyCodes.rightArrow, command: true)
+        case .tabNext: synth.press(KeyCodes.tab, control: true)
+        case .tabPrevious: synth.press(KeyCodes.tab, control: true, shift: true)
+        case .newTab: synth.press(17, command: true)
+        case .closeTab: synth.press(13, command: true)
+        case .reopenTab: synth.press(17, command: true, shift: true)
+        case .reload: synth.press(15, command: true)
+        case .addressBar: synth.press(37, command: true)
+        case .zoomIn: synth.press(30, command: true)
+        case .zoomOut: synth.press(44, command: true)
+        case .enter: synth.press(KeyCodes.returnKey)
+        case .escape: synth.press(KeyCodes.escape)
+        case .backspace: synth.press(KeyCodes.delete)
+        case .tabKey: synth.press(KeyCodes.tab)
+        case .arrowUp: synth.press(KeyCodes.upArrow)
+        case .arrowDown: synth.press(KeyCodes.downArrow)
+        case .arrowLeft: synth.press(KeyCodes.leftArrow)
+        case .arrowRight: synth.press(KeyCodes.rightArrow)
+        case .pageUp: synth.press(KeyCodes.pageUp)
+        case .pageDown: synth.press(KeyCodes.pageDown)
+        case .copy: synth.press(8, command: true)
+        case .paste: synth.press(9, command: true)
+        case .cut: synth.press(7, command: true)
+        case .undo: synth.press(16, command: true)
+        case .selectAll: synth.press(0, command: true)
+        case .onScreenKeyboard: openOverlay(.keyboard)
+        case .quickMenu: openOverlay(.quickMenu)
+        case .gameHub: openOverlay(.gameHub)
+        case .cheatSheet: openOverlay(.cheatSheet)
+        case .toggleGameMode: toggleGameMode()
+        case .toggleDesktopControl: update { $0.enabled.toggle() }
+        case .nextProfile: onNextProfile?()
+        case .openApp(let path): launch(path: path)
+        case .openURL(let string):
+            if let url = URL(string: string) { NSWorkspace.shared.open(url) }
+        }
+    }
+
+    private func openSystemApp(_ path: String, fallback: KeyCombo) {
+        if FileManager.default.fileExists(atPath: path) {
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            synth.press(fallback)
+        }
+    }
+
+    private func launch(path: String) {
+        let url = URL(fileURLWithPath: path)
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: config)
+        toast("Öffne \(url.deletingPathExtension().lastPathComponent)", symbol: "arrow.up.forward.app")
+    }
+
+    // MARK: Sticks
+
+    private func handleSticks(snap: GamepadSnapshot, now: TimeInterval, dt: Double) {
+        let cursorStick = settings.swapSticks ? snap.rightStick : snap.leftStick
+        let scrollStick = settings.swapSticks ? snap.leftStick : snap.rightStick
+        let layerHeld = snap.pressed.contains(desktopLayerButton)
+
+        // Analog precision / turbo from triggers (not while the L1 layer uses them)
+        var precision = 0.0, turbo = 0.0
+        if !layerHeld {
+            for (button, value) in [(ControllerButton.l2, snap.l2), (.r2, snap.r2)] {
+                switch settings.binding(for: button).tap {
+                case .precisionCursor: precision = max(precision, value)
+                case .turboCursor: turbo = max(turbo, value)
+                default: break
+                }
+            }
+        }
+
+        let magnitude = (cursorStick.x * cursorStick.x + cursorStick.y * cursorStick.y).squareRoot()
+        if magnitude > 0.95 {
+            if rimSince == nil { rimSince = now }
+        } else {
+            rimSince = nil
+        }
+        let multiplier = StickMath.speedMultiplier(precision: precision, turbo: turbo, settings: settings)
+        let velocity = StickMath.cursorVelocity(
+            x: cursorStick.x, y: cursorStick.y,
+            settings: settings,
+            speedMultiplier: multiplier,
+            rimTime: rimSince.map { now - $0 } ?? 0
+        )
+        synth.moveCursor(dx: velocity.dx * dt, dy: velocity.dy * dt)
+
+        // Scroll stick (or volume while L1 is held)
+        let dz = StickMath.applyDeadzone(x: scrollStick.x, y: scrollStick.y, deadzone: max(settings.deadzone, 0.15))
+        if layerHeld {
+            if abs(dz.y) > 0.5 && now >= volumeRepeatAt {
+                synth.media(dz.y > 0 ? .volumeUp : .volumeDown)
+                volumeRepeatAt = now + 0.16
+                layerUsed = true
+            }
+            return
+        }
+        let curved = StickMath.applyCurve(x: dz.x, y: dz.y, exponent: 1.7)
+        var sy = curved.y * settings.scrollSpeed * dt
+        var sx = -curved.x * settings.scrollSpeed * dt
+        if settings.invertScrollY { sy = -sy }
+        if settings.invertScrollX { sx = -sx }
+        synth.scroll(dx: sx, dy: sy)
+    }
+
+    // MARK: Touchpad
+
+    private func handleTouchpad(snap: GamepadSnapshot) {
+        guard let t1 = snap.touch1 else {
+            lastTouch = nil
+            touchWasTwoFinger = false
+            return
+        }
+        let twoFinger = snap.touch2 != nil
+        defer {
+            lastTouch = t1
+            touchWasTwoFinger = twoFinger
+        }
+        // Finger count changed → re-anchor to avoid jumps
+        guard let last = lastTouch, twoFinger == touchWasTwoFinger else { return }
+        let dx = t1.x - last.x
+        let dy = t1.y - last.y
+        guard abs(dx) < 0.5, abs(dy) < 0.5 else { return } // ignore glitches
+
+        if twoFinger {
+            var sy = -dy * 1600 * settings.touchpadSensitivity
+            var sx = dx * 1600 * settings.touchpadSensitivity
+            if settings.invertScrollY { sy = -sy }
+            if settings.invertScrollX { sx = -sx }
+            synth.scroll(dx: -sx, dy: -sy)
+        } else {
+            let speed = (dx * dx + dy * dy).squareRoot()
+            let accel = 1.0 + min(speed * 30, 2.0)
+            let scale = 620.0 * settings.touchpadSensitivity * accel
+            synth.moveCursor(dx: dx * scale, dy: -dy * scale)
+        }
+    }
+
+    // MARK: App switcher
+
+    private func handleAppSwitcherTimeout(snap: GamepadSnapshot, now: TimeInterval) {
+        guard synth.isHoldingCommand else { return }
+        let switcherButtonHeld = snap.pressed.contains { button in
+            let b = settings.binding(for: button)
+            return isSwitcher(b.tap) || isSwitcher(b.layer)
+        }
+        if !switcherButtonHeld && now >= switcherDeadline {
+            synth.releaseHeldCommand()
+        }
+    }
+
+    // MARK: Overlays
+
+    private func openOverlay(_ screen: OverlayModel.Screen) {
+        releaseEverything()
+        let model = overlays.model
+        switch screen {
+        case .keyboard:
+            model.kbRow = 1; model.kbCol = 0; model.kbSymbols = false; model.kbShift = false
+        case .quickMenu:
+            model.quickTiles = buildQuickTiles()
+            model.gridIndex = 0
+        case .gameHub:
+            model.gridIndex = 0
+            model.gamesLoading = model.games.isEmpty
+            Task { [weak self] in
+                guard let self else { return }
+                let games = await self.library.scan()
+                self.overlays.model.games = games
+                self.overlays.model.gamesLoading = false
+                self.overlays.relayout()
+            }
+        case .cheatSheet:
+            model.bindings = settings.bindings
+        case .none:
+            break
+        }
+        overlays.show(screen)
+        haptic()
+    }
+
+    private func closeOverlay() {
+        overlays.hide()
+        consumed.formUnion(currentPressed) // swallow the closing press
+    }
+
+    private func buildQuickTiles() -> [QuickMenuTile] {
+        var tiles: [QuickMenuTile] = [
+            QuickMenuTile(id: "hub", title: "Spiele-Hub", symbol: "square.grid.3x3.fill", kind: .action(.gameHub)),
+            QuickMenuTile(id: "kbd", title: "Tastatur", symbol: "keyboard", kind: .action(.onScreenKeyboard)),
+            QuickMenuTile(id: "mc", title: "Mission Control", symbol: "rectangle.3.group", kind: .action(.missionControl)),
+            QuickMenuTile(id: "game", title: mode == .game ? "Desktopmodus" : "Spielmodus", symbol: "gamecontroller.fill", kind: .action(.toggleGameMode)),
+            QuickMenuTile(id: "dict", title: "Diktat", symbol: "mic.fill", kind: .action(.dictation)),
+            QuickMenuTile(id: "play", title: "Play / Pause", symbol: "playpause.fill", kind: .action(.media(.playPause))),
+            QuickMenuTile(id: "mute", title: "Ton aus/an", symbol: "speaker.slash.fill", kind: .action(.media(.mute))),
+            QuickMenuTile(id: "shot", title: "Bildschirmfoto", symbol: "camera.viewfinder", kind: .action(.screenshotTool)),
+            QuickMenuTile(id: "map", title: "Belegung", symbol: "list.bullet.rectangle", kind: .action(.cheatSheet)),
+            QuickMenuTile(id: "dash", title: "DualSenseMac", symbol: "slider.horizontal.3", kind: .openDashboard)
+        ]
+        for item in settings.quickLaunch where FileManager.default.fileExists(atPath: item.path) {
+            tiles.append(QuickMenuTile(id: item.id.uuidString, title: item.name, symbol: "app", kind: .app(path: item.path)))
+        }
+        tiles.append(QuickMenuTile(id: "lock", title: "Sperren", symbol: "lock.fill", kind: .action(.lockScreen)))
+        return tiles
+    }
+
+    private func handleOverlay(snap: GamepadSnapshot, justPressed: Set<ControllerButton>, justReleased: Set<ControllerButton>, now: TimeInterval, dt: Double) {
+        let model = overlays.model
+        let fresh = justPressed.subtracting(consumed)
+
+        // Navigation: D-pad presses + left stick flicks with repeat
+        var nav = (dx: 0, dy: 0)
+        if fresh.contains(.dpadLeft) { nav.dx = -1 }
+        if fresh.contains(.dpadRight) { nav.dx = 1 }
+        if fresh.contains(.dpadUp) { nav.dy = -1 }
+        if fresh.contains(.dpadDown) { nav.dy = 1 }
+        let dpadHeld = snap.pressed.intersection([.dpadLeft, .dpadRight, .dpadUp, .dpadDown])
+        let stick = StickMath.applyDeadzone(x: snap.leftStick.x, y: snap.leftStick.y, deadzone: 0.5)
+        if nav == (0, 0) {
+            var sdx = 0, sdy = 0
+            if abs(stick.x) > abs(stick.y) { sdx = stick.x > 0 ? 1 : (stick.x < 0 ? -1 : 0) } else { sdy = stick.y > 0 ? -1 : (stick.y < 0 ? 1 : 0) }
+            if dpadHeld.contains(.dpadLeft) { sdx = -1 } else if dpadHeld.contains(.dpadRight) { sdx = 1 }
+            if dpadHeld.contains(.dpadUp) { sdy = -1 } else if dpadHeld.contains(.dpadDown) { sdy = 1 }
+            if (sdx != 0 || sdy != 0) {
+                if now >= overlayStickRepeatAt {
+                    nav = (sdx, sdy)
+                    overlayStickRepeatAt = now + (overlayStickRepeatAt == 0 ? 0.32 : 0.11)
+                }
+            } else {
+                overlayStickRepeatAt = 0
+            }
+        } else {
+            overlayStickRepeatAt = now + 0.35
+        }
+
+        switch model.screen {
+        case .keyboard:
+            if nav != (0, 0) { model.moveKeyboard(dx: nav.dx, dy: nav.dy); haptic(light: true) }
+            if fresh.contains(.cross) { pressKeyboardKey(model.selectedKey) }
+            if fresh.contains(.square) { synth.press(KeyCodes.delete); repeatAction[.square] = .backspace; nextRepeat[.square] = now + 0.4 }
+            if fresh.contains(.triangle) { synth.press(KeyCodes.space) }
+            if fresh.contains(.r2) || fresh.contains(.options) { synth.press(KeyCodes.returnKey) }
+            if fresh.contains(.l1) { pressKeyboardKey(.shift) }
+            if fresh.contains(.r1) { model.kbSymbols.toggle(); model.kbCol = min(model.kbCol, model.keyboardRows[model.kbRow].count - 1) }
+            if fresh.contains(.l2) { synth.press(KeyCodes.leftArrow) }
+            if fresh.contains(.l3) { synth.pressFunctionTwice() }
+            if fresh.contains(.circle) || fresh.contains(.ps) { closeOverlay(); return }
+            // Backspace auto-repeat
+            if snap.pressed.contains(.square), let at = nextRepeat[.square], now >= at {
+                synth.press(KeyCodes.delete); nextRepeat[.square] = now + 0.06
+            }
+            if justReleased.contains(.square) { nextRepeat[.square] = nil; repeatAction[.square] = nil }
+            // Keep mouse + scrolling available via touchpad and right stick
+            handleTouchpad(snap: snap)
+            let dz = StickMath.applyDeadzone(x: snap.rightStick.x, y: snap.rightStick.y, deadzone: 0.15)
+            synth.scroll(dx: -dz.x * settings.scrollSpeed * dt, dy: dz.y * settings.scrollSpeed * dt)
+
+        case .quickMenu, .gameHub:
+            if nav != (0, 0) { model.moveGrid(dx: nav.dx, dy: nav.dy); haptic(light: true) }
+            if fresh.contains(.cross) {
+                let index = model.gridIndex
+                let isHub = model.screen == .gameHub
+                closeOverlay()
+                if isHub {
+                    if model.games.indices.contains(index) {
+                        let game = model.games[index]
+                        launch(path: game.path)
+                        manualOverride = .game
+                        recomputeMode()
+                    }
+                } else if model.quickTiles.indices.contains(index) {
+                    switch model.quickTiles[index].kind {
+                    case .action(let action): perform(action)
+                    case .app(let path): launch(path: path)
+                    case .openDashboard: onOpenDashboard?()
+                    }
+                }
+                return
+            }
+            if fresh.contains(.circle) || fresh.contains(.ps) || fresh.contains(.triangle) {
+                closeOverlay()
+            }
+
+        case .cheatSheet:
+            if !fresh.isEmpty { closeOverlay() }
+
+        case .none:
+            break
+        }
+    }
+
+    private func pressKeyboardKey(_ key: OnScreenKeyboardLayout.Key?) {
+        guard let key else { return }
+        let model = overlays.model
+        haptic(light: true)
+        switch key {
+        case .character(let c):
+            let upper = (model.kbShift || model.kbCapsLock) && !model.kbSymbols
+            synth.type(text: upper ? c.uppercased() : c)
+            model.kbLastTyped = c
+            if model.kbShift && !model.kbCapsLock { model.kbShift = false }
+        case .backspace: synth.press(KeyCodes.delete)
+        case .space: synth.press(KeyCodes.space)
+        case .enter: synth.press(KeyCodes.returnKey)
+        case .shift:
+            if model.kbCapsLock {
+                model.kbCapsLock = false; model.kbShift = false
+            } else if model.kbShift {
+                model.kbCapsLock = true
+            } else {
+                model.kbShift = true
+            }
+        case .symbols:
+            model.kbSymbols.toggle()
+        case .left: synth.press(KeyCodes.leftArrow)
+        case .right: synth.press(KeyCodes.rightArrow)
+        case .tab: synth.press(KeyCodes.tab)
+        case .dictation: closeOverlay(); synth.pressFunctionTwice()
+        case .close: closeOverlay()
+        }
+    }
+
+    // MARK: Helpers
+
+    private func releaseEverything() {
+        synth.releaseAllButtons()
+        activeMomentary.removeAll()
+        repeatAction.removeAll()
+        nextRepeat.removeAll()
+        // Everything currently held must be released before it can fire again.
+        consumed.formUnion(currentPressed.union(previous.pressed))
+        pressStart.removeAll()
+        holdFired.removeAll()
+        layerUsed = false
+    }
+
+    private func toast(_ text: String, symbol: String) {
+        guard settings.showHUD else { return }
+        overlays.toast(text, symbol: symbol)
+    }
+
+    private func haptic(strong: Bool = false, light: Bool = false) {
+        guard settings.hapticFeedback else { return }
+        if light {
+            onHaptic?(false)
+        } else {
+            onHaptic?(strong)
+        }
+    }
+}
+
+private extension InputSynthesizer {
+    /// fn-modified key press (e.g. fn+N = Mitteilungszentrale on recent macOS).
+    func press(_ code: UInt16, function: Bool) {
+        key(code, down: true, flags: function ? .maskSecondaryFn : [])
+        key(code, down: false, flags: function ? .maskSecondaryFn : [])
+    }
+}

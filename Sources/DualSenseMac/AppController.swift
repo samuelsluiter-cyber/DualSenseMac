@@ -26,6 +26,11 @@ public final class AppController {
     private let wineDetector = WineGameDetector()
     private let udpBridge = UDPModBridge()
 
+    /// Full Mac control via DualSense / DualShock 4 (cursor, shortcuts, overlays, game mode).
+    let desktop = DesktopControlEngine()
+    /// Set by the SwiftUI app so overlays can bring the dashboard window back.
+    var openDashboardAction: (() -> Void)?
+
     private var udpOverrideState: DualSenseOutputState?
     private var lastMatchedGameKey: String = ""
     private var saveWorkItem: DispatchWorkItem?
@@ -34,6 +39,39 @@ public final class AppController {
         self.store = ProfilePersistence.load()
         setupCallbacks()
         startEngines()
+        setupDesktopControl()
+    }
+
+    /// True when any controller (HID DualSense or GameController DualShock 4 / other) is available.
+    public var anyControllerConnected: Bool {
+        hidStatus.connected || desktop.controllerInfo != nil
+    }
+
+    public func selectNextProfile() {
+        guard !store.profiles.isEmpty else { return }
+        let next = (activeProfileIndex + 1) % store.profiles.count
+        selectProfile(store.profiles[next].id)
+        showBanner("Profil: \(activeProfile.name)")
+    }
+
+    private func setupDesktopControl() {
+        desktop.onHaptic = { [weak self] strong in
+            guard let self else { return }
+            if self.hidStatus.connected && !self.globalPassthroughPaused {
+                // DualSense: short rumble tick through our own HID channel (keeps triggers intact)
+                self.hidManager.pulseRumbleTest(left: strong ? 140 : 0, right: strong ? 170 : 110, duration: strong ? 0.07 : 0.03)
+            } else {
+                self.desktop.input.playHapticTick(intensity: strong ? 1.0 : 0.55, duration: strong ? 0.07 : 0.035)
+            }
+        }
+        desktop.onNextProfile = { [weak self] in
+            self?.selectNextProfile()
+        }
+        desktop.onOpenDashboard = { [weak self] in
+            NSApp.activate(ignoringOtherApps: true)
+            self?.openDashboardAction?()
+        }
+        desktop.input.setLightColor(activeProfile.lightbar)
     }
 
     public var activeProfileIndex: Int {
@@ -203,6 +241,7 @@ public final class AppController {
     }
 
     public func shutdownCleanly() {
+        desktop.stop()
         audioEngine.stop()
         udpBridge.stop()
         wineDetector.stop()
@@ -235,6 +274,7 @@ public final class AppController {
             Task { @MainActor in
                 guard let self else { return }
                 self.wineSnapshot = snapshot
+                self.desktop.setWineFrontmost(snapshot.isFrontmostWine)
                 self.handleGameDetectionUpdate(snapshot)
             }
         }
@@ -358,6 +398,10 @@ public final class AppController {
 
         let state = udpOverrideActive ? (udpOverrideState ?? buildOutputState(from: profile)) : buildOutputState(from: profile)
         hidManager.apply(state: state, wineBehavior: effectiveWineBehavior)
+        if !hidStatus.connected {
+            // DualShock 4 & co: lightbar via GameController
+            desktop.input.setLightColor(state.lightbar)
+        }
 
         var effectiveAudio = profile.audioHaptics
         if globalPassthroughPaused {

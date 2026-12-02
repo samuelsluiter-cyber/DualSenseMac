@@ -56,23 +56,33 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>2.0.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>DualSenseMac verbindet sich mit deinem DualSense- oder DualShock-4-Controller über Bluetooth.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>DualSenseMac greift Spiel- und Systemaudio ab, um es live als Haptic Feedback über USB-C (Kanäle 3 &amp; 4) an deinen DualSense-Controller zu senden.</string>
 </dict>
 </plist>
 EOF
 
-echo "==> 5/5 Ad-Hoc Signatur anwenden & verifizieren..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+echo "==> 5/5 Signieren & verifizieren..."
+# Stabile Signatur (Apple Development), damit die Bedienungshilfen-Freigabe Rebuilds überlebt.
+SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development|Developer ID Application/ {print $2; exit}')"
+if [[ -n "$SIGN_ID" ]]; then
+  echo "    Signiere mit: $SIGN_ID"
+  codesign --force --deep --sign "$SIGN_ID" "$APP_BUNDLE"
+else
+  echo "    Kein Entwickler-Zertifikat gefunden – Ad-hoc-Signatur (Bedienungshilfen ggf. nach jedem Build neu erlauben)"
+  codesign --force --deep --sign - "$APP_BUNDLE"
+fi
 codesign --verify --deep --strict "$APP_BUNDLE"
 
 echo "✅ Fertig! Installiert unter: $APP_BUNDLE"
