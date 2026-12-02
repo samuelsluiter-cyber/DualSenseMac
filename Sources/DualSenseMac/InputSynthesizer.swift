@@ -178,6 +178,13 @@ final class InputSynthesizer {
         event.post(tap: .cghidEventTap)
     }
 
+    /// One classic mouse-wheel notch (line units, non-continuous) – apps animate these with their own
+    /// native smooth scrolling, exactly like a real scroll wheel.
+    func scrollNotch(up: Bool) {
+        guard let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1, wheel1: up ? 1 : -1, wheel2: 0, wheel3: 0) else { return }
+        event.post(tap: .cghidEventTap)
+    }
+
     // MARK: Keyboard
 
     func key(_ code: UInt16, down: Bool, flags: CGEventFlags = []) {
