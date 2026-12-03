@@ -42,17 +42,44 @@ struct MacroTests {
         #expect(VoiceCommandParser.parse("Starte Makro youtube", macros: macros) == .runMacro(youtube.id))
     }
 
-    @Test("Umbenennen/Löschen hält Belegungen konsistent")
+    @Test("Umbenennen/Löschen hält Belegungen inkl. App-Profile konsistent")
     func syncReferences() {
         var s = DesktopControlSettings()
         s.macros = [feierabend, youtube]
         s.setBinding(ButtonBinding(.triangle, tap: .macro(id: feierabend.id, name: "alt"), layer: .macro(id: youtube.id, name: "YouTube Musik")))
+        s.appProfiles = [
+            AppBindingProfile(
+                bundleID: "com.spotify.client",
+                appName: "Spotify",
+                overrides: [
+                    ButtonBinding(
+                        .square,
+                        tap: .macro(id: feierabend.id, name: "alt"),
+                        hold: .macro(id: youtube.id, name: "YouTube Musik"),
+                        layer: .macro(id: feierabend.id, name: "alt")
+                    ),
+                    ButtonBinding(.dpadRight, tap: .media(.next))
+                ]
+            )
+        ]
+
         s.macros[0].name = "Schluss"
         s.syncMacroReferences()
         #expect(s.binding(for: .triangle).tap == .macro(id: feierabend.id, name: "Schluss"))
+        let afterRename = s.effectiveBinding(for: .square, frontmostBundleID: "com.spotify.client")
+        #expect(afterRename.tap == .macro(id: feierabend.id, name: "Schluss"))
+        #expect(afterRename.hold == .macro(id: youtube.id, name: "YouTube Musik"))
+        #expect(afterRename.layer == .macro(id: feierabend.id, name: "Schluss"))
+
         s.macros.removeAll { $0.id == youtube.id }
         s.syncMacroReferences()
         #expect(s.binding(for: .triangle).layer == DesktopAction.none)
+        let afterDelete = s.effectiveBinding(for: .square, frontmostBundleID: "com.spotify.client")
+        #expect(afterDelete.tap == .macro(id: feierabend.id, name: "Schluss"))
+        #expect(afterDelete.hold == DesktopAction.none)
+        #expect(afterDelete.layer == .macro(id: feierabend.id, name: "Schluss"))
+        // Unrelated override in the same profile stays intact
+        #expect(s.effectiveBinding(for: .dpadRight, frontmostBundleID: "com.spotify.client").tap == .media(.next))
     }
 
     @Test("Makros überleben Speichern, alte Dateien bekommen Standardwerte")

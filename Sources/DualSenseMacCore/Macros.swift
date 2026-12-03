@@ -87,6 +87,13 @@ public extension DesktopControlSettings {
             b.tap = fix(b.tap); b.hold = fix(b.hold); b.layer = fix(b.layer)
             return b
         }
+        for i in appProfiles.indices {
+            appProfiles[i].overrides = appProfiles[i].overrides.map { b in
+                var b = b
+                b.tap = fix(b.tap); b.hold = fix(b.hold); b.layer = fix(b.layer)
+                return b
+            }
+        }
         gamePSTap = fix(gamePSTap)
         for i in macros.indices {
             macros[i].steps = macros[i].steps.compactMap { step in

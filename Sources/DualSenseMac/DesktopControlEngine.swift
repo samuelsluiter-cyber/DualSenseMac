@@ -31,6 +31,11 @@ final class DesktopControlEngine {
     private(set) var lastActionName: String = ""
     private(set) var frontmostName: String = ""
     private(set) var frontmostBundleID: String = ""
+    private(set) var frontmostURL: URL?
+
+    var activeAppProfile: AppBindingProfile? {
+        settings.appProfile(for: frontmostBundleID)
+    }
 
     // Collaborators
     let input = GamepadInputService()
@@ -129,7 +134,7 @@ final class DesktopControlEngine {
             }
         }
         if let app = NSWorkspace.shared.frontmostApplication {
-            frontmostChanged(name: app.localizedName ?? "", bundleID: app.bundleIdentifier ?? "", bundleURL: app.bundleURL)
+            frontmostChanged(name: app.localizedName ?? "", bundleID: app.bundleIdentifier ?? "", bundleURL: app.bundleURL, announce: false)
         }
         start()
     }
@@ -191,6 +196,7 @@ final class DesktopControlEngine {
             || s.gameModeBundleIDs != old.gameModeBundleIDs
             || s.desktopOnlyBundleIDs != old.desktopOnlyBundleIDs
         let voiceServerShouldStop = (old.voiceFastMode && !s.voiceFastMode) || (old.voiceModelPath != s.voiceModelPath)
+        let profilesChanged = s.appProfiles != old.appProfiles
         settings = s
         scheduleSave()
         if voiceServerShouldStop {
@@ -200,6 +206,13 @@ final class DesktopControlEngine {
             cancelRunningMacro()
             releaseEverything()
             overlays.hide()
+        }
+        if profilesChanged {
+            releaseMomentaryForAppSwitch()
+            if overlays.model.screen == .cheatSheet {
+                overlays.model.bindings = settings.effectiveBindings(for: frontmostBundleID)
+                overlays.model.cheatSheetProfileName = activeAppProfile?.appName
+            }
         }
         if modeSettingsChanged {
             recomputeMode()
@@ -258,15 +271,18 @@ final class DesktopControlEngine {
 
     // MARK: - Mode detection
 
-    private var frontmostURL: URL?
     private var pendingGameLaunch: (path: String, until: TimeInterval)?
 
-    private func frontmostChanged(name: String, bundleID: String, bundleURL: URL?) {
+    private func frontmostChanged(name: String, bundleID: String, bundleURL: URL?, announce: Bool = true) {
         // Ignore ourselves so opening the dashboard doesn't flip modes
         if bundleID == Bundle.main.bundleIdentifier { return }
+        let didChangeApp = bundleID != frontmostBundleID
         frontmostName = name
         frontmostBundleID = bundleID
         frontmostURL = bundleURL
+        if didChangeApp && announce {
+            releaseMomentaryForAppSwitch()
+        }
         if let pending = pendingGameLaunch, ProcessInfo.processInfo.systemUptime < pending.until,
            let path = bundleURL?.standardizedFileURL.path, path == pending.path {
             manualOverride = .game // launched from the Spiele-Hub → stay in game mode even for launchers
@@ -274,6 +290,11 @@ final class DesktopControlEngine {
             manualOverride = nil
         }
         recomputeMode()
+        if announce && didChangeApp && mode == .desktop && controllerInfo != nil && voiceState == .idle,
+           let profile = activeAppProfile {
+            let label = profile.appName.isEmpty ? name : profile.appName
+            toast("Profil: \(label)", symbol: "app.badge")
+        }
     }
 
     private func recomputeMode() {
@@ -520,7 +541,7 @@ final class DesktopControlEngine {
                 continue
             }
             guard !skipRelease.contains(button) else { continue }
-            let binding = settings.binding(for: button)
+            let binding = settings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID)
 
             if justPressed.contains(button) {
                 pressStart[button] = now
@@ -913,7 +934,7 @@ final class DesktopControlEngine {
         var precision = 0.0, turbo = 0.0
         if !layerHeld {
             for (button, value) in [(ControllerButton.l2, snap.l2), (.r2, snap.r2)] {
-                switch settings.binding(for: button).tap {
+                switch settings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID).tap {
                 case .precisionCursor: precision = max(precision, value)
                 case .turboCursor: turbo = max(turbo, value)
                 default: break
@@ -953,7 +974,7 @@ final class DesktopControlEngine {
         var vx = -curved.x * settings.scrollSpeed
         for (button, value) in [(ControllerButton.l2, snap.l2), (.r2, snap.r2)] {
             let speed = StickMath.triggerScrollSpeed(value: value, maxSpeed: settings.triggerScrollSpeed)
-            switch settings.binding(for: button).tap {
+            switch settings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID).tap {
             case .analogScrollUp: vy += speed
             case .analogScrollDown: vy -= speed
             default: break
@@ -1002,7 +1023,7 @@ final class DesktopControlEngine {
     private func handleAppSwitcherTimeout(snap: GamepadSnapshot, now: TimeInterval) {
         guard synth.isHoldingCommand else { return }
         let switcherButtonHeld = snap.pressed.contains { button in
-            let b = settings.binding(for: button)
+            let b = settings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID)
             return isSwitcher(b.tap) || isSwitcher(b.hold) || isSwitcher(b.layer)
         }
         if !switcherButtonHeld && now >= switcherDeadline {
@@ -1040,7 +1061,8 @@ final class DesktopControlEngine {
                 }
             }
         case .cheatSheet:
-            model.bindings = settings.bindings
+            model.bindings = settings.effectiveBindings(for: frontmostBundleID)
+            model.cheatSheetProfileName = activeAppProfile?.appName
         case .none:
             break
         }
@@ -1375,6 +1397,30 @@ final class DesktopControlEngine {
     }
 
     // MARK: Helpers
+
+    /// Ends running momentary actions, auto-repeats, analog trigger scroll and pending holds cleanly
+    /// when switching foreground apps so changing per-app bindings never leaves a button stuck.
+    private func releaseMomentaryForAppSwitch() {
+        scroller.stop()
+        for button in Array(activeMomentary.keys) {
+            if let action = activeMomentary.removeValue(forKey: button) {
+                end(action, button: button)
+            }
+            consumed.insert(button)
+        }
+        touchClickWasTwoFinger = false
+        if !repeatAction.isEmpty {
+            consumed.formUnion(repeatAction.keys)
+            repeatAction.removeAll()
+            nextRepeat.removeAll()
+        }
+        if !pressStart.isEmpty {
+            consumed.formUnion(pressStart.keys)
+            pressStart.removeAll()
+        }
+        holdFired.removeAll()
+        layerState.reset()
+    }
 
     private func releaseEverything() {
         scroller.stop()
