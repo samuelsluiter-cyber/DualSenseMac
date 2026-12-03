@@ -956,6 +956,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public var voiceCommandsEnabled: Bool
     /// Keeps a local whisper-server (127.0.0.1) in RAM for faster transcription (~1 GB RAM, auto-stops after 10 min idle).
     public var voiceFastMode: Bool
+    /// L2 + R2 pressed together = Return (only while both triggers are bound to analog scrolling).
+    public var triggerChordEnter: Bool
     /// App-specific button binding overrides matched by frontmost bundle ID.
     public var appProfiles: [AppBindingProfile]
     /// Exactly 8 clockwise items for the hold-and-flick radial menu (index 0 = top).
@@ -998,6 +1000,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         macros: [Macro] = [],
         voiceCommandsEnabled: Bool = true,
         voiceFastMode: Bool = true,
+        triggerChordEnter: Bool = true,
         appProfiles: [AppBindingProfile] = [],
         radialItems: [RadialItem] = RadialItem.defaults
     ) {
@@ -1037,6 +1040,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.macros = macros
         self.voiceCommandsEnabled = voiceCommandsEnabled
         self.voiceFastMode = voiceFastMode
+        self.triggerChordEnter = triggerChordEnter
         self.appProfiles = appProfiles
         self.radialItems = DesktopControlSettings.completeRadialItems(radialItems)
     }
@@ -1082,6 +1086,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         macros = try c.decodeIfPresent([Macro].self, forKey: .macros) ?? d.macros
         voiceCommandsEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceCommandsEnabled) ?? d.voiceCommandsEnabled
         voiceFastMode = try c.decodeIfPresent(Bool.self, forKey: .voiceFastMode) ?? d.voiceFastMode
+        triggerChordEnter = try c.decodeIfPresent(Bool.self, forKey: .triggerChordEnter) ?? d.triggerChordEnter
         appProfiles = try c.decodeIfPresent([AppBindingProfile].self, forKey: .appProfiles) ?? d.appProfiles
         let decodedRadial = (try? c.decodeIfPresent([RadialItem].self, forKey: .radialItems)) ?? d.radialItems
         radialItems = DesktopControlSettings.completeRadialItems(decodedRadial)
@@ -1323,6 +1328,9 @@ public struct CheatSheetPresentation: Equatable, Sendable {
             .map(\.button.shortName)
         if !analogScrollButtons.isEmpty {
             hints.append("\(analogScrollButtons.joined(separator: "/")): Druck = Scroll-Tempo")
+            if settings.triggerChordEnter && analogScrollButtons.count == 2 {
+                hints.append("L2 + R2 zusammen: Enter")
+            }
         }
         let voiceButtons = effective
             .filter { $0.tap == .voiceInput || $0.hold == .voiceInput || $0.layer == .voiceInput }

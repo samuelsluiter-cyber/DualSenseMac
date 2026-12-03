@@ -37,7 +37,7 @@ Die Belegung ist unter **Mac-Steuerung → Belegung** frei anpassbar (inkl. eige
 
 ### Kern-Features der Mac-Steuerung
 
-* **Analoges L2/R2-Scrollen & sanftes Scrollen**: L2 (hoch) und R2 (runter) scrollen stufenlos per Druckstärke – sanft zum Lesen, voll gedrückt zum schnellen Durchblättern (trackpad-artig über eigenen 120-Hz-Scroll-Thread). Optional lassen sich auch Präzisions- und Turbo-Cursor zuweisen.
+* **Analoges L2/R2-Scrollen & sanftes Scrollen**: L2 (hoch) und R2 (runter) scrollen stufenlos per Druckstärke – sanft zum Lesen, voll gedrückt zum schnellen Durchblättern (trackpad-artig über eigenen 120-Hz-Scroll-Thread). Beide gleichzeitig drücken = **Enter**. Optional lassen sich auch Präzisions- und Turbo-Cursor zuweisen.
 * **Radial-Menü (Kreismenü)**: **R3 gedrückt halten** öffnet mittig ein 8-teiliges Kreismenü; mit dem **rechten Stick** wählst du ein Segment (haptisches Feedback beim Wechsel) und führst es beim Loslassen aus – Loslassen in der Mitte oder **○** bricht ab. Alle 8 Slots inkl. Makros und eigener Labels sind unter **Mac-Steuerung → Belegung** mit Live-Vorschau anpassbar.
 * **Lokale Spracheingabe (Whisper) inkl. Schnellmodus**:
   * **Mikrofon-Taste (DualSense)** oder **L3**: halten = Push-to-Talk (ab 0,4 s loslassen beendet die Aufnahme), kurz tippen = Aufnahme starten/stoppen.
