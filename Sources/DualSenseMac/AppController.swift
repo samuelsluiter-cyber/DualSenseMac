@@ -11,8 +11,11 @@ public final class AppController {
 
     // Live statuses
     public var hidStatus = DualSenseHIDManager.DeviceStatus()
-    /// Lightweight properties for the menu bar label so trigger movement (30 Hz) never forces menu bar redraws.
+    /// Lightweight properties for the menu bar and sidebar/overview cards so trigger movement (30 Hz) never forces redraws.
     public private(set) var hidConnected: Bool = false
+    public private(set) var hidModel: ControllerModel = .dualSense
+    public private(set) var hidTransport: ConnectionTransport = .unknown
+    public private(set) var hidIsCharging: Bool = false
     public private(set) var menuBarBatteryPercent: Int = 0
     public var audioStatus = AudioHapticsEngine.Status()
     public var wineSnapshot = WineGameDetector.DetectionSnapshot()
@@ -326,6 +329,16 @@ public final class AppController {
         }
         if connectionChanged {
             hidConnected = status.connected
+        }
+        if hidModel != status.model {
+            hidModel = status.model
+        }
+        if hidTransport != status.transport {
+            hidTransport = status.transport
+        }
+        let charging = status.connected && status.telemetry.isCharging
+        if hidIsCharging != charging {
+            hidIsCharging = charging
         }
         let battery = status.connected ? status.telemetry.batteryPercent : 0
         if menuBarBatteryPercent != battery {

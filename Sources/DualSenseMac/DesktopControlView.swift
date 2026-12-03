@@ -4,49 +4,150 @@ import UniformTypeIdentifiers
 import ServiceManagement
 import DualSenseMacCore
 
-struct DesktopControlView: View {
-    enum ControlSection: String, CaseIterable, Identifiable {
-        case control
-        case mapping
-        case voice
-        case macros
-        case more
+// MARK: - Shared Action Menu Sections
 
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .control: return "Steuerung"
-            case .mapping: return "Belegung"
-            case .voice: return "Sprache"
-            case .macros: return "Makros"
-            case .more: return "Mehr"
-            }
+@MainActor
+enum DesktopActionMenuHelper {
+    static func menuSections(macros: [Macro]) -> [(String, [DesktopAction])] {
+        let p = DesktopAction.presets
+        func pick(_ filter: (DesktopAction) -> Bool) -> [DesktopAction] { p.filter(filter) }
+        return [
+            ("Maus", [.none, .leftClick, .rightClick, .middleClick, .doubleClick, .analogScrollUp, .analogScrollDown, .precisionCursor, .turboCursor]),
+            ("System", [.appSwitcherNext, .appSwitcherPrevious, .missionControl, .appExpose, .showDesktop, .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .voiceInput, .dictation, .screenshotTool, .lockScreen, .fullscreen, .minimize, .closeWindow, .quitApp]),
+            ("Browser", [.browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab, .reload, .addressBar, .zoomIn, .zoomOut]),
+            ("Tasten", [.enter, .escape, .backspace, .tabKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll]),
+            ("Medien", pick { if case .media = $0 { return true } else { return false } }),
+            ("DualSenseMac", [.onScreenKeyboard, .quickMenu, .radialMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl, .cheatSheet, .nextProfile]),
+            ("Makros", macros.map { DesktopAction.macro(id: $0.id, name: $0.name) })
+        ].filter { !$0.1.isEmpty }
+    }
+
+    static func radialMenuSections(macros: [Macro]) -> [(String, [DesktopAction])] {
+        menuSections(macros: macros).compactMap { title, actions in
+            let allowed = actions.filter(\.isAllowedInRadial)
+            return allowed.isEmpty ? nil : (title, allowed)
         }
     }
+}
 
+// MARK: - Page: Maus & Scrollen
+
+struct MouseScrollPageView: View {
     let engine: DesktopControlEngine
-    @AppStorage("desktopControlSection") private var selectedSection: ControlSection = .control
+
+    private func bind<T>(_ keyPath: WritableKeyPath<DesktopControlSettings, T>) -> Binding<T> {
+        Binding(
+            get: { engine.settings[keyPath: keyPath] },
+            set: { newValue in engine.update { $0[keyPath: keyPath] = newValue } }
+        )
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                SettingsSliderRow(
+                    title: "Cursor-Tempo",
+                    value: bind(\.cursorSpeed),
+                    range: 400...4000,
+                    format: { "\(Int($0)) pt/s" }
+                )
+                SettingsSliderRow(
+                    title: "Feinfühligkeit (Kurve)",
+                    value: bind(\.curveExponent),
+                    range: 1...3.5,
+                    format: { String(format: "%.1f×", $0) }
+                )
+                SettingsSliderRow(
+                    title: "Totzone",
+                    value: bind(\.deadzone),
+                    range: 0.03...0.35,
+                    format: { "\(Int($0 * 100)) %" }
+                )
+                SettingsSliderRow(
+                    title: "Rand-Beschleunigung",
+                    value: bind(\.rimAcceleration),
+                    range: 0...1.5,
+                    format: { "+\(Int($0 * 100)) %" }
+                )
+                SettingsSliderRow(
+                    title: "Präzisions-Cursor (voll)",
+                    value: bind(\.precisionFactor),
+                    range: 0.08...0.8,
+                    format: { "\(Int($0 * 100)) %" }
+                )
+                SettingsSliderRow(
+                    title: "Turbo-Cursor (voll)",
+                    value: bind(\.turboFactor),
+                    range: 1.2...5,
+                    format: { String(format: "%.1f×", $0) }
+                )
+            } header: {
+                Text("Maus & Cursor")
+            } footer: {
+                Text("Linker Stick steuert den Cursor, wenn „Sticks tauschen“ aus ist. Rand-Beschleunigung greift sanft bei vollem Anschlag.")
+            }
+
+            Section {
+                SettingsSliderRow(
+                    title: "Scroll-Tempo",
+                    value: bind(\.scrollSpeed),
+                    range: 60...2500,
+                    format: { "\(Int($0)) px/s" }
+                )
+                SettingsSliderRow(
+                    title: "Scroll-Feinfühligkeit (Kurve)",
+                    value: bind(\.scrollCurve),
+                    range: 1...4,
+                    format: { String(format: "%.1f×", $0) }
+                )
+                SettingsSliderRow(
+                    title: "Trigger-Scrollen (L2/R2 voll gedrückt)",
+                    value: bind(\.triggerScrollSpeed),
+                    range: 100...2000,
+                    format: { "\(Int($0)) px/s" }
+                )
+                SettingsSliderRow(
+                    title: "Touchpad-Empfindlichkeit",
+                    value: bind(\.touchpadSensitivity),
+                    range: 0.3...3,
+                    format: { String(format: "%.1f×", $0) }
+                )
+                Toggle("Scrollen ↕ umkehren", isOn: bind(\.invertScrollY))
+                Toggle("Scrollen ↔ umkehren", isOn: bind(\.invertScrollX))
+            } header: {
+                Text("Scrollen & Touchpad")
+            } footer: {
+                Text("Touchpad: 1 Finger bewegt den Cursor, 2 Finger scrollen, Klick mit 2 Fingern löst einen Rechtsklick aus.")
+            }
+
+            Section {
+                Toggle("Sticks tauschen (rechts = Maus, links = Scrollen)", isOn: bind(\.swapSticks))
+                SettingsSliderRow(
+                    title: "Halten-Schwelle",
+                    value: bind(\.holdThreshold),
+                    range: 0.25...1.0,
+                    format: { String(format: "%.2f s", $0) }
+                )
+            } header: {
+                Text("Bedienung")
+            } footer: {
+                Text("Ab dieser Dauer gilt ein langer Tastendruck als „Halten“-Aktion (z. B. Radial-Menü oder Spielmodus).")
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Page: Tastenbelegung (Belegung + Radial-Menü + Profile pro App)
+
+struct KeyMappingPageView: View {
+    let engine: DesktopControlEngine
+    @Binding var focusRadialRequest: Int
+
     @State private var editingCombo: EditingCombo?
     @State private var editingRadialCombo: RadialComboEdit?
-    @State private var editingStepCombo: StepComboEdit?
-    @State private var expandedMacro: UUID?
     @State private var expandedAppProfile: UUID?
     @State private var hoveredRadialSlot: Int?
-
-    struct RadialComboEdit: Identifiable {
-        let slotIndex: Int
-        var combo: KeyCombo
-        var id: Int { slotIndex }
-    }
-
-    struct StepComboEdit: Identifiable {
-        let macroID: UUID
-        /// nil = append a new step
-        let index: Int?
-        var combo: KeyCombo
-        var id: String { "\(macroID)-\(index ?? -1)" }
-    }
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     struct EditingCombo: Identifiable {
         enum Slot { case tap, hold, layer }
@@ -58,54 +159,58 @@ struct DesktopControlView: View {
         var id: String { "\(profileID?.uuidString ?? "global")-\(button.rawValue)-\(slot)" }
     }
 
-    private func bind<T>(_ keyPath: WritableKeyPath<DesktopControlSettings, T>) -> Binding<T> {
-        Binding(
-            get: { engine.settings[keyPath: keyPath] },
-            set: { newValue in engine.update { $0[keyPath: keyPath] = newValue } }
-        )
+    struct RadialComboEdit: Identifiable {
+        let slotIndex: Int
+        var combo: KeyCombo
+        var id: Int { slotIndex }
+    }
+
+    private var menuSections: [(String, [DesktopAction])] {
+        DesktopActionMenuHelper.menuSections(macros: engine.settings.macros)
+    }
+
+    private var radialMenuSections: [(String, [DesktopAction])] {
+        DesktopActionMenuHelper.radialMenuSections(macros: engine.settings.macros)
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            statusCard
-            if !engine.accessibilityGranted { permissionCard }
-
-            Picker("Bereich", selection: $selectedSection) {
-                ForEach(ControlSection.allCases) { section in
-                    Text(section.title).tag(section)
+        ScrollViewReader { proxy in
+            SettingsPage(
+                title: NavigationRoute.keyMapping.title,
+                subtitle: NavigationRoute.keyMapping.subtitle,
+                maxWidth: 760
+            ) {
+                Button {
+                    engine.perform(.cheatSheet)
+                } label: {
+                    Label("Belegung-Overlay", systemImage: "list.bullet.rectangle")
                 }
+                .controlSize(.small)
+            } content: {
+                mappingSection
+                radialMenuSection
+                    .id("radial-menu-section")
+                appProfilesSection
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            ScrollView {
-                VStack(spacing: 14) {
-                    switch selectedSection {
-                    case .control:
-                        HStack(alignment: .top, spacing: 14) {
-                            cursorCard
-                            modeCard
+            .onAppear {
+                if focusRadialRequest > 0 {
+                    DispatchQueue.main.async {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            proxy.scrollTo("radial-menu-section", anchor: .top)
                         }
-                    case .mapping:
-                        mappingCard
-                        radialMenuCard
-                        appProfilesCard
-                    case .voice:
-                        voiceCard
-                    case .macros:
-                        macroCard
-                    case .more:
-                        unlockCard
-                        quickLaunchCard
+                        focusRadialRequest = 0
                     }
                 }
-                .padding(.vertical, 4)
             }
-            .id(selectedSection)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onChange(of: focusRadialRequest) { _, newValue in
+                guard newValue > 0 else { return }
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    proxy.scrollTo("radial-menu-section", anchor: .top)
+                }
+                focusRadialRequest = 0
+            }
         }
-        .padding(.top, 4)
-        .onChange(of: selectedSection) { _, _ in
+        .onDisappear {
             hoveredRadialSlot = nil
         }
         .sheet(item: $editingCombo) { item in
@@ -120,229 +225,52 @@ struct DesktopControlView: View {
                 editingRadialCombo = nil
             }
         }
-        .sheet(item: $editingStepCombo) { item in
-            KeyComboEditor(combo: item.combo) { result in
-                if let result {
-                    editMacro(item.macroID) { m in
-                        if let i = item.index, m.steps.indices.contains(i) {
-                            m.steps[i] = .action(.keyCombo(result))
-                        } else {
-                            m.steps.append(.action(.keyCombo(result)))
-                        }
-                    }
-                }
-                editingStepCombo = nil
-            }
-        }
     }
 
-    // MARK: Status
+    // MARK: Global Mapping Table
 
-    private var statusCard: some View {
-        GroupBox {
-            HStack(spacing: 16) {
-                Image(systemName: engine.mode.symbol)
-                    .font(.system(size: 30))
-                    .foregroundStyle(engine.mode == .desktop ? Color.accentColor : (engine.mode == .game ? .green : .secondary))
-                    .frame(width: 44)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(engine.mode.rawValue).font(.title3.weight(.semibold))
-                    Text(engine.modeReason.isEmpty ? "Bereit" : engine.modeReason)
-                        .font(.callout).foregroundStyle(.secondary)
-                    if let info = engine.controllerInfo {
-                        Text("\(info.kind.rawValue) über GameController erkannt\(info.batteryPercent.map { " · Akku \($0)%" } ?? "")\(info.isCharging ? " ⚡" : "")")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text("Kein Controller erkannt – DualSense oder DualShock 4 per USB oder Bluetooth verbinden.")
-                            .font(.caption).foregroundStyle(.orange)
-                    }
-                    LivePressedButtonsView(engine: engine)
+    private var mappingSection: some View {
+        SettingsGroup(
+            header: "Globale Tastenbelegung · L1 gedrückt halten = zweite Ebene",
+            footer: "Sticks: links = Maus, rechts = Scrollen · L2/R2 = analog scrollen (Druck = Tempo) · L1 + rechter Stick = Lautstärke · Touchpad: 1 Finger Maus, 2 Finger Scrollen, Klick mit 2 Fingern = Rechtsklick · Steuerkreuz ←/→ hält ⌘ für den App-Umschalter, ✕ bestätigt.",
+            contentPadding: 14
+        ) {
+            Button("Standard wiederherstellen") { engine.resetBindings() }
+                .controlSize(.small)
+        } content: {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
+                GridRow {
+                    Text("Taste")
+                    Text("Drücken")
+                    Text("Halten")
+                    Text("L1 + Taste")
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 8) {
-                    Toggle("Mac-Steuerung", isOn: bind(\.enabled))
-                        .toggleStyle(.switch)
-                    Button(engine.mode == .game ? "Zum Desktopmodus" : "Zum Spielmodus") {
-                        engine.toggleGameMode()
-                    }
-                    .disabled(engine.mode == .off)
-                }
-            }
-            .padding(6)
-        }
-    }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
 
-    private var permissionCard: some View {
-        GroupBox {
-            HStack(spacing: 12) {
-                Image(systemName: "lock.trianglebadge.exclamationmark.fill")
-                    .font(.title).foregroundStyle(.orange)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Bedienungshilfen-Zugriff fehlt").font(.headline)
-                    Text("Damit der Controller Maus und Tastatur steuern darf, braucht DualSenseMac die Freigabe unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen.")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                VStack {
-                    Button("Freigabe anfragen") { engine.requestAccessibility() }
-                        .buttonStyle(.borderedProminent)
-                    Button("Einstellungen öffnen") { InputSynthesizer.openAccessibilitySettings() }
-                }
-            }
-            .padding(6)
-        }
-    }
-
-    // MARK: Cursor & scrolling
-
-    private var cursorCard: some View {
-        GroupBox("Maus, Scrollen & Touchpad") {
-            VStack(alignment: .leading, spacing: 10) {
-                slider("Cursor-Tempo", value: bind(\.cursorSpeed), range: 400...4000, format: { "\(Int($0)) pt/s" })
-                slider("Feinfühligkeit (Kurve)", value: bind(\.curveExponent), range: 1...3.5, format: { String(format: "%.1f×", $0) })
-                slider("Totzone", value: bind(\.deadzone), range: 0.03...0.35, format: { "\(Int($0 * 100)) %" })
-                slider("Rand-Beschleunigung", value: bind(\.rimAcceleration), range: 0...1.5, format: { "+\(Int($0 * 100)) %" })
-                slider("Präzisions-Cursor (voll)", value: bind(\.precisionFactor), range: 0.08...0.8, format: { "\(Int($0 * 100)) %" })
-                slider("Turbo-Cursor (voll)", value: bind(\.turboFactor), range: 1.2...5, format: { String(format: "%.1f×", $0) })
                 Divider()
-                slider("Scroll-Tempo", value: bind(\.scrollSpeed), range: 60...2500, format: { "\(Int($0)) px/s" })
-                slider("Scroll-Feinfühligkeit (Kurve)", value: bind(\.scrollCurve), range: 1...4, format: { String(format: "%.1f×", $0) })
-                slider("Trigger-Scrollen (L2/R2 voll gedrückt)", value: bind(\.triggerScrollSpeed), range: 100...2000, format: { "\(Int($0)) px/s" })
-                slider("Touchpad-Empfindlichkeit", value: bind(\.touchpadSensitivity), range: 0.3...3, format: { String(format: "%.1f×", $0) })
-                HStack {
-                    Toggle("Scrollen ↕ umkehren", isOn: bind(\.invertScrollY))
-                    Toggle("Scrollen ↔ umkehren", isOn: bind(\.invertScrollX))
-                }
-                Toggle("Sticks tauschen (rechts = Maus, links = Scrollen)", isOn: bind(\.swapSticks))
-                slider("Halten-Schwelle", value: bind(\.holdThreshold), range: 0.25...1.0, format: { String(format: "%.2f s", $0) })
-            }
-            .padding(6)
-        }
-        .frame(maxWidth: .infinity)
-    }
+                    .gridCellUnsizedAxes(.horizontal)
 
-    // MARK: Modes
-
-    private var modeCard: some View {
-        GroupBox("Spielmodus & Feedback") {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Im Spielmodus gehört der Controller komplett dem Spiel. PS-Taste lang drücken oder Create + Options wechselt jederzeit zurück.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Picker("PS kurz im Spiel", selection: bind(\.gamePSTap)) {
-                    Text("Home: Schreibtisch ⇄ zurück ins Spiel").tag(DesktopAction.gameHome)
-                    Text("Bildschirmfoto-Werkzeug").tag(DesktopAction.screenshotTool)
-                    Text("Ton aus/an").tag(DesktopAction.media(.mute))
-                    Text("Play / Pause").tag(DesktopAction.media(.playPause))
-                    Text("Apple-Diktat").tag(DesktopAction.dictation)
-                    Text("Nächstes Trigger-Profil").tag(DesktopAction.nextProfile)
-                    Text("Nichts (PS bleibt beim Spiel)").tag(DesktopAction.none)
-                }
-                Toggle("Spiele automatisch erkennen (App-Kategorie „Spiele“, Steam)", isOn: bind(\.autoGameModeForGameApps))
-                Toggle("Wine / Whisky / CrossOver-Spiele automatisch", isOn: bind(\.autoGameModeForWine))
-                Toggle("Moduswechsel mit Vibration & Einblendung", isOn: bind(\.announceModeChanges))
-                Toggle("Haptisches Klick-Feedback", isOn: bind(\.hapticFeedback))
-                Toggle("Einblendungen (HUD) anzeigen", isOn: bind(\.showHUD))
-                Toggle("Beim Login automatisch starten", isOn: Binding(
-                    get: { launchAtLogin },
-                    set: { newValue in
-                        do {
-                            if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                        } catch {}
-                        launchAtLogin = SMAppService.mainApp.status == .enabled
-                    }
-                ))
-                Divider()
-                HStack {
-                    Text("Aktiv: \(engine.frontmostName.isEmpty ? "–" : engine.frontmostName)")
-                        .font(.callout).lineLimit(1)
-                    Spacer()
-                    Button("Als Spiel merken") { engine.addCurrentAppToGameList() }
-                        .disabled(engine.frontmostBundleID.isEmpty)
-                }
-                bundleList(title: "Immer Spielmodus", keyPath: \.gameModeBundleIDs)
-                bundleList(title: "Immer Desktopmodus (z. B. Browser für Cloud-Gaming)", keyPath: \.desktopOnlyBundleIDs, addCurrent: true)
-            }
-            .padding(6)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder
-    private func bundleList(title: String, keyPath: WritableKeyPath<DesktopControlSettings, [String]>, addCurrent: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title).font(.caption.weight(.semibold))
-                Spacer()
-                if addCurrent {
-                    Button("+ aktuelle App") {
-                        let id = engine.frontmostBundleID
-                        guard !id.isEmpty else { return }
-                        engine.update {
-                            $0.gameModeBundleIDs.removeAll { $0 == id }
-                            if !$0.desktopOnlyBundleIDs.contains(id) { $0.desktopOnlyBundleIDs.append(id) }
-                        }
-                    }
-                    .controlSize(.small)
-                }
-            }
-            let ids = engine.settings[keyPath: keyPath]
-            if ids.isEmpty {
-                Text("–").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(ids, id: \.self) { id in
-                HStack {
-                    Text(id).font(.caption.monospaced())
-                    Spacer()
-                    Button {
-                        engine.update { $0[keyPath: keyPath].removeAll { $0 == id } }
-                    } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.borderless)
-                }
-            }
-        }
-    }
-
-    // MARK: Mapping
-
-    private var mappingCard: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Tastenbelegung").font(.headline)
-                    Text("· L1 gedrückt halten = zweite Ebene").font(.callout).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Standard wiederherstellen") { engine.resetBindings() }
-                }
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+                ForEach(engine.settings.bindings) { binding in
                     GridRow {
-                        Text("Taste")
-                        Text("Drücken")
-                        Text("Halten")
-                        Text("L1 + Taste")
-                    }
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    ForEach(engine.settings.bindings) { binding in
-                        GridRow {
-                            Text(binding.button.displayName)
-                                .frame(width: 170, alignment: .leading)
-                            actionPicker(binding.button, slot: .tap, current: binding.tap)
-                            if binding.button == desktopLayerButton {
-                                Text("Ebenen-Taste").font(.caption).foregroundStyle(.secondary)
-                                Text("–").foregroundStyle(.secondary)
-                            } else {
-                                actionPicker(binding.button, slot: .hold, current: binding.hold)
-                                actionPicker(binding.button, slot: .layer, current: binding.layer)
-                            }
+                        ButtonGlyph(button: binding.button, showLabel: true, size: .compact)
+                            .frame(minWidth: 122, maxWidth: 152, alignment: .leading)
+                        actionPicker(binding.button, slot: .tap, current: binding.tap)
+                        if binding.button == desktopLayerButton {
+                            Text("Ebenen-Taste")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text("–")
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            actionPicker(binding.button, slot: .hold, current: binding.hold)
+                            actionPicker(binding.button, slot: .layer, current: binding.layer)
                         }
                     }
                 }
-                Text("Sticks: links = Maus, rechts = Scrollen · L2/R2 = analog scrollen (Druck = Tempo) · L1 + rechter Stick = Lautstärke · Touchpad: 1 Finger Maus, 2 Finger Scrollen, Klick mit 2 Fingern = Rechtsklick · Steuerkreuz ←/→ hält ⌘ für den App-Umschalter, ✕ bestätigt.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(6)
         }
     }
 
@@ -351,7 +279,6 @@ struct DesktopControlView: View {
         slot: EditingCombo.Slot,
         current: DesktopAction,
         profileID: UUID? = nil,
-        width: CGFloat = 210,
         dimmed: Bool = false
     ) -> some View {
         Menu {
@@ -373,29 +300,9 @@ struct DesktopControlView: View {
             Text(current == .none ? "–" : current.displayName)
                 .lineLimit(1)
                 .foregroundStyle(dimmed ? .secondary : .primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: width)
-    }
-
-    private var menuSections: [(String, [DesktopAction])] {
-        let p = DesktopAction.presets
-        func pick(_ filter: (DesktopAction) -> Bool) -> [DesktopAction] { p.filter(filter) }
-        return [
-            ("Maus", [.none, .leftClick, .rightClick, .middleClick, .doubleClick, .analogScrollUp, .analogScrollDown, .precisionCursor, .turboCursor]),
-            ("System", [.appSwitcherNext, .appSwitcherPrevious, .missionControl, .appExpose, .showDesktop, .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .voiceInput, .dictation, .screenshotTool, .lockScreen, .fullscreen, .minimize, .closeWindow, .quitApp]),
-            ("Browser", [.browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab, .reload, .addressBar, .zoomIn, .zoomOut]),
-            ("Tasten", [.enter, .escape, .backspace, .tabKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll]),
-            ("Medien", pick { if case .media = $0 { return true } else { return false } }),
-            ("DualSenseMac", [.onScreenKeyboard, .quickMenu, .radialMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl, .cheatSheet, .nextProfile]),
-            ("Makros", engine.settings.macros.map { DesktopAction.macro(id: $0.id, name: $0.name) })
-        ].filter { !$0.1.isEmpty }
-    }
-
-    private var radialMenuSections: [(String, [DesktopAction])] {
-        menuSections.compactMap { title, actions in
-            let allowed = actions.filter(\.isAllowedInRadial)
-            return allowed.isEmpty ? nil : (title, allowed)
-        }
+        .frame(maxWidth: .infinity)
     }
 
     private func apply(_ action: DesktopAction, to button: ControllerButton, slot: EditingCombo.Slot, profileID: UUID? = nil) {
@@ -430,9 +337,9 @@ struct DesktopControlView: View {
         }
     }
 
-    // MARK: Radial menu
+    // MARK: Radial Menu
 
-    private var radialMenuCard: some View {
+    private var radialMenuSection: some View {
         let items = DesktopControlSettings.completeRadialItems(engine.settings.radialItems)
         let triggerButtons = engine.settings.bindings
             .filter { $0.tap == .radialMenu || $0.hold == .radialMenu || $0.layer == .radialMenu }
@@ -442,78 +349,71 @@ struct DesktopControlView: View {
             ? "Lege „Radial-Menü (halten + Stick)“ oben auf eine Taste"
             : "\(triggerButtons.joined(separator: " / ")) gedrückt halten + \(radialStickLabel) · Loslassen führt aus · Mitte / ○ bricht ab"
 
-        return GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Radial-Menü", systemImage: "circle.hexagongrid").font(.headline)
-                    Spacer()
-                    Button("Standard wiederherstellen") {
-                        engine.update { $0.radialItems = RadialItem.defaults }
+        return SettingsGroup(
+            header: "Radial-Menü",
+            footer: triggerHint,
+            contentPadding: 14
+        ) {
+            Button("Standard wiederherstellen") {
+                engine.update { $0.radialItems = RadialItem.defaults }
+            }
+            .controlSize(.small)
+        } content: {
+            HStack(alignment: .center, spacing: 16) {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    GridRow {
+                        Text("Richtung")
+                        Text("Aktion")
+                        Text("Eigenes Label")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                    ForEach(0..<RadialItem.slotCount, id: \.self) { index in
+                        let item = items[index]
+                        GridRow {
+                            Text(RadialMenuMath.directionLabels[index])
+                                .font(.callout)
+                                .frame(width: 102, alignment: .leading)
+                            radialActionPicker(slot: index, current: item.action)
+                            TextField(
+                                item.action == .none ? "–" : item.action.shortLabel,
+                                text: Binding(
+                                    get: { item.label },
+                                    set: { newValue in
+                                        engine.update { settings in
+                                            var updated = DesktopControlSettings.completeRadialItems(settings.radialItems)
+                                            updated[index].label = newValue
+                                            settings.radialItems = updated
+                                        }
+                                    }
+                                )
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            .frame(minWidth: 100, maxWidth: 130)
+                        }
+                        .onHover { hovering in
+                            if hovering {
+                                hoveredRadialSlot = index
+                            } else if hoveredRadialSlot == index {
+                                hoveredRadialSlot = nil
+                            }
+                        }
                     }
                 }
-                Text(triggerHint)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
 
-                HStack(alignment: .center, spacing: 20) {
-                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                        GridRow {
-                            Text("Richtung")
-                            Text("Aktion")
-                            Text("Eigenes Label (optional)")
-                        }
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-
-                        ForEach(0..<RadialItem.slotCount, id: \.self) { index in
-                            let item = items[index]
-                            GridRow {
-                                Text(RadialMenuMath.directionLabels[index])
-                                    .font(.callout)
-                                    .frame(width: 112, alignment: .leading)
-                                radialActionPicker(slot: index, current: item.action)
-                                TextField(
-                                    item.action == .none ? "–" : item.action.shortLabel,
-                                    text: Binding(
-                                        get: { item.label },
-                                        set: { newValue in
-                                            engine.update { settings in
-                                                var updated = DesktopControlSettings.completeRadialItems(settings.radialItems)
-                                                updated[index].label = newValue
-                                                settings.radialItems = updated
-                                            }
-                                        }
-                                    )
-                                )
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 150)
-                            }
-                            .onHover { hovering in
-                                if hovering {
-                                    hoveredRadialSlot = index
-                                } else if hoveredRadialSlot == index {
-                                    hoveredRadialSlot = nil
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(minLength: 8)
-
-                    VStack(spacing: 6) {
-                        RadialWheelView(
-                            items: items,
-                            selectedIndex: hoveredRadialSlot,
-                            diameter: 224,
-                            isPreview: true
-                        )
-                        Text("Vorschau (0° = oben)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+                VStack(spacing: 6) {
+                    RadialWheelView(
+                        items: items,
+                        selectedIndex: hoveredRadialSlot,
+                        diameter: 192,
+                        isPreview: true
+                    )
+                    Text("Vorschau (0° = oben)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .padding(6)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -536,8 +436,9 @@ struct DesktopControlView: View {
         } label: {
             Text(current == .none ? "–" : current.displayName)
                 .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 215)
+        .frame(maxWidth: .infinity)
     }
 
     private func applyRadialAction(_ action: DesktopAction, to index: Int) {
@@ -559,59 +460,65 @@ struct DesktopControlView: View {
         }
     }
 
-    // MARK: Per-app profiles
+    // MARK: Per-App Profiles
 
-    private var appProfilesCard: some View {
+    private var appProfilesSection: some View {
         let installedTemplates = AppBindingProfile.templates.filter {
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleID) != nil
         }
-        return GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Profile pro App", systemImage: "app.badge").font(.headline)
-                    Spacer()
-                    Menu("Vorlage") {
-                        if installedTemplates.isEmpty {
-                            Text("Keine passenden Apps installiert (Spotify, VLC, IINA)")
-                        } else {
-                            ForEach(installedTemplates, id: \.bundleID) { template in
-                                let exists = engine.settings.appProfile(for: template.bundleID) != nil
-                                Button(exists ? "\(template.appName) (bereits vorhanden)" : template.appName) {
-                                    addProfileTemplate(template)
-                                }
-                                .disabled(exists)
+
+        return SettingsGroup(
+            header: "Profile pro App",
+            footer: "Eigene Tastenbelegungen für einzelne Apps. Alle nicht angepassten Tasten nutzen weiterhin deine globale Belegung.",
+            contentPadding: 14
+        ) {
+            HStack(spacing: 6) {
+                Menu("Vorlage") {
+                    if installedTemplates.isEmpty {
+                        Text("Keine passenden Apps installiert (Spotify, VLC, IINA)")
+                    } else {
+                        ForEach(installedTemplates, id: \.bundleID) { template in
+                            let exists = engine.settings.appProfile(for: template.bundleID) != nil
+                            Button(exists ? "\(template.appName) (bereits vorhanden)" : template.appName) {
+                                addProfileTemplate(template)
                             }
+                            .disabled(exists)
                         }
                     }
-                    .fixedSize()
-                    Button {
-                        addProfileForCurrentApp()
-                    } label: {
-                        Label("Aktuelle App", systemImage: "macwindow.badge.plus")
-                    }
-                    .disabled(engine.frontmostBundleID.isEmpty)
-                    .help(engine.frontmostName.isEmpty
-                          ? "Wechsle kurz zu einer App, um ein Profil für sie anzulegen"
-                          : "Profil für \(engine.frontmostName) anlegen")
-                    Button {
-                        pickAppForProfile()
-                    } label: {
-                        Label("Profil hinzufügen…", systemImage: "plus")
-                    }
                 }
-                Text("Eigene Tastenbelegungen für einzelne Apps. Alle nicht angepassten Tasten nutzen weiterhin deine globale Belegung.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .fixedSize()
+                .controlSize(.small)
+
+                Button {
+                    addProfileForCurrentApp()
+                } label: {
+                    Label("Aktuelle App", systemImage: "macwindow.badge.plus")
+                }
+                .controlSize(.small)
+                .disabled(engine.frontmostBundleID.isEmpty)
+                .help(engine.frontmostName.isEmpty
+                      ? "Wechsle kurz zu einer App, um ein Profil für sie anzulegen"
+                      : "Profil für \(engine.frontmostName) anlegen")
+
+                Button {
+                    pickAppForProfile()
+                } label: {
+                    Label("Hinzufügen…", systemImage: "plus")
+                }
+                .controlSize(.small)
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 10) {
                 if engine.settings.appProfiles.isEmpty {
-                    Text("Noch keine App-Profile.").foregroundStyle(.secondary)
+                    Text("Noch keine App-Profile angelegt.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
-                ForEach(engine.settings.appProfiles) { profile in
+                ForEach(Array(engine.settings.appProfiles.enumerated()), id: \.element.id) { idx, profile in
+                    if idx > 0 { Divider() }
                     appProfileRow(profile)
-                    Divider()
                 }
             }
-            .padding(6)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -627,6 +534,7 @@ struct DesktopControlView: View {
             default: return "\(profile.overrides.count) Tasten angepasst"
             }
         }()
+
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Button {
@@ -648,18 +556,15 @@ struct DesktopControlView: View {
                 Text(profile.bundleID)
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Text("· \(overrideText)")
                     .font(.caption)
-                    .foregroundStyle(profile.overrides.isEmpty ? Color.secondary : Color.accentColor)
+                    .foregroundStyle(profile.overrides.isEmpty ? Color.secondary : PS.blue)
                 if appURL == nil {
-                    Text("nicht installiert").font(.caption).foregroundStyle(.orange)
+                    StatusPill(text: "nicht installiert", tint: .orange)
                 }
                 if isActive {
-                    Text("Aktiv")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.green.opacity(0.22), in: Capsule())
-                        .foregroundStyle(.green)
+                    StatusPill(text: "Aktiv", tint: .green)
                 }
                 Spacer()
                 Button(role: .destructive) {
@@ -689,30 +594,28 @@ struct DesktopControlView: View {
                 .controlSize(.small)
                 .disabled(profile.overrides.isEmpty)
             }
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                 GridRow {
                     Text("Taste")
-                    Text("Belegung")
+                    Text("Status")
                     Text("Drücken")
                     Text("Halten")
                     Text("L1 + Taste")
                 }
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+
                 ForEach(engine.settings.bindings) { globalBinding in
                     let button = globalBinding.button
                     let custom = profile.override(for: button)
                     let isOverridden = custom != nil
                     let effective = custom ?? globalBinding
                     GridRow {
-                        Text(button.displayName)
-                            .frame(width: 160, alignment: .leading)
+                        ButtonGlyph(button: button, showLabel: false, size: .compact)
+                            .help(button.displayName)
+                            .frame(minWidth: 52, alignment: .leading)
                         HStack(spacing: 4) {
                             if isOverridden {
-                                Text("Eigene")
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(Color.accentColor.opacity(0.18), in: Capsule())
-                                    .foregroundStyle(Color.accentColor)
+                                StatusPill(text: "Eigene", tint: PS.blue)
                                 Button {
                                     editAppProfile(profile.id) { $0.removeOverride(for: button) }
                                 } label: {
@@ -721,19 +624,19 @@ struct DesktopControlView: View {
                                 .buttonStyle(.borderless)
                                 .help("Auf globale Belegung zurücksetzen")
                             } else {
-                                Text("wie global")
+                                Text("global")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        .frame(width: 96, alignment: .leading)
-                        actionPicker(button, slot: .tap, current: effective.tap, profileID: profile.id, width: 175, dimmed: !isOverridden)
+                        .frame(width: 78, alignment: .leading)
+                        actionPicker(button, slot: .tap, current: effective.tap, profileID: profile.id, dimmed: !isOverridden)
                         if button == desktopLayerButton {
                             Text("Ebenen-Taste").font(.caption).foregroundStyle(.secondary)
                             Text("–").foregroundStyle(.secondary)
                         } else {
-                            actionPicker(button, slot: .hold, current: effective.hold, profileID: profile.id, width: 175, dimmed: !isOverridden)
-                            actionPicker(button, slot: .layer, current: effective.layer, profileID: profile.id, width: 175, dimmed: !isOverridden)
+                            actionPicker(button, slot: .hold, current: effective.hold, profileID: profile.id, dimmed: !isOverridden)
+                            actionPicker(button, slot: .layer, current: effective.layer, profileID: profile.id, dimmed: !isOverridden)
                         }
                     }
                 }
@@ -790,56 +693,254 @@ struct DesktopControlView: View {
             ?? template.appName
         addOrOpenAppProfile(bundleID: template.bundleID, appName: appName, overrides: template.overrides)
     }
+}
 
-    // MARK: Macros
+// MARK: - Page: Sprache (Whisper, lokal)
+
+struct VoicePageView: View {
+    let engine: DesktopControlEngine
+    @State private var downloading = false
+
+    private func bind<T>(_ keyPath: WritableKeyPath<DesktopControlSettings, T>) -> Binding<T> {
+        Binding(
+            get: { engine.settings[keyPath: keyPath] },
+            set: { newValue in engine.update { $0[keyPath: keyPath] = newValue } }
+        )
+    }
+
+    var body: some View {
+        let cli = VoiceInputService.cliPath
+        let server = VoiceInputService.serverPath
+        let model = VoiceInputService.resolvedModelPath(configuredPath: engine.settings.voiceModelPath)
+        let inputDevices = AudioInputDevices.all()
+        let missingConfiguredModel = !engine.settings.voiceModelPath.isEmpty && model == nil
+
+        Form {
+            Section {
+                LabeledContent("Status") {
+                    switch engine.voiceState {
+                    case .recording:
+                        Label("Nimmt auf", systemImage: "record.circle").foregroundStyle(.red)
+                    case .transcribing:
+                        Label("Transkribiert", systemImage: "waveform").foregroundStyle(.orange)
+                    case .idle:
+                        Label("Bereit", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    }
+                }
+                LabeledContent("whisper-cli") {
+                    statusLabel(cli != nil, ok: cli ?? "", missing: "fehlt – Terminal: brew install whisper-cpp")
+                }
+                LabeledContent("Modell") {
+                    statusLabel(
+                        model != nil,
+                        ok: model.map { ($0 as NSString).lastPathComponent } ?? "",
+                        missing: missingConfiguredModel ? "gewählte Datei fehlt oder ist leer" : "keines gefunden"
+                    )
+                }
+                LabeledContent("Mikrofon-Zugriff") {
+                    statusLabel(VoiceInputService.micAuthorized, ok: "erlaubt", missing: "wird beim ersten Sprechen angefragt")
+                }
+            } header: {
+                Text("Whisper-Status")
+            } footer: {
+                Text("Mikrofon-Taste oder L3: halten und sprechen, loslassen → der Text wird dort eingetippt, wo dein Cursor steht. Kurz tippen = Aufnahme läuft, bis du nochmal drückst. Alles bleibt lokal auf deinem Mac – kein Apple-Diktat, keine Cloud.")
+            }
+
+            Section {
+                Picker("Mikrofon", selection: bind(\.voiceInputDeviceUID)) {
+                    Text("Systemstandard").tag("")
+                    ForEach(inputDevices, id: \.uid) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                    if !engine.settings.voiceInputDeviceUID.isEmpty,
+                       !inputDevices.contains(where: { $0.uid == engine.settings.voiceInputDeviceUID }) {
+                        Text("Gewähltes Mikrofon (nicht verbunden → Systemstandard)").tag(engine.settings.voiceInputDeviceUID)
+                    }
+                }
+
+                Picker("Sprache", selection: bind(\.voiceLanguage)) {
+                    Text("Deutsch").tag("de")
+                    Text("Englisch").tag("en")
+                    Text("Automatisch").tag("auto")
+                }
+
+                Toggle("Danach Return drücken (Chats, Suche)", isOn: bind(\.voicePressEnter))
+            } header: {
+                Text("Aufnahme & Sprache")
+            }
+
+            Section {
+                Toggle("Sprachbefehle ausführen statt tippen", isOn: bind(\.voiceCommandsEnabled))
+                Toggle("Schnellmodus (Modell im Speicher halten, ~1 GB RAM)", isOn: bind(\.voiceFastMode))
+            } header: {
+                Text("Verhalten & Leistung")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    if engine.settings.voiceCommandsEnabled {
+                        Text("Befehle (nur wenn der ganze Satz ein Befehl ist): „neuer Tab“, „Tab schließen“, „zurück“, „kopieren“, „einfügen“, „speichern“, „rückgängig“, „lauter“, „Pause“, „nächster Titel“, „Vollbild“, „Screenshot“ · „öffne Spotify“ / „öffne YouTube“ / „öffne spiegel punkt de“ · „suche nach …“ · „Makro <Name>“ oder eigener Sprachbefehl eines Makros.")
+                    }
+                    if engine.settings.voiceFastMode {
+                        Text(server != nil
+                             ? "Schnellmodus: startet bei Bedarf einen lokalen whisper-server (nur 127.0.0.1) und beendet ihn nach 10 Min. Pause automatisch. Bei Fehlern greift automatisch whisper-cli."
+                             : "Schnellmodus: whisper-server nicht gefunden – nutzt automatisch whisper-cli.")
+                    }
+                }
+            }
+
+            Section {
+                HStack(spacing: 8) {
+                    Button("Modell wählen…") {
+                        let panel = NSOpenPanel()
+                        panel.allowedContentTypes = [.data]
+                        panel.message = "ggml-Whisper-Modell (.bin) auswählen"
+                        if panel.runModal() == .OK, let url = panel.url {
+                            engine.update { $0.voiceModelPath = url.path }
+                        }
+                    }
+                    if !engine.settings.voiceModelPath.isEmpty {
+                        Button("Automatisch erkennen") { engine.update { $0.voiceModelPath = "" } }
+                    }
+                    if model == nil {
+                        Button("Bestes Modell laden (~550 MB)") { downloadModel() }
+                            .disabled(downloading)
+                        if downloading { ProgressView().controlSize(.small) }
+                    }
+                    Spacer()
+                    Button("Test: 4 s sprechen") { engine.testVoice() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled((cli == nil && server == nil) || model == nil || engine.voiceState != .idle)
+                }
+
+                if !engine.lastTranscript.isEmpty {
+                    LabeledContent("Zuletzt erkannt") {
+                        Text("„\(engine.lastTranscript)“")
+                            .textSelection(.enabled)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+                if let err = engine.voiceError {
+                    Label(err, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
+            } header: {
+                Text("Modell & Test")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func downloadModel() {
+        downloading = true
+        let target = VoiceInputService.downloadedModelPath
+        Task {
+            defer { downloading = false }
+            do {
+                let (tmp, _) = try await URLSession.shared.download(from: VoiceInputService.defaultModelDownloadURL)
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? FileManager.default.removeItem(at: target)
+                try FileManager.default.moveItem(at: tmp, to: target)
+                engine.update { $0.voiceModelPath = "" }
+            } catch {}
+        }
+    }
+
+    private func statusLabel(_ good: Bool, ok: String, missing: String) -> some View {
+        Label(good ? ok : missing, systemImage: good ? "checkmark.circle.fill" : "xmark.circle.fill")
+            .font(.callout)
+            .foregroundStyle(good ? Color.green : Color.orange)
+            .lineLimit(1)
+    }
+}
+
+// MARK: - Page: Makros
+
+struct MacrosPageView: View {
+    let engine: DesktopControlEngine
+    @State private var expandedMacro: UUID?
+    @State private var editingStepCombo: StepComboEdit?
+
+    struct StepComboEdit: Identifiable {
+        let macroID: UUID
+        /// nil = append a new step
+        let index: Int?
+        var combo: KeyCombo
+        var id: String { "\(macroID)-\(index ?? -1)" }
+    }
+
+    private var menuSections: [(String, [DesktopAction])] {
+        DesktopActionMenuHelper.menuSections(macros: engine.settings.macros)
+    }
+
+    var body: some View {
+        SettingsPage(
+            title: NavigationRoute.macros.title,
+            subtitle: NavigationRoute.macros.subtitle
+        ) {
+            HStack(spacing: 8) {
+                if let running = engine.runningMacroName {
+                    StatusPill(text: "läuft: \(running)", systemImage: "play.circle.fill", tint: .green)
+                }
+                Menu("Vorlage") {
+                    ForEach(Macro.templates, id: \.name) { template in
+                        Button(template.name) {
+                            var m = template
+                            m.id = UUID()
+                            engine.update { $0.macros.append(m) }
+                            expandedMacro = m.id
+                        }
+                    }
+                }
+                .fixedSize()
+                Button {
+                    let m = Macro(name: "Makro \(engine.settings.macros.count + 1)")
+                    engine.update { $0.macros.append(m) }
+                    expandedMacro = m.id
+                } label: {
+                    Label("Neues Makro", systemImage: "plus")
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        } content: {
+            SettingsGroup(
+                header: "Deine Makros",
+                footer: "Abfolgen aus Tastenkombis, Text, Pausen, Apps, Webseiten und Aktionen. Auf jede Taste legbar (Tastenbelegung → Makros), per Sprache startbar („Makro <Name>“) und erneut drücken = abbrechen. Aufnahme schneidet deine Tastatur und App-Wechsel mit – auch Controller-Shortcuts.",
+                contentPadding: 14
+            ) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if engine.settings.macros.isEmpty {
+                        Text("Noch keine Makros. Lege oben rechts ein neues Makro an oder starte mit einer Vorlage.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(engine.settings.macros.enumerated()), id: \.element.id) { idx, macro in
+                        if idx > 0 { Divider() }
+                        macroRow(macro)
+                    }
+                }
+            }
+        }
+        .sheet(item: $editingStepCombo) { item in
+            KeyComboEditor(combo: item.combo) { result in
+                if let result {
+                    editMacro(item.macroID) { m in
+                        if let i = item.index, m.steps.indices.contains(i) {
+                            m.steps[i] = .action(.keyCombo(result))
+                        } else {
+                            m.steps.append(.action(.keyCombo(result)))
+                        }
+                    }
+                }
+                editingStepCombo = nil
+            }
+        }
+    }
 
     private func editMacro(_ id: UUID, _ change: (inout Macro) -> Void) {
         engine.update { s in
             guard let i = s.macros.firstIndex(where: { $0.id == id }) else { return }
             change(&s.macros[i])
             s.syncMacroReferences()
-        }
-    }
-
-    private var macroCard: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Makros", systemImage: "wand.and.stars").font(.headline)
-                    Spacer()
-                    if let running = engine.runningMacroName {
-                        Label("läuft: \(running)", systemImage: "play.circle.fill").foregroundStyle(.green).font(.callout)
-                    }
-                    Menu("Vorlage") {
-                        ForEach(Macro.templates, id: \.name) { template in
-                            Button(template.name) {
-                                var m = template
-                                m.id = UUID()
-                                engine.update { $0.macros.append(m) }
-                                expandedMacro = m.id
-                            }
-                        }
-                    }
-                    .fixedSize()
-                    Button {
-                        let m = Macro(name: "Makro \(engine.settings.macros.count + 1)")
-                        engine.update { $0.macros.append(m) }
-                        expandedMacro = m.id
-                    } label: { Label("Neues Makro", systemImage: "plus") }
-                }
-                Text("Abfolgen aus Tastenkombis, Text, Pausen, Apps, Webseiten und Aktionen. Auf jede Taste legbar (Belegung → Makros), per Sprache startbar („Makro <Name>“) und erneut drücken = abbrechen. Aufnahme schneidet deine Tastatur und App-Wechsel mit – auch Controller-Shortcuts.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if engine.settings.macros.isEmpty {
-                    Text("Noch keine Makros.").foregroundStyle(.secondary)
-                }
-                ForEach(engine.settings.macros) { macro in
-                    macroRow(macro)
-                    Divider()
-                }
-            }
-            .padding(6)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -892,12 +993,14 @@ struct DesktopControlView: View {
                     get: { macro.name },
                     set: { v in editMacro(macro.id) { $0.name = v } }
                 ))
-                .frame(maxWidth: 220)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 210)
                 TextField("Sprachbefehl (optional, z. B. „Feierabend“)", text: Binding(
                     get: { macro.voicePhrase },
                     set: { v in editMacro(macro.id) { $0.voicePhrase = v } }
                 ))
-                .frame(maxWidth: 300)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 280)
                 Spacer()
                 Button(role: .destructive) {
                     if expandedMacro == macro.id { expandedMacro = nil }
@@ -948,6 +1051,7 @@ struct DesktopControlView: View {
                     get: { text },
                     set: { v in editMacro(macro.id) { if $0.steps.indices.contains(index) { $0.steps[index] = .text(v) } } }
                 ))
+                .textFieldStyle(.roundedBorder)
             case .delay(let ms):
                 Stepper(value: Binding(
                     get: { ms },
@@ -961,6 +1065,7 @@ struct DesktopControlView: View {
                     get: { url },
                     set: { v in editMacro(macro.id) { if $0.steps.indices.contains(index) { $0.steps[index] = .action(.openURL(v)) } } }
                 ))
+                .textFieldStyle(.roundedBorder)
             case .action(.keyCombo(let combo)):
                 Button("Tasten: \(combo.displayString)") {
                     editingStepCombo = StepComboEdit(macroID: macro.id, index: index, combo: combo)
@@ -987,139 +1092,15 @@ struct DesktopControlView: View {
             m.steps.swapAt(index, target)
         }
     }
+}
 
-    // MARK: Voice input
+// MARK: - Page: Allgemein (Autostart, HUD, Entsperren, Schnellmenü, Diagnose & Über)
 
-    private var voiceCard: some View {
-        let cli = VoiceInputService.cliPath
-        let server = VoiceInputService.serverPath
-        let model = VoiceInputService.resolvedModelPath(configuredPath: engine.settings.voiceModelPath)
-        let inputDevices = AudioInputDevices.all()
-        let missingConfiguredModel = !engine.settings.voiceModelPath.isEmpty && model == nil
-        return GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Spracheingabe (Whisper, lokal)", systemImage: "mic.fill").font(.headline)
-                    Spacer()
-                    switch engine.voiceState {
-                    case .recording: Label("nimmt auf", systemImage: "record.circle").foregroundStyle(.red)
-                    case .transcribing: Label("transkribiert", systemImage: "waveform").foregroundStyle(.orange)
-                    case .idle: EmptyView()
-                    }
-                }
-                Text("Mikrofon-Taste oder L3: halten und sprechen, loslassen → der Text wird dort eingetippt, wo dein Cursor steht. Kurz tippen = Aufnahme läuft, bis du nochmal drückst. Alles bleibt auf deinem Mac – kein Apple-Diktat, keine Cloud.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
-                    GridRow {
-                        Text("whisper-cli").font(.callout)
-                        statusLabel(cli != nil, ok: cli ?? "", missing: "fehlt – Terminal: brew install whisper-cpp")
-                    }
-                    GridRow {
-                        Text("Modell").font(.callout)
-                        statusLabel(
-                            model != nil,
-                            ok: model.map { ($0 as NSString).lastPathComponent } ?? "",
-                            missing: missingConfiguredModel ? "gewählte Datei fehlt oder ist leer" : "keines gefunden"
-                        )
-                    }
-                    GridRow {
-                        Text("Mikrofon").font(.callout)
-                        statusLabel(VoiceInputService.micAuthorized, ok: "erlaubt", missing: "wird beim ersten Sprechen angefragt")
-                    }
-                }
-                Picker("Mikrofon", selection: bind(\.voiceInputDeviceUID)) {
-                    Text("Systemstandard").tag("")
-                    ForEach(inputDevices, id: \.uid) { device in
-                        Text(device.name).tag(device.uid)
-                    }
-                    if !engine.settings.voiceInputDeviceUID.isEmpty,
-                       !inputDevices.contains(where: { $0.uid == engine.settings.voiceInputDeviceUID }) {
-                        Text("Gewähltes Mikrofon (nicht verbunden → Systemstandard)").tag(engine.settings.voiceInputDeviceUID)
-                    }
-                }
-                .frame(maxWidth: 420)
-                HStack {
-                    Picker("Sprache", selection: bind(\.voiceLanguage)) {
-                        Text("Deutsch").tag("de")
-                        Text("Englisch").tag("en")
-                        Text("Automatisch").tag("auto")
-                    }
-                    .frame(width: 200)
-                    Toggle("Danach Return drücken (Chats, Suche)", isOn: bind(\.voicePressEnter))
-                }
-                Toggle("Sprachbefehle ausführen statt tippen", isOn: bind(\.voiceCommandsEnabled))
-                if engine.settings.voiceCommandsEnabled {
-                    Text("Nur wenn der ganze Satz ein Befehl ist: „neuer Tab“, „Tab schließen“, „zurück“, „kopieren“, „einfügen“, „speichern“, „rückgängig“, „lauter“, „Pause“, „nächster Titel“, „Vollbild“, „Screenshot“ · „öffne Spotify“ / „öffne YouTube“ / „öffne spiegel punkt de“ · „suche nach …“ · „Makro <Name>“ oder eigener Sprachbefehl eines Makros. Alles andere wird normal getippt.")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Toggle("Schnellmodus (Modell im Speicher halten, ~1 GB RAM)", isOn: bind(\.voiceFastMode))
-                if engine.settings.voiceFastMode {
-                    Text(server != nil
-                         ? "Startet bei Bedarf einen lokalen whisper-server (nur 127.0.0.1) und beendet ihn nach 10 Min. Pause automatisch. Bei Fehlern greift automatisch whisper-cli."
-                         : "whisper-server nicht gefunden – nutzt automatisch whisper-cli.")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack {
-                    Button("Modell wählen…") {
-                        let panel = NSOpenPanel()
-                        panel.allowedContentTypes = [.data]
-                        panel.message = "ggml-Whisper-Modell (.bin) auswählen"
-                        if panel.runModal() == .OK, let url = panel.url {
-                            engine.update { $0.voiceModelPath = url.path }
-                        }
-                    }
-                    if !engine.settings.voiceModelPath.isEmpty {
-                        Button("Automatisch erkennen") { engine.update { $0.voiceModelPath = "" } }
-                    }
-                    if model == nil {
-                        Button("Bestes Modell laden (~550 MB)") { downloadModel() }
-                            .disabled(downloading)
-                        if downloading { ProgressView().controlSize(.small) }
-                    }
-                    Spacer()
-                    Button("Test: 4 s sprechen") { engine.testVoice() }
-                        .disabled((cli == nil && server == nil) || model == nil || engine.voiceState != .idle)
-                }
-                if !engine.lastTranscript.isEmpty {
-                    Text("Zuletzt: „\(engine.lastTranscript)“").font(.callout).textSelection(.enabled)
-                }
-                if let err = engine.voiceError {
-                    Text(err).font(.caption).foregroundStyle(.orange)
-                }
-            }
-            .padding(6)
-        }
-    }
+struct GeneralPageView: View {
+    let controller: AppController
+    private var engine: DesktopControlEngine { controller.desktop }
 
-    @State private var downloading = false
-
-    private func downloadModel() {
-        downloading = true
-        let target = VoiceInputService.downloadedModelPath
-        Task {
-            defer { downloading = false }
-            do {
-                let (tmp, _) = try await URLSession.shared.download(from: VoiceInputService.defaultModelDownloadURL)
-                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? FileManager.default.removeItem(at: target)
-                try FileManager.default.moveItem(at: tmp, to: target)
-                engine.update { $0.voiceModelPath = "" }
-            } catch {}
-        }
-    }
-
-    private func statusLabel(_ good: Bool, ok: String, missing: String) -> some View {
-        Label(good ? ok : missing, systemImage: good ? "checkmark.circle.fill" : "xmark.circle.fill")
-            .font(.callout)
-            .foregroundStyle(good ? Color.green : Color.orange)
-            .lineLimit(1)
-    }
-
-    // MARK: Unlock
-
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var passwordInput = ""
     @State private var passwordStored = UnlockKeychain.hasPassword
 
@@ -1127,23 +1108,37 @@ struct DesktopControlView: View {
         .cross, .circle, .square, .triangle, .dpadUp, .dpadDown, .dpadLeft, .dpadRight, .l1, .r1, .l2, .r2
     ]
 
-    private var unlockCard: some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Mac per Controller entsperren", systemImage: "lock.open.fill").font(.headline)
-                    Spacer()
-                    Toggle("Aktiv", isOn: bind(\.unlockEnabled))
-                        .toggleStyle(.switch)
-                        .disabled(!passwordStored || engine.settings.unlockSequence.count < 4)
-                }
-                Text("Am Sperrbildschirm weckt jede Taste den Bildschirm. Gibst du deine geheime Tastenfolge ein (max. 2 s Pause zwischen den Tasten), tippt DualSenseMac dein Passwort ein. Das Passwort liegt nur im macOS-Schlüsselbund und wird ausschließlich getippt, wenn macOS den Bildschirm wirklich als gesperrt meldet. Achtung: Wer Controller und Folge kennt, kann deinen Mac entsperren.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+    private func bind<T>(_ keyPath: WritableKeyPath<DesktopControlSettings, T>) -> Binding<T> {
+        Binding(
+            get: { engine.settings[keyPath: keyPath] },
+            set: { newValue in engine.update { $0[keyPath: keyPath] = newValue } }
+        )
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Beim Login automatisch starten", isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { newValue in
+                        do {
+                            if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                        } catch {}
+                        launchAtLogin = SMAppService.mainApp.status == .enabled
+                    }
+                ))
+                Toggle("Einblendungen (HUD) anzeigen", isOn: bind(\.showHUD))
+            } header: {
+                Text("Start & Darstellung")
+            }
+
+            Section {
+                Toggle("Mac per Controller entsperren", isOn: bind(\.unlockEnabled))
+                    .disabled(!passwordStored || engine.settings.unlockSequence.count < 4)
 
                 HStack {
                     SecureField("Mac-Anmeldepasswort", text: $passwordInput)
-                        .frame(maxWidth: 260)
+                        .textFieldStyle(.roundedBorder)
                     Button("Im Schlüsselbund speichern") {
                         if UnlockKeychain.save(passwordInput) {
                             passwordInput = ""
@@ -1152,7 +1147,9 @@ struct DesktopControlView: View {
                     }
                     .disabled(passwordInput.isEmpty)
                     if passwordStored {
-                        Label("gespeichert", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                        Label("gespeichert", systemImage: "checkmark.seal.fill")
+                            .font(.callout)
+                            .foregroundStyle(.green)
                         Button("Entfernen", role: .destructive) {
                             UnlockKeychain.delete()
                             passwordStored = false
@@ -1161,46 +1158,63 @@ struct DesktopControlView: View {
                     }
                 }
 
-                HStack(spacing: 6) {
-                    Text("Folge:").font(.callout)
-                    ForEach(Array(engine.settings.unlockSequence.enumerated()), id: \.offset) { _, button in
-                        Text(button.shortName)
-                            .font(.callout.weight(.bold))
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Color.accentColor.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
-                    }
-                    if engine.settings.unlockSequence.count < 4 {
-                        Text("mind. 4 Tasten").font(.caption).foregroundStyle(.orange)
-                    }
-                    Spacer()
-                    Button("Leeren") { engine.update { $0.unlockSequence = []; $0.unlockEnabled = false } }
-                }
-                HStack(spacing: 4) {
-                    Text("Hinzufügen:").font(.caption).foregroundStyle(.secondary)
-                    ForEach(Self.sequenceButtons) { button in
-                        Button(button.shortName) {
-                            engine.update { if $0.unlockSequence.count < 10 { $0.unlockSequence.append(button) } }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Text("Tastenfolge:")
+                            .font(.callout)
+                        if engine.settings.unlockSequence.isEmpty {
+                            Text("noch leer")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(Array(engine.settings.unlockSequence.enumerated()), id: \.offset) { _, button in
+                                ButtonGlyph(button: button, size: .compact)
+                            }
+                        }
+                        if engine.settings.unlockSequence.count < 4 {
+                            Text("mind. 4 Tasten")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                        Spacer()
+                        Button("Leeren") {
+                            engine.update { $0.unlockSequence = []; $0.unlockEnabled = false }
                         }
                         .controlSize(.small)
+                        .disabled(engine.settings.unlockSequence.isEmpty)
+                    }
+
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
+                        ForEach(Self.sequenceButtons) { button in
+                            Button {
+                                engine.update { if $0.unlockSequence.count < 10 { $0.unlockSequence.append(button) } }
+                            } label: {
+                                ButtonGlyph(button: button, size: .compact)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.plain)
+                            .help("\(button.displayName) zur Folge hinzufügen")
+                        }
                     }
                 }
+            } header: {
+                Text("Entsperren")
+            } footer: {
+                Text("Am Sperrbildschirm weckt jede Taste den Bildschirm. Gibst du deine geheime Tastenfolge ein (max. 2 s Pause zwischen den Tasten), tippt DualSenseMac dein Passwort ein. Das Passwort liegt nur im macOS-Schlüsselbund und wird ausschließlich getippt, wenn macOS den Bildschirm wirklich als gesperrt meldet. Achtung: Wer Controller und Folge kennt, kann deinen Mac entsperren.")
             }
-            .padding(6)
-        }
-    }
 
-    // MARK: Quick launch
-
-    private var quickLaunchCard: some View {
-        GroupBox("Schnellmenü-Apps (L1 + PS)") {
-            VStack(alignment: .leading, spacing: 6) {
+            Section {
+                if engine.settings.quickLaunch.isEmpty {
+                    Text("Noch keine Schnellmenü-Apps hinterlegt.")
+                        .foregroundStyle(.secondary)
+                }
                 ForEach(engine.settings.quickLaunch) { item in
                     HStack {
                         Image(nsImage: IconCache.icon(for: item.path))
                             .resizable().frame(width: 20, height: 20)
                         Text(item.name)
                         if !FileManager.default.fileExists(atPath: item.path) {
-                            Text("nicht installiert").font(.caption).foregroundStyle(.orange)
+                            StatusPill(text: "nicht installiert", tint: .orange)
                         }
                         Spacer()
                         Button {
@@ -1209,7 +1223,7 @@ struct DesktopControlView: View {
                         .buttonStyle(.borderless)
                     }
                 }
-                Button("App hinzufügen…") {
+                Button {
                     let panel = NSOpenPanel()
                     panel.allowedContentTypes = [.application]
                     panel.allowsMultipleSelection = true
@@ -1221,51 +1235,147 @@ struct DesktopControlView: View {
                             }
                         }
                     }
+                } label: {
+                    Label("App hinzufügen…", systemImage: "plus")
                 }
+            } header: {
+                Text("Schnellmenü-Apps (L1 + PS)")
             }
-            .padding(6)
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Section {
+                LabeledContent("Bedienungshilfen") {
+                    if engine.accessibilityGranted {
+                        Label("Erlaubt", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else {
+                        HStack(spacing: 8) {
+                            Label("Fehlt", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Button("Freigabe anfragen") { engine.requestAccessibility() }
+                                .controlSize(.small)
+                            Button("Einstellungen öffnen") { InputSynthesizer.openAccessibilitySettings() }
+                                .controlSize(.small)
+                        }
+                    }
+                }
+
+                LabeledContent("HID-Verbindung") {
+                    if controller.hidConnected {
+                        Text("\(controller.hidModel.rawValue) (\(controller.hidTransport.rawValue))")
+                            .foregroundStyle(.primary)
+                    } else if let info = engine.controllerInfo {
+                        Text("\(info.kind.rawValue) (GameController)")
+                            .foregroundStyle(.primary)
+                    } else {
+                        Text("Kein Controller verbunden")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                LabeledContent("USB 4-Kanal-Audio") {
+                    Text(controller.audioStatus.dualSenseAudioDeviceFound
+                         ? controller.audioStatus.dualSenseDeviceName
+                         : "Nicht erkannt")
+                        .foregroundStyle(controller.audioStatus.dualSenseAudioDeviceFound ? .green : .secondary)
+                }
+
+                HStack {
+                    Button {
+                        controller.refreshHardware()
+                    } label: {
+                        Label("Hardware & Wine-Prozesse neu scannen", systemImage: "arrow.clockwise")
+                    }
+                    Spacer()
+                }
+
+                LabeledContent("DualSense für Mac") {
+                    Text(appVersionLabel)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Diagnose & Über")
+            } footer: {
+                Text("Non-Exclusive HID: DualSenseMac teilt den Controller sauber mit macOS, Steam, Wine und Whisky und arbeitet 100 % lokal.")
+            }
         }
+        .formStyle(.grouped)
     }
 
-    // MARK: Helpers
-
-    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, format: @escaping (Double) -> String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(title).font(.callout)
-                Spacer()
-                Text(format(value.wrappedValue)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-            }
-            Slider(value: value, in: range)
+    private var appVersionLabel: String {
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        if let short, let build, !short.isEmpty {
+            return "Version \(short) (\(build))"
         }
+        if let short, !short.isEmpty {
+            return "Version \(short)"
+        }
+        return "macOS"
+    }
+}
+
+// MARK: - Reusable Accessibility Banner
+
+struct AccessibilityWarningBanner: View {
+    let engine: DesktopControlEngine
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "lock.trianglebadge.exclamationmark.fill")
+                .font(.title2)
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Bedienungshilfen-Zugriff fehlt")
+                    .font(.headline)
+                Text("Damit der Controller Maus und Tastatur steuern darf, braucht DualSenseMac die Freigabe unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 6) {
+                Button("Freigabe anfragen") { engine.requestAccessibility() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                Button("Einstellungen öffnen") { InputSynthesizer.openAccessibilitySettings() }
+                    .controlSize(.small)
+            }
+        }
+        .padding(14)
+        .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.32), lineWidth: 0.75)
+        )
     }
 }
 
 // MARK: - Isolated Live Buttons View
 
 /// Isolates `@Observable` tracking of `engine.livePressed` so controller button presses only redraw this row
-/// instead of re-evaluating the whole `DesktopControlView` (file scans, CoreAudio device lists, app icons).
-private struct LivePressedButtonsView: View {
+/// instead of re-evaluating the surrounding page.
+struct LivePressedButtonsView: View {
     let engine: DesktopControlEngine
 
     var body: some View {
-        HStack(spacing: 4) {
-            Text("Live-Tasten:").font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            Text("Live-Tasten:")
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.secondary)
             if engine.livePressed.isEmpty {
-                Text("drück eine Taste …").font(.caption).foregroundStyle(.tertiary)
-            }
-            ForEach(ControllerButton.allCases.filter { engine.livePressed.contains($0) }) { button in
-                Text(button.shortName)
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Color.green.opacity(0.25), in: RoundedRectangle(cornerRadius: 5))
+                Text("drück eine Taste …")
+                    .font(.callout)
+                    .foregroundStyle(.tertiary)
+            } else {
+                ForEach(ControllerButton.allCases.filter { engine.livePressed.contains($0) }) { button in
+                    ButtonGlyph(button: button, size: .compact)
+                }
             }
         }
     }
 }
 
-// MARK: - Key combo editor
+// MARK: - Key Combo Editor Sheet
 
 struct KeyComboEditor: View {
     @State var combo: KeyCombo

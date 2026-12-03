@@ -10,13 +10,13 @@ struct DualSenseMacApp: App {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        Window("DualSenseMac", id: "main") {
+        Window("DualSense für Mac", id: "main") {
             DashboardView(controller: controller)
                 .onAppear {
                     appDelegate.controller = controller
                 }
         }
-        .defaultSize(width: 880, height: 660)
+        .defaultSize(width: 960, height: 680)
         // Menu-bar app: don't pop the window on login/launch – open it from the menu bar icon.
         .defaultLaunchBehavior(.suppressed)
 
@@ -97,7 +97,7 @@ struct DualSenseMacApp: App {
 
             Divider()
 
-            Button("DualSenseMac öffnen…") {
+            Button("DualSense für Mac öffnen…") {
                 NSApp.activate(ignoringOtherApps: true)
                 openWindow(id: "main")
             }
