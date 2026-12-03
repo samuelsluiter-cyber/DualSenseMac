@@ -5,7 +5,7 @@ import DualSenseMacCore
 /// Live-Tastenanzeige, Bedienungshilfen-Warnung und 4 Schnellzugriff-Kacheln.
 struct OverviewPageView: View {
     let controller: AppController
-    let onNavigate: (NavigationRoute, _ focusRadial: Bool) -> Void
+    @Environment(\.navigateToRoute) private var navigateToRoute
 
     private var engine: DesktopControlEngine { controller.desktop }
 
@@ -301,21 +301,21 @@ struct OverviewPageView: View {
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 QuickAccessTile(
-                    title: "Belegung einblenden",
+                    title: "Tastenbelegung",
                     subtitle: "Tasten, L1-Ebene & App-Profile anpassen",
                     systemImage: "square.grid.2x2.fill",
                     color: .indigo
                 ) {
-                    onNavigate(.keyMapping, false)
+                    navigateToRoute(.keyMapping)
                 }
 
                 QuickAccessTile(
-                    title: "Radial-Menü-Einträge",
-                    subtitle: "8 Schnellaktionen per Stick belegen",
-                    systemImage: "circle.hexagongrid.fill",
+                    title: "Schnellzugriff & Radial-Menü",
+                    subtitle: "Radial-Menü, Schnellmenü-Apps & Spiele-Hub",
+                    systemImage: "circle.grid.cross.fill",
                     color: PS.blue
                 ) {
-                    onNavigate(.keyMapping, true)
+                    navigateToRoute(.quickAccess)
                 }
 
                 QuickAccessTile(
@@ -324,7 +324,7 @@ struct OverviewPageView: View {
                     systemImage: "mic.fill",
                     color: .orange
                 ) {
-                    onNavigate(.voice, false)
+                    navigateToRoute(.voice)
                 }
 
                 QuickAccessTile(
@@ -335,7 +335,7 @@ struct OverviewPageView: View {
                     systemImage: "wand.and.stars",
                     color: .purple
                 ) {
-                    onNavigate(.macros, false)
+                    navigateToRoute(.macros)
                 }
             }
         }
@@ -394,6 +394,7 @@ private struct QuickAccessTile: View {
                         lineWidth: isHovered ? 1 : 0.75
                     )
             )
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

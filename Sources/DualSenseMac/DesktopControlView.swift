@@ -140,16 +140,17 @@ struct MouseScrollPageView: View {
     }
 }
 
-// MARK: - Page: Tastenbelegung (Belegung + Radial-Menü + Profile pro App)
+// MARK: - Page: Tastenbelegung (Belegung + App-Profile)
 
 struct KeyMappingPageView: View {
     let engine: DesktopControlEngine
-    @Binding var focusRadialRequest: Int
+    @Environment(\.navigateToRoute) private var navigateToRoute
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var editingCombo: EditingCombo?
-    @State private var editingRadialCombo: RadialComboEdit?
     @State private var expandedAppProfile: UUID?
-    @State private var hoveredRadialSlot: Int?
+    @State private var installedTemplates: [AppBindingProfile] = []
+    @State private var appURLCache: [String: URL] = [:]
 
     struct EditingCombo: Identifiable {
         enum Slot { case tap, hold, layer }
@@ -161,58 +162,34 @@ struct KeyMappingPageView: View {
         var id: String { "\(profileID?.uuidString ?? "global")-\(button.rawValue)-\(slot)" }
     }
 
-    struct RadialComboEdit: Identifiable {
-        let slotIndex: Int
-        var combo: KeyCombo
-        var id: Int { slotIndex }
-    }
-
     private var menuSections: [(String, [DesktopAction])] {
         DesktopActionMenuHelper.menuSections(macros: engine.settings.macros)
     }
 
-    private var radialMenuSections: [(String, [DesktopAction])] {
-        DesktopActionMenuHelper.radialMenuSections(macros: engine.settings.macros)
+    private var profileBundleIDs: [String] {
+        engine.settings.appProfiles.map(\.bundleID)
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            SettingsPage(
-                route: .keyMapping,
-                maxWidth: 760
-            ) {
-                Button {
-                    engine.perform(.cheatSheet)
-                } label: {
-                    Label("Belegung-Overlay", systemImage: "list.bullet.rectangle")
-                }
-                .controlSize(.small)
-            } content: {
-                mappingSection
-                radialMenuSection
-                    .id("radial-menu-section")
-                appProfilesSection
+        SettingsPage(
+            route: .keyMapping,
+            maxWidth: 760
+        ) {
+            Button {
+                engine.perform(.cheatSheet)
+            } label: {
+                Label("Belegung-Overlay", systemImage: "list.bullet.rectangle")
             }
-            .onAppear {
-                if focusRadialRequest > 0 {
-                    DispatchQueue.main.async {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            proxy.scrollTo("radial-menu-section", anchor: .top)
-                        }
-                        focusRadialRequest = 0
-                    }
-                }
-            }
-            .onChange(of: focusRadialRequest) { _, newValue in
-                guard newValue > 0 else { return }
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    proxy.scrollTo("radial-menu-section", anchor: .top)
-                }
-                focusRadialRequest = 0
-            }
+            .controlSize(.small)
+        } content: {
+            mappingSection
+            appProfilesSection
         }
-        .onDisappear {
-            hoveredRadialSlot = nil
+        .task {
+            refreshInstalledTemplates()
+        }
+        .task(id: profileBundleIDs) {
+            refreshAppURLCache()
         }
         .sheet(item: $editingCombo) { item in
             KeyComboEditor(combo: item.combo) { result in
@@ -220,12 +197,22 @@ struct KeyMappingPageView: View {
                 editingCombo = nil
             }
         }
-        .sheet(item: $editingRadialCombo) { item in
-            KeyComboEditor(combo: item.combo) { result in
-                if let result { applyRadialAction(.keyCombo(result), to: item.slotIndex) }
-                editingRadialCombo = nil
+    }
+
+    private func refreshInstalledTemplates() {
+        installedTemplates = AppBindingProfile.templates.filter {
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleID) != nil
+        }
+    }
+
+    private func refreshAppURLCache() {
+        var urls: [String: URL] = [:]
+        for bundleID in profileBundleIDs where !bundleID.isEmpty {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                urls[bundleID] = url
             }
         }
+        appURLCache = urls
     }
 
     // MARK: Global Mapping Table
@@ -338,138 +325,11 @@ struct KeyMappingPageView: View {
         }
     }
 
-    // MARK: Radial Menu
-
-    private var radialMenuSection: some View {
-        let items = DesktopControlSettings.completeRadialItems(engine.settings.radialItems)
-        let triggerButtons = engine.settings.bindings
-            .filter { $0.tap == .radialMenu || $0.hold == .radialMenu || $0.layer == .radialMenu }
-            .map(\.button.shortName)
-        let radialStickLabel = engine.settings.swapSticks ? "linker Stick" : "rechter Stick"
-        let triggerHint = triggerButtons.isEmpty
-            ? "Lege „Radial-Menü (halten + Stick)“ oben auf eine Taste"
-            : "\(triggerButtons.joined(separator: " / ")) gedrückt halten + \(radialStickLabel) · Loslassen führt aus · Mitte / ○ bricht ab"
-
-        return SettingsGroup(
-            header: "Radial-Menü",
-            footer: triggerHint,
-            contentPadding: 14
-        ) {
-            Button("Standard wiederherstellen") {
-                engine.update { $0.radialItems = RadialItem.defaults }
-            }
-            .controlSize(.small)
-        } content: {
-            HStack(alignment: .center, spacing: 16) {
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    GridRow {
-                        Text("Richtung")
-                        Text("Aktion")
-                        Text("Eigenes Label")
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                    ForEach(0..<RadialItem.slotCount, id: \.self) { index in
-                        let item = items[index]
-                        GridRow {
-                            Text(RadialMenuMath.directionLabels[index])
-                                .font(.callout)
-                                .frame(width: 102, alignment: .leading)
-                            radialActionPicker(slot: index, current: item.action)
-                            TextField(
-                                item.action == .none ? "–" : item.action.shortLabel,
-                                text: Binding(
-                                    get: { item.label },
-                                    set: { newValue in
-                                        engine.update { settings in
-                                            var updated = DesktopControlSettings.completeRadialItems(settings.radialItems)
-                                            updated[index].label = newValue
-                                            settings.radialItems = updated
-                                        }
-                                    }
-                                )
-                            )
-                            .textFieldStyle(.roundedBorder)
-                            .frame(minWidth: 100, maxWidth: 130)
-                        }
-                        .onHover { hovering in
-                            if hovering {
-                                hoveredRadialSlot = index
-                            } else if hoveredRadialSlot == index {
-                                hoveredRadialSlot = nil
-                            }
-                        }
-                    }
-                }
-
-                VStack(spacing: 6) {
-                    RadialWheelView(
-                        items: items,
-                        selectedIndex: hoveredRadialSlot,
-                        diameter: 192,
-                        isPreview: true
-                    )
-                    Text("Vorschau (0° = oben)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private func radialActionPicker(slot index: Int, current: DesktopAction) -> some View {
-        Menu {
-            ForEach(radialMenuSections, id: \.0) { section in
-                Section(section.0) {
-                    ForEach(section.1) { action in
-                        Button(action.displayName) { applyRadialAction(action, to: index) }
-                    }
-                }
-            }
-            Divider()
-            Button("Eigene Tastenkombination…") {
-                var start = KeyCombo(0, command: true)
-                if case .keyCombo(let c) = current { start = c }
-                editingRadialCombo = RadialComboEdit(slotIndex: index, combo: start)
-            }
-            Button("App öffnen…") { pickAppForRadialSlot(index) }
-        } label: {
-            Text(current == .none ? "–" : current.displayName)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func applyRadialAction(_ action: DesktopAction, to index: Int) {
-        guard action.isAllowedInRadial else { return }
-        engine.update { settings in
-            var updated = DesktopControlSettings.completeRadialItems(settings.radialItems)
-            guard updated.indices.contains(index) else { return }
-            updated[index].action = action
-            settings.radialItems = updated
-        }
-    }
-
-    private func pickAppForRadialSlot(_ index: Int) {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        if panel.runModal() == .OK, let url = panel.url {
-            applyRadialAction(.openApp(path: url.path), to: index)
-        }
-    }
-
     // MARK: Per-App Profiles
 
     private var appProfilesSection: some View {
-        let installedTemplates = AppBindingProfile.templates.filter {
-            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleID) != nil
-        }
-
-        return SettingsGroup(
-            header: "Profile pro App",
+        SettingsGroup(
+            header: "App-Profile (Tasten)",
             footer: "Eigene Tastenbelegungen für einzelne Apps. Alle nicht angepassten Tasten nutzen weiterhin deine globale Belegung.",
             contentPadding: 14
         ) {
@@ -519,6 +379,25 @@ struct KeyMappingPageView: View {
                     if idx > 0 { Divider() }
                     appProfileRow(profile)
                 }
+
+                Divider()
+
+                HStack(spacing: 10) {
+                    IconTile(systemName: NavigationRoute.gameMode.symbolName, color: PS.routeColor(for: .gameMode), size: 22, cornerRadius: 6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Controller-Profile (Trigger, Licht, Haptik)")
+                            .font(.callout.weight(.medium))
+                        Text("Adaptive Trigger, Lightbar und Audio-Haptik pro Spiel verwaltest du unter Spielmodus.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Button("Öffnen") {
+                        navigateToRoute(.gameMode)
+                    }
+                    .controlSize(.small)
+                }
             }
         }
     }
@@ -527,7 +406,7 @@ struct KeyMappingPageView: View {
     private func appProfileRow(_ profile: AppBindingProfile) -> some View {
         let isOpen = expandedAppProfile == profile.id
         let isActive = engine.activeAppProfile?.id == profile.id
-        let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: profile.bundleID)
+        let appURL = appURLCache[profile.bundleID]
         let overrideText: String = {
             switch profile.overrides.count {
             case 0: return "wie global"
@@ -560,7 +439,7 @@ struct KeyMappingPageView: View {
                     .lineLimit(1)
                 Text("· \(overrideText)")
                     .font(.caption)
-                    .foregroundStyle(profile.overrides.isEmpty ? Color.secondary : PS.blue)
+                    .foregroundStyle(profile.overrides.isEmpty ? Color.secondary : PS.adaptiveBlue(for: colorScheme))
                 if appURL == nil {
                     StatusPill(text: "nicht installiert", tint: .orange)
                 }
@@ -696,11 +575,462 @@ struct KeyMappingPageView: View {
     }
 }
 
+// MARK: - Page: Schnellzugriff (Overlays, Radial-Menü, Schnellmenü-Apps, Spiele-Hub)
+
+struct QuickAccessPageView: View {
+    let engine: DesktopControlEngine
+    @Environment(\.navigateToRoute) private var navigateToRoute
+
+    @State private var editingRadialCombo: RadialComboEdit?
+    @State private var hoveredRadialSlot: Int?
+    @State private var quickLaunchInstalled: [String: Bool] = [:]
+
+    struct RadialComboEdit: Identifiable {
+        let slotIndex: Int
+        var combo: KeyCombo
+        var id: Int { slotIndex }
+    }
+
+    private var radialMenuSections: [(String, [DesktopAction])] {
+        DesktopActionMenuHelper.radialMenuSections(macros: engine.settings.macros)
+    }
+
+    private var quickLaunchPaths: [String] {
+        engine.settings.quickLaunch.map(\.path)
+    }
+
+    var body: some View {
+        SettingsPage(route: .quickAccess, maxWidth: 760) {
+            Button {
+                navigateToRoute(.keyMapping)
+            } label: {
+                Label("Belegung anpassen", systemImage: "square.grid.2x2")
+            }
+            .controlSize(.small)
+        } content: {
+            launcherShortcutsSection
+            radialMenuSection
+            quickLaunchAppsSection
+            gameHubSection
+        }
+        .task(id: quickLaunchPaths) {
+            var map: [String: Bool] = [:]
+            for path in quickLaunchPaths {
+                map[path] = FileManager.default.fileExists(atPath: path)
+            }
+            quickLaunchInstalled = map
+        }
+        .onDisappear {
+            hoveredRadialSlot = nil
+        }
+        .sheet(item: $editingRadialCombo) { item in
+            KeyComboEditor(combo: item.combo) { result in
+                if let result { applyRadialAction(.keyCombo(result), to: item.slotIndex) }
+                editingRadialCombo = nil
+            }
+        }
+    }
+
+    // MARK: Launcher Overview with Dynamic ButtonGlyphs
+
+    private var launcherShortcutsSection: some View {
+        let radialStick = engine.settings.swapSticks ? "linker Stick" : "rechter Stick"
+        return SettingsGroup(
+            header: "So öffnest du deine Overlays",
+            footer: "Die Tasten entsprechen immer deiner aktuellen globalen Belegung und aktualisieren sich automatisch, wenn du sie unter Tastenbelegung änderst."
+        ) {
+            launcherShortcutRow(
+                title: "Radial-Menü",
+                subtitle: "8 Schnellaktionen per \(radialStick) wählen",
+                symbol: "circle.grid.cross.fill",
+                color: .indigo,
+                action: .radialMenu,
+                extraHint: "+ \(radialStick)"
+            )
+            SettingsGroupDivider()
+            launcherShortcutRow(
+                title: "Schnellmenü",
+                subtitle: "Lieblings-Apps, Overlays & Systemaktionen",
+                symbol: "square.grid.2x2.fill",
+                color: PS.blue,
+                action: .quickMenu
+            )
+            SettingsGroupDivider()
+            launcherShortcutRow(
+                title: "Spiele-Hub",
+                subtitle: "Installierte Spiele & Launcher direkt starten",
+                symbol: "gamecontroller.fill",
+                color: .green,
+                action: .gameHub
+            )
+            SettingsGroupDivider()
+            launcherShortcutRow(
+                title: "Bildschirmtastatur",
+                subtitle: "Tippen mit Stick/Steuerkreuz und Wortvorschlägen",
+                symbol: "keyboard",
+                color: .purple,
+                action: .onScreenKeyboard
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func launcherShortcutRow(
+        title: String,
+        subtitle: String,
+        symbol: String,
+        color: Color,
+        action: DesktopAction,
+        extraHint: String? = nil
+    ) -> some View {
+        let triggers = engine.settings.triggers(for: action)
+        HStack(spacing: 12) {
+            IconTile(systemName: symbol, color: color, size: 28, cornerRadius: 7)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 8)
+            triggerBadgeView(for: action, triggers: triggers, extraHint: extraHint)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private func triggerBadgeView(
+        for action: DesktopAction,
+        triggers: [DesktopControlSettings.ActionTrigger],
+        extraHint: String?
+    ) -> some View {
+        if triggers.isEmpty {
+            if action == .gameHub {
+                let inRadial = engine.settings.isInRadialMenu(.gameHub)
+                Text(inRadial ? "Im Schnellmenü & Radial-Menü" : "Im Schnellmenü")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Button("Taste zuweisen") {
+                    navigateToRoute(.keyMapping)
+                }
+                .controlSize(.small)
+            }
+        } else {
+            HStack(spacing: 6) {
+                ForEach(Array(triggers.enumerated()), id: \.offset) { idx, trigger in
+                    if idx > 0 {
+                        Text("oder")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    triggerGlyph(trigger)
+                }
+                if let extraHint {
+                    Text(extraHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func triggerGlyph(_ trigger: DesktopControlSettings.ActionTrigger) -> some View {
+        switch trigger.kind {
+        case .tap:
+            HStack(spacing: 4) {
+                ButtonGlyph(button: trigger.button, size: .compact)
+                Text("drücken")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        case .hold:
+            HStack(spacing: 4) {
+                ButtonGlyph(button: trigger.button, size: .compact)
+                Text("halten")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        case .layer:
+            HStack(spacing: 4) {
+                ButtonGlyph(button: desktopLayerButton, size: .compact)
+                Text("+")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ButtonGlyph(button: trigger.button, size: .compact)
+            }
+        }
+    }
+
+    // MARK: Radial Menu Editor
+
+    private var radialMenuSection: some View {
+        let items = DesktopControlSettings.completeRadialItems(engine.settings.radialItems)
+        let triggers = engine.settings.triggers(for: .radialMenu)
+        let radialStickLabel = engine.settings.swapSticks ? "linker Stick" : "rechter Stick"
+        let triggerNames = triggers.map { trigger -> String in
+            switch trigger.kind {
+            case .tap: return trigger.button.shortName
+            case .hold: return "\(trigger.button.shortName) (halten)"
+            case .layer: return "\(desktopLayerButton.shortName) + \(trigger.button.shortName)"
+            }
+        }
+        let triggerHint = triggerNames.isEmpty
+            ? "Lege „Radial-Menü (halten + Stick)“ unter Tastenbelegung auf eine Taste."
+            : "\(triggerNames.joined(separator: " / ")) + \(radialStickLabel) · Loslassen führt aus · Mitte / ○ bricht ab"
+
+        return SettingsGroup(
+            header: "Radial-Menü",
+            footer: triggerHint,
+            contentPadding: 14
+        ) {
+            Button("Standard wiederherstellen") {
+                engine.update { $0.radialItems = RadialItem.defaults }
+            }
+            .controlSize(.small)
+        } content: {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 16) {
+                    radialSlotGrid(items: items)
+                    radialPreview(items: items)
+                }
+                VStack(alignment: .center, spacing: 14) {
+                    radialSlotGrid(items: items)
+                    radialPreview(items: items)
+                }
+            }
+        }
+    }
+
+    private func radialSlotGrid(items: [RadialItem]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+            GridRow {
+                Text("Richtung")
+                Text("Aktion")
+                Text("Eigenes Label")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+
+            ForEach(0..<RadialItem.slotCount, id: \.self) { index in
+                let item = items[index]
+                GridRow {
+                    Text(RadialMenuMath.directionLabels[index])
+                        .font(.callout)
+                        .frame(width: 102, alignment: .leading)
+                    radialActionPicker(slot: index, current: item.action)
+                    TextField(
+                        item.action == .none ? "–" : item.action.shortLabel,
+                        text: Binding(
+                            get: { item.label },
+                            set: { newValue in
+                                engine.update { settings in
+                                    var updated = DesktopControlSettings.completeRadialItems(settings.radialItems)
+                                    updated[index].label = newValue
+                                    settings.radialItems = updated
+                                }
+                            }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 100, maxWidth: 130)
+                }
+                .onHover { hovering in
+                    if hovering {
+                        hoveredRadialSlot = index
+                    } else if hoveredRadialSlot == index {
+                        hoveredRadialSlot = nil
+                    }
+                }
+            }
+        }
+    }
+
+    private func radialPreview(items: [RadialItem]) -> some View {
+        VStack(spacing: 6) {
+            RadialWheelView(
+                items: items,
+                selectedIndex: hoveredRadialSlot,
+                diameter: 192,
+                isPreview: true
+            )
+            Text("Vorschau (0° = oben)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func radialActionPicker(slot index: Int, current: DesktopAction) -> some View {
+        Menu {
+            ForEach(radialMenuSections, id: \.0) { section in
+                Section(section.0) {
+                    ForEach(section.1) { action in
+                        Button(action.displayName) { applyRadialAction(action, to: index) }
+                    }
+                }
+            }
+            Divider()
+            Button("Eigene Tastenkombination…") {
+                var start = KeyCombo(0, command: true)
+                if case .keyCombo(let c) = current { start = c }
+                editingRadialCombo = RadialComboEdit(slotIndex: index, combo: start)
+            }
+            Button("App öffnen…") { pickAppForRadialSlot(index) }
+        } label: {
+            Text(current == .none ? "–" : current.displayName)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func applyRadialAction(_ action: DesktopAction, to index: Int) {
+        guard action.isAllowedInRadial else { return }
+        engine.update { settings in
+            var updated = DesktopControlSettings.completeRadialItems(settings.radialItems)
+            guard updated.indices.contains(index) else { return }
+            updated[index].action = action
+            settings.radialItems = updated
+        }
+    }
+
+    private func pickAppForRadialSlot(_ index: Int) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        if panel.runModal() == .OK, let url = panel.url {
+            applyRadialAction(.openApp(path: url.path), to: index)
+        }
+    }
+
+    // MARK: Quick Menu Apps
+
+    private var quickLaunchAppsSection: some View {
+        SettingsGroup(
+            header: "Schnellmenü-Apps",
+            footer: "Diese Apps erscheinen als Kacheln direkt im Schnellmenü neben deinen Systemaktionen.",
+            contentPadding: 14
+        ) {
+            Button {
+                let panel = NSOpenPanel()
+                panel.allowedContentTypes = [.application]
+                panel.allowsMultipleSelection = true
+                panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                if panel.runModal() == .OK {
+                    engine.update { s in
+                        for url in panel.urls {
+                            s.quickLaunch.append(QuickLaunchItem(name: url.deletingPathExtension().lastPathComponent, path: url.path))
+                        }
+                    }
+                }
+            } label: {
+                Label("App hinzufügen…", systemImage: "plus")
+            }
+            .controlSize(.small)
+        } content: {
+            VStack(alignment: .leading, spacing: 10) {
+                if engine.settings.quickLaunch.isEmpty {
+                    Text("Noch keine Schnellmenü-Apps hinterlegt.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ForEach(Array(engine.settings.quickLaunch.enumerated()), id: \.element.id) { idx, item in
+                    if idx > 0 { Divider() }
+                    HStack(spacing: 10) {
+                        Image(nsImage: IconCache.icon(for: item.path))
+                            .resizable().frame(width: 20, height: 20)
+                        Text(item.name)
+                            .font(.body)
+                        if quickLaunchInstalled[item.path] == false {
+                            StatusPill(text: "nicht installiert", tint: .orange)
+                        }
+                        Spacer()
+                        Button {
+                            engine.update { $0.quickLaunch.removeAll { $0.id == item.id } }
+                        } label: {
+                            Image(systemName: "minus.circle.fill")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("\(item.name) entfernen")
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Game Hub Info
+
+    private var gameHubSection: some View {
+        SettingsGroup(
+            header: "Spiele-Hub",
+            footer: "Beim Starten eines Spiels aus dem Spiele-Hub wechselt DualSenseMac automatisch in den Spielmodus."
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Der Spiele-Hub sammelt deine Spiele automatisch beim Öffnen – ohne manuelle Pflege:")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    gameSourceBullet("macOS-Spiele aus /Applications & ~/Applications (App-Kategorie „Spiele“)")
+                    gameSourceBullet("Steam-Bibliothek unter Library/Application Support/Steam/steamapps/common")
+                    gameSourceBullet("Launcher & Emulatoren (Steam, Heroic, Epic, Whisky, CrossOver, Battle.net, GOG, OpenEmu, RetroArch, Dolphin, PCSX2, PPSSPP)")
+                }
+
+                Divider()
+
+                HStack(spacing: 10) {
+                    IconTile(systemName: NavigationRoute.gameMode.symbolName, color: PS.routeColor(for: .gameMode), size: 22, cornerRadius: 6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Automatische Spielerkennung & Ausnahmen")
+                            .font(.callout.weight(.medium))
+                        Text("Lege unter Spielmodus fest, welche Apps immer im Spiel- oder Desktopmodus laufen.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Button("Spiele-Hub testen") {
+                        engine.perform(.gameHub)
+                    }
+                    .controlSize(.small)
+                    Button("Spielmodus öffnen") {
+                        navigateToRoute(.gameMode)
+                    }
+                    .controlSize(.small)
+                }
+            }
+            .padding(14)
+        }
+    }
+
+    private func gameSourceBullet(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 // MARK: - Page: Sprache (Whisper, lokal)
 
 struct VoicePageView: View {
     let engine: DesktopControlEngine
     @State private var downloading = false
+    @State private var cliPath: String?
+    @State private var serverPath: String?
+    @State private var resolvedModelPath: String?
+    @State private var inputDevices: [AudioInputDevices.Device] = []
+    @State private var micAuthorized = false
 
     private func bind<T>(_ keyPath: WritableKeyPath<DesktopControlSettings, T>) -> Binding<T> {
         Binding(
@@ -715,11 +1045,18 @@ struct VoicePageView: View {
         "Vollbild", "Screenshot"
     ]
 
+    private func refreshEnvironment() {
+        cliPath = VoiceInputService.cliPath
+        serverPath = VoiceInputService.serverPath
+        resolvedModelPath = VoiceInputService.resolvedModelPath(configuredPath: engine.settings.voiceModelPath)
+        inputDevices = AudioInputDevices.all()
+        micAuthorized = VoiceInputService.micAuthorized
+    }
+
     var body: some View {
-        let cli = VoiceInputService.cliPath
-        let server = VoiceInputService.serverPath
-        let model = VoiceInputService.resolvedModelPath(configuredPath: engine.settings.voiceModelPath)
-        let inputDevices = AudioInputDevices.all()
+        let cli = cliPath
+        let server = serverPath
+        let model = resolvedModelPath
         let missingConfiguredModel = !engine.settings.voiceModelPath.isEmpty && model == nil
 
         Form {
@@ -760,7 +1097,7 @@ struct VoicePageView: View {
                 }
                 LabeledContent("Mikrofon-Zugriff") {
                     statusValue(
-                        VoiceInputService.micAuthorized,
+                        micAuthorized,
                         ok: "erlaubt",
                         missing: "wird beim ersten Sprechen angefragt"
                     )
@@ -883,13 +1220,24 @@ struct VoicePageView: View {
             }
         }
         .formStyle(.grouped)
+        .task(id: engine.settings.voiceModelPath) {
+            refreshEnvironment()
+        }
+        .onChange(of: engine.voiceState) { _, newState in
+            if newState == .idle {
+                micAuthorized = VoiceInputService.micAuthorized
+            }
+        }
     }
 
     private func downloadModel() {
         downloading = true
         let target = VoiceInputService.downloadedModelPath
         Task {
-            defer { downloading = false }
+            defer {
+                downloading = false
+                refreshEnvironment()
+            }
             do {
                 let (tmp, _) = try await URLSession.shared.download(from: VoiceInputService.defaultModelDownloadURL)
                 try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -1163,15 +1511,15 @@ struct MacrosPageView: View {
     }
 }
 
-// MARK: - Page: Allgemein (Autostart, HUD, Entsperren, Schnellmenü, Diagnose & Über)
+// MARK: - Page: Allgemein (Autostart, HUD, Entsperren, Diagnose & Über)
 
 struct GeneralPageView: View {
     let controller: AppController
     private var engine: DesktopControlEngine { controller.desktop }
 
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var launchAtLogin = false
     @State private var passwordInput = ""
-    @State private var passwordStored = UnlockKeychain.hasPassword
+    @State private var passwordStored = false
 
     private static let sequenceButtons: [ControllerButton] = [
         .cross, .circle, .square, .triangle, .dpadUp, .dpadDown, .dpadLeft, .dpadRight, .l1, .r1, .l2, .r2
@@ -1292,6 +1640,8 @@ struct GeneralPageView: View {
                                     )
                             }
                             .buttonStyle(.plain)
+                            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .accessibilityLabel("\(button.accessibilityName) zur Folge hinzufügen")
                             .help("\(button.displayName) zur Folge hinzufügen")
                         }
                     }
@@ -1301,47 +1651,6 @@ struct GeneralPageView: View {
                 Text("Entsperren")
             } footer: {
                 FormFooterText("Am Sperrbildschirm weckt jede Taste den Bildschirm. Gibst du deine geheime Tastenfolge ein (max. 2 s Pause zwischen den Tasten), tippt DualSenseMac dein Passwort ein. Das Passwort liegt nur im macOS-Schlüsselbund und wird ausschließlich getippt, wenn macOS den Bildschirm wirklich als gesperrt meldet. Achtung: Wer Controller und Folge kennt, kann deinen Mac entsperren.")
-            }
-
-            Section {
-                if engine.settings.quickLaunch.isEmpty {
-                    Text("Noch keine Schnellmenü-Apps hinterlegt.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                ForEach(engine.settings.quickLaunch) { item in
-                    HStack {
-                        Image(nsImage: IconCache.icon(for: item.path))
-                            .resizable().frame(width: 20, height: 20)
-                        Text(item.name)
-                        if !FileManager.default.fileExists(atPath: item.path) {
-                            StatusPill(text: "nicht installiert", tint: .orange)
-                        }
-                        Spacer()
-                        Button {
-                            engine.update { $0.quickLaunch.removeAll { $0.id == item.id } }
-                        } label: { Image(systemName: "minus.circle.fill") }
-                        .buttonStyle(.borderless)
-                    }
-                }
-                Button {
-                    let panel = NSOpenPanel()
-                    panel.allowedContentTypes = [.application]
-                    panel.allowsMultipleSelection = true
-                    panel.directoryURL = URL(fileURLWithPath: "/Applications")
-                    if panel.runModal() == .OK {
-                        engine.update { s in
-                            for url in panel.urls {
-                                s.quickLaunch.append(QuickLaunchItem(name: url.deletingPathExtension().lastPathComponent, path: url.path))
-                            }
-                        }
-                    }
-                } label: {
-                    Label("App hinzufügen…", systemImage: "plus")
-                }
-            } header: {
-                Text("Schnellmenü-Apps (L1 + PS)")
             }
 
             Section {
@@ -1416,6 +1725,10 @@ struct GeneralPageView: View {
             }
         }
         .formStyle(.grouped)
+        .task {
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+            passwordStored = UnlockKeychain.hasPassword
+        }
     }
 
     private var appVersionLabel: String {

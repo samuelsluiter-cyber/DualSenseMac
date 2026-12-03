@@ -44,6 +44,7 @@ enum PS {
         case .overview: return blue
         case .mouseScroll: return Color(red: 0.05, green: 0.52, blue: 0.98)
         case .keyMapping: return .indigo
+        case .quickAccess: return .indigo
         case .voice: return .orange
         case .macros: return .purple
         case .triggersLight: return .cyan
@@ -52,6 +53,11 @@ enum PS {
         case .wineMods: return .teal
         case .general: return .gray
         }
+    }
+
+    /// High-contrast PlayStation blue for text/icons on dark vs. light surfaces.
+    static func adaptiveBlue(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? cross : blue
     }
     static func batterySymbol(percent: Int?, isCharging: Bool) -> String {
         if isCharging {
@@ -83,6 +89,7 @@ struct IconTile: View {
     let color: Color
     var size: CGFloat = 20
     var cornerRadius: CGFloat = 5
+    var accessibilityLabel: String? = nil
 
     private var symbolScale: CGFloat {
         size >= 40 ? 0.48 : 0.56
@@ -98,7 +105,9 @@ struct IconTile: View {
         }
         .frame(width: size, height: size)
         .shadow(color: size >= 40 ? color.opacity(0.26) : .clear, radius: size >= 40 ? 6 : 0, y: size >= 40 ? 2 : 0)
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel ?? "")
+        .accessibilityHidden(accessibilityLabel == nil)
     }
 }
 
@@ -154,6 +163,8 @@ struct ButtonGlyph: View {
                     .lineLimit(1)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(button.accessibilityName)
     }
 
     private var pill: some View {
@@ -609,6 +620,19 @@ struct StatusPill: View {
     var systemImage: String? = nil
     var tint: Color = PS.blue
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var resolvedForeground: Color {
+        if colorScheme == .dark && tint == PS.blue {
+            return PS.cross
+        }
+        return tint
+    }
+
+    private var resolvedBackgroundOpacity: Double {
+        (colorScheme == .dark && tint == PS.blue) ? 0.24 : 0.16
+    }
+
     var body: some View {
         HStack(spacing: 4) {
             if let systemImage {
@@ -620,7 +644,152 @@ struct StatusPill: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .foregroundStyle(tint)
-        .background(tint.opacity(0.16), in: Capsule())
+        .foregroundStyle(resolvedForeground)
+        .background(tint.opacity(resolvedBackgroundOpacity), in: Capsule())
+    }
+}
+
+// MARK: - Environment Navigation Action
+
+struct NavigateToRouteAction: Sendable {
+    private let handler: @MainActor (NavigationRoute) -> Void
+
+    init(_ handler: @escaping @MainActor (NavigationRoute) -> Void) {
+        self.handler = handler
+    }
+
+    @MainActor
+    func callAsFunction(_ route: NavigationRoute) {
+        handler(route)
+    }
+}
+
+private struct NavigateToRouteKey: EnvironmentKey {
+    static let defaultValue = NavigateToRouteAction { _ in }
+}
+
+extension EnvironmentValues {
+    var navigateToRoute: NavigateToRouteAction {
+        get { self[NavigateToRouteKey.self] }
+        set { self[NavigateToRouteKey.self] = newValue }
+    }
+}
+
+// MARK: - Shared Controller Header Summary (Sidebar & MenuBarExtra)
+
+/// Compact controller identity + connection + battery header that reads ONLY lightweight
+/// `AppController` properties (never 30 Hz `hidStatus` telemetry).
+struct ControllerStatusSummaryView: View {
+    let controller: AppController
+    var avatarSize: CGFloat = 38
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var connected: Bool {
+        controller.anyControllerConnected
+    }
+
+    var controllerName: String {
+        if controller.hidConnected {
+            return controller.hidModel.rawValue
+        }
+        if let info = controller.desktop.controllerInfo {
+            return info.kind.rawValue
+        }
+        return "Kein Controller"
+    }
+
+    private var transportLabel: String {
+        if controller.hidConnected {
+            switch controller.hidTransport {
+            case .usb: return "USB"
+            case .bluetooth: return "Bluetooth"
+            case .unknown: return "Verbunden"
+            }
+        }
+        return "Verbunden"
+    }
+
+    private var batteryPercent: Int? {
+        if controller.hidConnected && controller.menuBarBatteryPercent > 0 {
+            return controller.menuBarBatteryPercent
+        }
+        if let pct = controller.desktop.controllerInfo?.batteryPercent, pct > 0 {
+            return pct
+        }
+        return nil
+    }
+
+    private var isCharging: Bool {
+        controller.hidConnected
+            ? controller.hidIsCharging
+            : (controller.desktop.controllerInfo?.isCharging ?? false)
+    }
+
+    var accessibilitySummary: String {
+        if !connected {
+            return "Kein Controller verbunden"
+        }
+        var parts = [controllerName, transportLabel]
+        if let pct = batteryPercent {
+            parts.append("Akku \(pct) Prozent\(isCharging ? ", lädt" : "")")
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack(alignment: .bottomTrailing) {
+                ZStack {
+                    Circle()
+                        .fill(connected ? AnyShapeStyle(PS.heroGradient) : AnyShapeStyle(Color.secondary.opacity(0.22)))
+                    Image(systemName: "gamecontroller.fill")
+                        .font(.system(size: avatarSize * 0.42, weight: .semibold))
+                        .foregroundStyle(connected ? .white : .secondary)
+                }
+                .frame(width: avatarSize, height: avatarSize)
+
+                Circle()
+                    .fill(connected ? Color.green : Color.orange)
+                    .frame(width: 10, height: 10)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(colorScheme == .dark ? Color(white: 0.14) : Color(nsColor: .windowBackgroundColor), lineWidth: 1.5)
+                    )
+                    .offset(x: 1, y: 1)
+            }
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(controllerName)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if connected {
+                    HStack(spacing: 4) {
+                        Text(transportLabel)
+                        if let pct = batteryPercent {
+                            Text("·")
+                                .foregroundStyle(.tertiary)
+                            Image(systemName: PS.batterySymbol(percent: pct, isCharging: isCharging))
+                                .font(.caption2)
+                                .foregroundStyle(PS.batteryTint(percent: pct, isCharging: isCharging))
+                            Text("\(pct)%")
+                                .monospacedDigit()
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                } else {
+                    Text("Nicht verbunden")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
     }
 }

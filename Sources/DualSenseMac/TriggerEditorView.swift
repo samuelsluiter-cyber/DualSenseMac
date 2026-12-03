@@ -209,6 +209,8 @@ struct TriggerCurveVisualizer: View {
     let livePosition: Double
     let accent: Color
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
@@ -231,7 +233,7 @@ struct TriggerCurveVisualizer: View {
                 // Live trigger position indicator line
                 if livePosition > 0.01 {
                     Rectangle()
-                        .fill(Color.white)
+                        .fill(colorScheme == .dark ? Color.white : accent)
                         .frame(width: 2.5, height: geo.size.height - 4)
                         .shadow(color: accent, radius: 4)
                         .offset(x: max(4, min(geo.size.width - 6, geo.size.width * livePosition)))

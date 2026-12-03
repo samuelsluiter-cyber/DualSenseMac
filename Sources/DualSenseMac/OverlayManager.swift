@@ -38,6 +38,7 @@ final class OverlayModel {
     // Grids (quick menu / game hub)
     var gridIndex = 0
     var quickTiles: [QuickMenuTile] = []
+    var quickMenuNow: Date = Date()
     var games: [GameLibraryScanner.GameEntry] = []
     var gamesLoading = false
     let gridColumns = 5
@@ -103,6 +104,7 @@ final class OverlayManager {
     private var toastPanel: NSPanel?
     private var toastHost: NSHostingController<ToastView>?
     private var toastWorkItem: DispatchWorkItem?
+    private var quickMenuClockTask: Task<Void, Never>?
 
     private func makePanel<Content: View>(_ content: Content) -> NSPanel {
         let panel = NSPanel(
@@ -138,6 +140,7 @@ final class OverlayManager {
             return false
         }
         model.screen = screen
+        syncQuickMenuClock(active: screen == .quickMenu)
         if mainPanel == nil {
             let host = NSHostingController(rootView: OverlayRootView(model: model))
             mainHost = host
@@ -187,11 +190,29 @@ final class OverlayManager {
     }
 
     func hide() {
+        syncQuickMenuClock(active: false)
         model.screen = .none
         model.radialSelectedIndex = nil
         model.kbCurrentWord = ""
         model.kbSuggestions = []
         mainPanel?.orderOut(nil)
+    }
+
+    private func syncQuickMenuClock(active: Bool) {
+        if active {
+            model.quickMenuNow = Date()
+            guard quickMenuClockTask == nil else { return }
+            quickMenuClockTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(15))
+                    guard !Task.isCancelled, let self, self.model.screen == .quickMenu else { break }
+                    self.model.quickMenuNow = Date()
+                }
+            }
+        } else {
+            quickMenuClockTask?.cancel()
+            quickMenuClockTask = nil
+        }
     }
 
     func toast(_ text: String, symbol: String = "gamecontroller.fill", duration: TimeInterval = 1.4) {
@@ -659,12 +680,10 @@ struct QuickMenuView: View {
             symbol: "square.grid.2x2.fill",
             width: cardWidth
         ) {
-            TimelineView(.periodic(from: .now, by: 15)) { context in
-                Text(context.date, format: .dateTime.hour().minute())
-                    .font(.system(.title3, design: .rounded).weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.9))
-            }
+            Text(model.quickMenuNow, format: .dateTime.hour().minute())
+                .font(.system(.title3, design: .rounded).weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.9))
         } content: {
             LazyVGrid(
                 columns: Array(repeating: GridItem(.fixed(132), spacing: 14), count: columnCount),
@@ -1044,13 +1063,13 @@ struct RadialWheelView: View {
                     if isHoldMode {
                         Text("Loslassen")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(PS.blue)
+                            .foregroundStyle(PS.cross)
                     } else {
                         HStack(spacing: 4) {
                             ButtonGlyph(button: .cross, size: .compact)
                             Text("Ausführen")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(PS.blue)
+                                .foregroundStyle(PS.cross)
                         }
                     }
                 }

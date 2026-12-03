@@ -1012,4 +1012,53 @@ struct DesktopControlTests {
         #expect(migratedV2.binding(for: .l2).tap == .copy) // eigene Belegung bleibt
         #expect(migratedV2.binding(for: .r3).hold == .radialMenu)
     }
+
+    @Test("ActionTrigger-Ermittlung liest aktuelle Belegungen für Overlays statt harter Codes")
+    func actionTriggerDiscovery() {
+        var settings = DesktopControlSettings()
+
+        // Standardbelegungen der 4 Overlays
+        #expect(settings.triggers(for: .radialMenu) == [.init(button: .r3, kind: .hold)])
+        #expect(settings.triggers(for: .quickMenu) == [.init(button: .ps, kind: .layer)])
+        #expect(settings.triggers(for: .onScreenKeyboard) == [.init(button: .triangle, kind: .tap)])
+        #expect(settings.triggers(for: .gameHub).isEmpty)
+        #expect(settings.isInRadialMenu(.gameHub))
+        #expect(settings.triggers(for: .none).isEmpty)
+
+        // Umbelegung: Spiele-Hub auf Options (L1-Ebene) & Radial-Menü zusätzlich auf L1-Tap
+        var options = settings.binding(for: .options)
+        options.layer = .gameHub
+        settings.setBinding(options)
+        #expect(settings.triggers(for: .gameHub) == [.init(button: .options, kind: .layer)])
+
+        // L1 ignoriert Hold/Layer-Slots (weil L1 selbst Ebenen-Taste ist), Tap zählt weiterhin
+        var l1 = settings.binding(for: desktopLayerButton)
+        l1.tap = .quickMenu
+        l1.hold = .gameHub
+        l1.layer = .gameHub
+        settings.setBinding(l1)
+        #expect(settings.triggers(for: .quickMenu) == [
+            .init(button: .l1, kind: .tap),
+            .init(button: .ps, kind: .layer)
+        ])
+        #expect(settings.triggers(for: .gameHub) == [.init(button: .options, kind: .layer)])
+    }
+
+    @Test("ControllerButton.accessibilityName liefert sprechende deutsche Labels ohne Sonderzeichen-Glyphen")
+    func controllerButtonAccessibilityNames() {
+        #expect(ControllerButton.cross.accessibilityName == "Kreuz")
+        #expect(ControllerButton.circle.accessibilityName == "Kreis")
+        #expect(ControllerButton.square.accessibilityName == "Quadrat")
+        #expect(ControllerButton.triangle.accessibilityName == "Dreieck")
+        #expect(ControllerButton.ps.accessibilityName == "PS-Taste")
+
+        let forbiddenSymbols: [Character] = ["✕", "○", "□", "△", "↑", "↓", "←", "→"]
+        for button in ControllerButton.allCases {
+            let label = button.accessibilityName
+            #expect(!label.isEmpty)
+            for sym in forbiddenSymbols {
+                #expect(!label.contains(sym), "\(button.rawValue) enthält Rohsymbol \(sym)")
+            }
+        }
+    }
 }

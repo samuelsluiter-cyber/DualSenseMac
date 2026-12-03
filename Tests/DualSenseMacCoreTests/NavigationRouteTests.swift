@@ -33,4 +33,34 @@ struct NavigationRouteTests {
             }
         }
     }
+
+    @Test("Schnellzugriff-Route sitzt in Mac-Steuerung direkt nach Tastenbelegung und alte RawValues bleiben gültig")
+    func quickAccessPlacementAndLegacyRawValues() {
+        #expect(NavigationRoute.quickAccess.group == .macControl)
+        #expect(NavigationRoute.quickAccess.title == "Schnellzugriff")
+        #expect(NavigationRoute.quickAccess.symbolName == "circle.grid.cross.fill")
+
+        let macRoutes = NavigationRoute.Group.macControl.routes
+        let keyMappingIndex = macRoutes.firstIndex(of: .keyMapping)
+        let quickAccessIndex = macRoutes.firstIndex(of: .quickAccess)
+        #expect(keyMappingIndex != nil)
+        #expect(quickAccessIndex == keyMappingIndex.map { $0 + 1 })
+
+        // Bereits gespeicherte Route-Werte aus früheren Versionen bleiben alle auflösbar
+        let persistedLegacyValues: [(String, NavigationRoute)] = [
+            ("overview", .overview),
+            ("mouseScroll", .mouseScroll),
+            ("keyMapping", .keyMapping),
+            ("voice", .voice),
+            ("macros", .macros),
+            ("triggersLight", .triggersLight),
+            ("hapticsAudio", .hapticsAudio),
+            ("gameMode", .gameMode),
+            ("wineMods", .wineMods),
+            ("general", .general)
+        ]
+        for (raw, expected) in persistedLegacyValues {
+            #expect(NavigationRoute.resolve(raw) == expected)
+        }
+    }
 }
