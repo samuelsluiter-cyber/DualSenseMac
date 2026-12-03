@@ -105,6 +105,8 @@ final class DesktopControlEngine {
     private var pressStart: [ControllerButton: TimeInterval] = [:]
     private var holdFired: Set<ControllerButton> = []
     private var consumed = ButtonConsumedTracker()
+    /// L2 + R2 chord fired (Return) – trigger scrolling stays muted until both triggers are released.
+    private var triggerChordActive = false
     private var activeMomentary: [ControllerButton: DesktopAction] = [:]
     private var repeatAction: [ControllerButton: DesktopAction] = [:]
     private var nextRepeat: [ControllerButton: TimeInterval] = [:]
@@ -613,6 +615,7 @@ final class DesktopControlEngine {
             return
         }
 
+        handleTriggerChord(snap: snap)
         handleButtons(snap: snap, justPressed: justPressed, justReleased: justReleased, now: now)
         guard mode == .desktop, overlays.model.screen == .none else { return }
         handleSticks(snap: snap, now: now, dt: dt)
@@ -1170,7 +1173,7 @@ final class DesktopControlEngine {
         // Target velocity in px/s – the SmoothScroller turns it into evenly paced trackpad events
         var vy = curved.y * settings.scrollSpeed
         var vx = -curved.x * settings.scrollSpeed
-        for (button, value) in [(ControllerButton.l2, snap.l2), (.r2, snap.r2)] {
+        for (button, value) in [(ControllerButton.l2, snap.l2), (.r2, snap.r2)] where !triggerChordActive {
             let speed = StickMath.triggerScrollSpeed(value: value, maxSpeed: settings.triggerScrollSpeed)
             switch effectiveBinding(for: button).tap {
             case .analogScrollUp: vy += speed
@@ -1184,6 +1187,26 @@ final class DesktopControlEngine {
             scroller.setTarget(x: vx, y: vy)
             lastScrollTarget = (vx, vy)
         }
+    }
+
+    /// L2 + R2 together = Return. Only when both triggers scroll analog (so remapped triggers keep working),
+    /// not while L1 (layer: zoom) is held. Fires once per chord; scrolling stays off until both are released.
+    private func handleTriggerChord(snap: GamepadSnapshot) {
+        let l2Down = snap.pressed.contains(.l2), r2Down = snap.pressed.contains(.r2)
+        if triggerChordActive {
+            if !l2Down && !r2Down { triggerChordActive = false }
+            return
+        }
+        guard settings.triggerChordEnter, l2Down, r2Down,
+              !snap.pressed.contains(desktopLayerButton) else { return }
+        let analog: Set<DesktopAction> = [.analogScrollUp, .analogScrollDown]
+        guard analog.contains(effectiveBinding(for: .l2).tap), analog.contains(effectiveBinding(for: .r2).tap) else { return }
+        triggerChordActive = true
+        consumed.markConsumed([.l2, .r2])
+        scroller.stop()
+        lastScrollTarget = (0, 0)
+        synth.press(KeyCodes.returnKey)
+        haptic()
     }
 
     // MARK: Touchpad

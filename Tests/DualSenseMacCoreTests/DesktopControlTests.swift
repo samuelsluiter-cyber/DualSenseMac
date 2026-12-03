@@ -1062,3 +1062,21 @@ struct DesktopControlTests {
         }
     }
 }
+
+@Test func triggerChordEnterDefaultsOnAndSurvivesOldJSON() throws {
+    #expect(DesktopControlSettings().triggerChordEnter == true)
+    // Settings saved before the option existed load with the chord enabled
+    let old = try JSONEncoder().encode(DesktopControlSettings())
+    var dict = try #require(try JSONSerialization.jsonObject(with: old) as? [String: Any])
+    dict.removeValue(forKey: "triggerChordEnter")
+    let data = try JSONSerialization.data(withJSONObject: dict)
+    let decoded = try JSONDecoder().decode(DesktopControlSettings.self, from: data)
+    #expect(decoded.triggerChordEnter == true)
+    // Turning it off round-trips
+    var off = DesktopControlSettings(); off.triggerChordEnter = false
+    let back = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(off))
+    #expect(back.triggerChordEnter == false)
+    // Cheat sheet mentions the chord with default L2/R2 scrolling
+    let sheet = CheatSheetPresentation.build(settings: DesktopControlSettings(), frontmostBundleID: nil)
+    #expect(String(describing: sheet).contains("L2 + R2 zusammen: Enter"))
+}

@@ -108,6 +108,14 @@ struct MouseScrollPageView: View {
                     range: 100...2000,
                     format: { "\(Int($0)) px/s" }
                 )
+                Toggle(isOn: bind(\.triggerChordEnter)) {
+                    HStack(spacing: 6) {
+                        ButtonGlyph(button: .l2)
+                        Text("+")
+                        ButtonGlyph(button: .r2)
+                        Text("gleichzeitig = Enter")
+                    }
+                }
                 SettingsSliderRow(
                     title: "Touchpad-Empfindlichkeit",
                     value: bind(\.touchpadSensitivity),
