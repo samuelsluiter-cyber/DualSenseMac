@@ -122,11 +122,25 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     /// result (or error) to the file and quits. Used to verify speech input without touching the controller.
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
+        if let idx = args.firstIndex(of: "--transcribe-selftest"), args.count > idx + 2 {
+            let wav = URL(fileURLWithPath: args[idx + 1]), out = URL(fileURLWithPath: args[idx + 2])
+            Task { @MainActor in
+                let settings = DesktopSettingsPersistence.load()
+                let voice = VoiceInputService()
+                let data = (try? Data(contentsOf: wav)) ?? Data()
+                let report = await voice.selfTestTranscribe(wavData: data, language: settings.voiceLanguage, prompt: settings.voicePrompt)
+                voice.shutdown()
+                try? report.write(to: out, atomically: true, encoding: .utf8)
+                NSApp.terminate(nil)
+            }
+            return
+        }
         guard let idx = args.firstIndex(of: "--voice-selftest"), args.count > idx + 1 else { return }
         let out = URL(fileURLWithPath: args[idx + 1])
         Task { @MainActor in
             let settings = DesktopSettingsPersistence.load()
             let voice = VoiceInputService()
+            defer { voice.shutdown() }
             var report = "device=\(settings.voiceInputDeviceUID.isEmpty ? "default" : settings.voiceInputDeviceUID)\n"
             report += "micStatus=\(AVCaptureDevice.authorizationStatus(for: .audio).rawValue)\n"
             try? report.write(to: out, atomically: true, encoding: .utf8)
@@ -135,7 +149,12 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
                 report += "recording\n"
                 try? report.write(to: out, atomically: true, encoding: .utf8)
                 try? await Task.sleep(for: .seconds(3))
-                let text = try await voice.stopAndTranscribe(language: settings.voiceLanguage, modelPath: settings.voiceModelPath, prompt: settings.voicePrompt)
+                let text = try await voice.stopAndTranscribe(
+                    language: settings.voiceLanguage,
+                    modelPath: settings.voiceModelPath,
+                    prompt: settings.voicePrompt,
+                    fastMode: settings.voiceFastMode
+                )
                 report += "ok text=\(text)\n"
             } catch {
                 report += "error=\(error.localizedDescription)\n"

@@ -2,10 +2,11 @@ import Foundation
 import AVFoundation
 import CoreAudio
 import AudioToolbox
+import Darwin
 import DualSenseMacCore
 
 /// Push-to-talk speech input that runs fully on-device with whisper.cpp (no Apple dictation, no cloud).
-/// Records the microphone as 16 kHz mono WAV, transcribes with `whisper-cli`, returns plain text.
+/// Records the microphone as 16 kHz mono WAV, transcribes via local `whisper-server` (fast mode) or `whisper-cli`, returns plain text.
 @MainActor
 final class VoiceInputService {
     enum State: Equatable {
@@ -17,21 +18,26 @@ final class VoiceInputService {
     private(set) var state: State = .idle
     /// Smoothed input level 0...1 while recording (for the HUD).
     private(set) var level: Float = 0
-    /// Loudest level seen in the current recording – used to skip Whisper on pure silence
-    /// (it would otherwise hallucinate phrases like „Vielen Dank.“).
+    /// Loudest level seen in the current recording (for diagnostics).
     private(set) var peakLevel: Float = 0
 
     private var recorder: QueueRecorder?
     private var recordingURL: URL?
     private var startedAt: TimeInterval = 0
     private var levelTimer: Timer?
+    private let serverManager = WhisperServerManager()
 
     // MARK: Discovery
 
     static let cliCandidates = ["/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli", "/opt/homebrew/bin/whisper-cpp"]
+    static let serverCandidates = ["/opt/homebrew/bin/whisper-server", "/usr/local/bin/whisper-server"]
 
     static var cliPath: String? {
         cliCandidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    static var serverPath: String? {
+        serverCandidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     /// Folders searched for ggml Whisper models (best model wins).
@@ -53,7 +59,7 @@ final class VoiceInputService {
         var found: [String] = []
         for dir in modelSearchDirs {
             guard let items = try? fm.contentsOfDirectory(atPath: dir.path) else { continue }
-            for item in items where item.hasPrefix("ggml-") && item.hasSuffix(".bin") && !item.contains("silero") {
+            for item in items where item.hasPrefix("ggml-") && item.hasSuffix(".bin") && !item.lowercased().contains("silero") {
                 found.append(dir.appendingPathComponent(item).path)
             }
         }
@@ -63,6 +69,19 @@ final class VoiceInputService {
             let rb = ranking.firstIndex { b.contains($0) } ?? 99
             return ra < rb
         }
+    }
+
+    /// Finds an optional Silero VAD model (`ggml-silero*.bin`) in the known model directories.
+    static func findVADModel() -> String? {
+        let fm = FileManager.default
+        for dir in modelSearchDirs {
+            guard let items = try? fm.contentsOfDirectory(atPath: dir.path) else { continue }
+            if let match = items.sorted().first(where: { $0.lowercased().hasPrefix("ggml-silero") && $0.lowercased().hasSuffix(".bin") }) {
+                let path = dir.appendingPathComponent(match).path
+                if fm.fileExists(atPath: path) { return path }
+            }
+        }
+        return nil
     }
 
     static var defaultModelDownloadURL: URL {
@@ -120,7 +139,7 @@ final class VoiceInputService {
     }
 
     /// Stops recording and returns the transcript (empty if nothing was said).
-    func stopAndTranscribe(language: String, modelPath: String?, prompt: String) async throws -> String {
+    func stopAndTranscribe(language: String, modelPath: String?, prompt: String, fastMode: Bool = true) async throws -> String {
         guard state == .recording, let url = recordingURL, let recorder else { return "" }
         defer {
             state = .idle
@@ -137,40 +156,103 @@ final class VoiceInputService {
         let rawPeakSample = VoiceAudioDSP.peakAmplitude(int16PCM: result.pcm)
         let convNote = result.converterError != 0 ? " · ConverterError \(result.converterError)" : ""
 
-        guard VoiceAudioDSP.shouldAcceptRecording(
-            duration: duration,
-            rawPeakRMS: rawPeakRMS,
-            minDuration: 0.35,
-            silenceThreshold: Self.silenceThreshold
-        ) else {
+        let activity = VoiceAudioDSP.analyzeSpeechActivity(
+            int16PCM: result.pcm,
+            sampleRate: result.sampleRate
+        )
+
+        guard duration >= 0.30, activity.hasSpeech else {
             DiagLog.write(
-                "Aufnahme verworfen · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Roh-Peak-RMS: \(String(format: "%.4f", rawPeakRMS)) (Schwelle \(Self.silenceThreshold)) · Roh-Peak: \(String(format: "%.4f", rawPeakSample))\(convNote)"
+                "Aufnahme verworfen · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Sprach-Frames: \(activity.speechFrames)/\(activity.totalFrames) (\(Int((activity.speechDuration * 1000).rounded())) ms) · Rauschboden-RMS: \(String(format: "%.4f", activity.noiseFloorRMS)) · Schwelle: \(String(format: "%.4f", activity.speechThresholdRMS)) · Peak-Frame-RMS: \(String(format: "%.4f", activity.peakFrameRMS)) · Roh-Peak: \(String(format: "%.4f", rawPeakSample))\(convNote)"
             )
             return ""
         }
 
         let normalized = VoiceAudioDSP.normalizeInt16PCM(result.pcm, targetPeak: 0.5, maxGain: 20.0)
         DiagLog.write(
-            "Aufnahme bereit · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Roh-Peak-RMS: \(String(format: "%.4f", rawPeakRMS)) · Roh-Peak: \(String(format: "%.4f", normalized.rawPeak)) · Verstärkung: \(String(format: "%.1f", normalized.gain))×\(convNote)"
+            "Aufnahme bereit · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Sprach-Frames: \(activity.speechFrames)/\(activity.totalFrames) (\(Int((activity.speechDuration * 1000).rounded())) ms) · Rauschboden-RMS: \(String(format: "%.4f", activity.noiseFloorRMS)) · Peak-Frame-RMS: \(String(format: "%.4f", activity.peakFrameRMS)) · Roh-Peak: \(String(format: "%.4f", normalized.rawPeak)) · Verstärkung: \(String(format: "%.1f", normalized.gain))×\(convNote)"
         )
 
-        try QueueRecorder.writeWAV(pcm: normalized.pcm, sampleRate: result.sampleRate, to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        guard let cli = Self.cliPath else { throw VoiceError.noWhisper }
+        let wavData = QueueRecorder.makeWAVData(pcm: normalized.pcm, sampleRate: result.sampleRate)
         guard let model = (modelPath?.isEmpty == false ? modelPath : nil) ?? Self.findModel(),
               FileManager.default.fileExists(atPath: model) else {
             throw VoiceError.noModel
         }
+        let vadModel = Self.findVADModel()
 
         state = .transcribing
-        var args = ["-m", model, "-f", url.path, "-l", language, "-nt", "-np", "-t", "8"]
-        if !prompt.isEmpty { args += ["--prompt", prompt] }
+        let transcribeStarted = ProcessInfo.processInfo.systemUptime
+
+        // Fast mode: try persistent local whisper-server on 127.0.0.1 first, then automatically fall back to whisper-cli on any error.
+        if fastMode, let serverBin = Self.serverPath {
+            do {
+                let raw = try await serverManager.transcribe(
+                    wavData: wavData,
+                    serverPath: serverBin,
+                    modelPath: model,
+                    vadModelPath: vadModel,
+                    language: language,
+                    prompt: prompt
+                )
+                let elapsed = ProcessInfo.processInfo.systemUptime - transcribeStarted
+                DiagLog.write("Transkribiert via whisper-server in \(String(format: "%.2f", elapsed)) s\(vadModel != nil ? " (VAD)" : "")")
+                return Self.clean(raw)
+            } catch {
+                DiagLog.write("whisper-server fehlgeschlagen (\(error.localizedDescription)) → Fallback auf whisper-cli")
+            }
+        }
+
+        guard let cli = Self.cliPath else { throw VoiceError.noWhisper }
+        try wavData.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let args = WhisperCommandBuilder.cliArguments(
+            modelPath: model,
+            wavPath: url.path,
+            language: language,
+            prompt: prompt,
+            vadModelPath: vadModel
+        )
         let raw = try await Self.run(cli, args, timeout: 90)
+        let elapsed = ProcessInfo.processInfo.systemUptime - transcribeStarted
+        DiagLog.write("Transkribiert via whisper-cli in \(String(format: "%.2f", elapsed)) s\(vadModel != nil ? " (VAD)" : "")")
         return Self.clean(raw)
     }
 
-    /// RMS below this for the whole recording = nobody spoke.
+    /// Diagnostics: transcribes a WAV file 2× via whisper-server (cold + warm) and 1× via whisper-cli.
+    func selfTestTranscribe(wavData: Data, language: String, prompt: String) async -> String {
+        var report = ""
+        guard let model = Self.findModel() else { return "kein Modell\n" }
+        if let serverBin = Self.serverPath {
+            for label in ["server-kalt", "server-warm"] {
+                let t0 = ProcessInfo.processInfo.systemUptime
+                do {
+                    let raw = try await serverManager.transcribe(wavData: wavData, serverPath: serverBin, modelPath: model,
+                                                                 vadModelPath: Self.findVADModel(), language: language, prompt: prompt)
+                    report += String(format: "%@ %.2fs: %@\n", label, ProcessInfo.processInfo.systemUptime - t0, Self.clean(raw))
+                } catch {
+                    report += "\(label) FEHLER: \(error.localizedDescription)\n"
+                }
+            }
+        }
+        if let cli = Self.cliPath {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("dsm-selftest-\(UUID().uuidString).wav")
+            try? wavData.write(to: url)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let t0 = ProcessInfo.processInfo.systemUptime
+            let args = WhisperCommandBuilder.cliArguments(modelPath: model, wavPath: url.path, language: language,
+                                                          prompt: prompt, vadModelPath: Self.findVADModel())
+            do {
+                let raw = try await Self.run(cli, args, timeout: 90)
+                report += String(format: "cli %.2fs: %@\n", ProcessInfo.processInfo.systemUptime - t0, Self.clean(raw))
+            } catch {
+                report += "cli FEHLER: \(error.localizedDescription)\n"
+            }
+        }
+        return report
+    }
+
+    /// RMS below this for the whole recording = nobody spoke (kept for reference / legacy diagnostics).
     static let silenceThreshold: Float = 0.0015
 
     func cancel() {
@@ -183,24 +265,22 @@ final class VoiceInputService {
         state = .idle
     }
 
+    /// Stops the background whisper-server immediately to free RAM (safe during app shutdown).
+    func stopServer() {
+        if serverManager.terminateImmediately() {
+            DiagLog.write("whisper-server beendet (manuell / App-Ende)")
+        }
+    }
+
+    /// Cancels any active recording and terminates any running whisper-server synchronously.
+    func shutdown() {
+        cancel()
+        stopServer()
+    }
+
     /// Removes whisper's silence hallucinations and normalizes whitespace.
     nonisolated static func clean(_ raw: String) -> String {
-        var text = raw
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        let junk = ["[BLANK_AUDIO]", "[ Silence ]", "(Musik)", "[Musik]", "*Musik*", "Untertitel im Auftrag des ZDF", "Untertitel der Amara.org-Community", "Vielen Dank fürs Zuschauen", "Untertitelung des ZDF"]
-        for j in junk { text = text.replacingOccurrences(of: j, with: "") }
-        while text.contains("  ") { text = text.replacingOccurrences(of: "  ", with: " ") }
-        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Whisper's classic silence hallucinations – drop them when they are the *whole* transcript
-        let bare = text.lowercased().trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
-        let hallucinations: Set<String> = [
-            "vielen dank", "danke", "danke schön", "dankeschön", "tschüss", "bis zum nächsten mal",
-            "vielen dank fürs zuschauen", "danke fürs zuschauen", "untertitel", "thank you", "thanks for watching", "you"
-        ]
-        return hallucinations.contains(bare) ? "" : text
+        VoiceTranscriptFilter.clean(raw)
     }
 
     nonisolated static func run(_ path: String, _ args: [String], timeout: TimeInterval) async throws -> String {
@@ -522,7 +602,7 @@ final class QueueRecorder: @unchecked Sendable {
         return "OSStatus \(status)"
     }
 
-    static func writeWAV(pcm: Data, sampleRate: Int, to url: URL) throws {
+    static func makeWAVData(pcm: Data, sampleRate: Int) -> Data {
         var header = Data()
         func append<T: FixedWidthInteger>(_ value: T) { var v = value.littleEndian; header.append(Data(bytes: &v, count: MemoryLayout<T>.size)) }
         header.append(contentsOf: Array("RIFF".utf8)); append(UInt32(36 + pcm.count))
@@ -530,7 +610,286 @@ final class QueueRecorder: @unchecked Sendable {
         append(UInt32(16)); append(UInt16(1)); append(UInt16(1)); append(UInt32(sampleRate))
         append(UInt32(sampleRate * 2)); append(UInt16(2)); append(UInt16(16))
         header.append(contentsOf: Array("data".utf8)); append(UInt32(pcm.count))
-        try (header + pcm).write(to: url)
+        return header + pcm
+    }
+
+    static func writeWAV(pcm: Data, sampleRate: Int, to url: URL) throws {
+        try makeWAVData(pcm: pcm, sampleRate: sampleRate).write(to: url)
+    }
+}
+
+// MARK: - Local whisper-server Manager (127.0.0.1 only)
+
+/// Runs a local `whisper-server` child process on `127.0.0.1` so the Whisper model stays warm in RAM.
+/// Automatically stops after 10 minutes of inactivity and terminates synchronously on app shutdown.
+private actor WhisperServerManager {
+    enum ServerError: LocalizedError {
+        case portAllocationFailed
+        case exitedDuringStartup(Int32)
+        case startupTimeout
+        case httpStatus(Int)
+        case invalidResponse
+
+        var errorDescription: String? {
+            switch self {
+            case .portAllocationFailed: return "Kein freier lokaler Port verfügbar"
+            case .exitedDuringStartup(let code): return "whisper-server beim Start beendet (Code \(code))"
+            case .startupTimeout: return "whisper-server hat nicht rechtzeitig geantwortet"
+            case .httpStatus(let code): return "whisper-server HTTP-Fehler \(code)"
+            case .invalidResponse: return "Ungültige Antwort von whisper-server"
+            }
+        }
+    }
+
+    private struct RunningConfig: Equatable {
+        let serverPath: String
+        let modelPath: String
+        let vadModelPath: String?
+        let port: UInt16
+    }
+
+    private static let idleTimeout: Duration = .seconds(600) // 10 minutes
+
+    private let processBox = LockedProcessBox()
+    private var runningConfig: RunningConfig?
+    private var generation: UInt64 = 0
+    private var idleTask: Task<Void, Never>?
+    private let session: URLSession
+
+    init() {
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = [:] // Never proxy 127.0.0.1
+        config.waitsForConnectivity = false
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 90
+        self.session = URLSession(configuration: config)
+    }
+
+    deinit {
+        idleTask?.cancel()
+        processBox.terminateIfRunning()
+    }
+
+    /// Synchronously terminates the running server process (safe from `applicationWillTerminate`).
+    @discardableResult
+    nonisolated func terminateImmediately() -> Bool {
+        processBox.terminateIfRunning()
+    }
+
+    func transcribe(
+        wavData: Data,
+        serverPath: String,
+        modelPath: String,
+        vadModelPath: String?,
+        language: String,
+        prompt: String
+    ) async throws -> String {
+        idleTask?.cancel()
+        idleTask = nil
+
+        let port = try await ensureRunning(
+            serverPath: serverPath,
+            modelPath: modelPath,
+            vadModelPath: vadModelPath
+        )
+
+        defer {
+            if processBox.isRunning {
+                armIdleTimer()
+            }
+        }
+
+        let boundary = "DualSenseMac-\(UUID().uuidString)"
+        let body = WhisperHTTPProtocol.buildMultipartBody(
+            wavData: wavData,
+            language: language,
+            prompt: prompt,
+            boundary: boundary
+        )
+
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/inference")!)
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        request.timeoutInterval = 60
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw ServerError.invalidResponse
+            }
+            guard http.statusCode == 200 else {
+                throw ServerError.httpStatus(http.statusCode)
+            }
+            return try WhisperHTTPProtocol.parseInferenceResponse(data)
+        } catch {
+            // Reset unhealthy server so the next attempt can start cleanly (and caller falls back to whisper-cli).
+            stopRunningProcess(reason: "Fehler bei Anfrage")
+            throw error
+        }
+    }
+
+    private func ensureRunning(
+        serverPath: String,
+        modelPath: String,
+        vadModelPath: String?
+    ) async throws -> UInt16 {
+        if let current = runningConfig,
+           current.serverPath == serverPath,
+           current.modelPath == modelPath,
+           current.vadModelPath == vadModelPath,
+           processBox.isRunning {
+            return current.port
+        }
+
+        stopRunningProcess(reason: "Neustart")
+
+        guard let port = LocalPortFinder.findFreeLoopbackPort() else {
+            throw ServerError.portAllocationFailed
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: serverPath)
+        process.arguments = WhisperCommandBuilder.serverArguments(
+            modelPath: modelPath,
+            port: port,
+            vadModelPath: vadModelPath
+        )
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+
+        let box = processBox
+        process.terminationHandler = { p in
+            box.clearIfMatches(p)
+        }
+
+        try process.run()
+        processBox.set(process)
+        generation &+= 1
+        let config = RunningConfig(serverPath: serverPath, modelPath: modelPath, vadModelPath: vadModelPath, port: port)
+        runningConfig = config
+
+        let healthURL = URL(string: "http://127.0.0.1:\(port)/health")!
+        let deadline = ContinuousClock.now + .seconds(25)
+        while ContinuousClock.now < deadline {
+            if !process.isRunning {
+                stopRunningProcess(reason: "vorzeitig beendet")
+                throw ServerError.exitedDuringStartup(process.terminationStatus)
+            }
+            var req = URLRequest(url: healthURL)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 1.5
+            if let (_, resp) = try? await session.data(for: req),
+               let http = resp as? HTTPURLResponse,
+               http.statusCode == 200 {
+                DiagLog.write("whisper-server gestartet auf 127.0.0.1:\(port) · Modell: \((modelPath as NSString).lastPathComponent)")
+                return port
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+
+        stopRunningProcess(reason: "Start-Timeout")
+        throw ServerError.startupTimeout
+    }
+
+    private func armIdleTimer() {
+        idleTask?.cancel()
+        let expectedGeneration = generation
+        idleTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.idleTimeout)
+            guard !Task.isCancelled, let self else { return }
+            await self.stopIfGenerationMatches(expectedGeneration, reason: "10 Min. Inaktivität (RAM freigegeben)")
+        }
+    }
+
+    private func stopIfGenerationMatches(_ expectedGeneration: UInt64, reason: String) {
+        guard generation == expectedGeneration else { return }
+        stopRunningProcess(reason: reason)
+    }
+
+    private func stopRunningProcess(reason: String) {
+        idleTask?.cancel()
+        idleTask = nil
+        let hadProcess = processBox.terminateIfRunning()
+        if hadProcess {
+            DiagLog.write("whisper-server beendet (\(reason))")
+        }
+        runningConfig = nil
+    }
+}
+
+private final class LockedProcessBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+
+    var isRunning: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return process?.isRunning ?? false
+    }
+
+    func set(_ newProcess: Process) {
+        lock.lock()
+        let old = process
+        process = newProcess
+        lock.unlock()
+        if let old, old.isRunning {
+            old.terminate()
+        }
+    }
+
+    func clearIfMatches(_ finished: Process) {
+        lock.lock()
+        if process === finished {
+            process = nil
+        }
+        lock.unlock()
+    }
+
+    @discardableResult
+    func terminateIfRunning() -> Bool {
+        lock.lock()
+        let current = process
+        process = nil
+        lock.unlock()
+        guard let current else { return false }
+        let wasRunning = current.isRunning
+        if wasRunning {
+            current.terminate()
+        }
+        return wasRunning
+    }
+}
+
+private enum LocalPortFinder {
+    /// Binds an ephemeral IPv4 socket on `127.0.0.1:0` to obtain a free port from macOS, then closes it.
+    static func findFreeLoopbackPort() -> UInt16? {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { Darwin.close(fd) }
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr = in_addr(s_addr: UInt32(INADDR_LOOPBACK).bigEndian)
+
+        let bindResult = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.bind(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bindResult == 0 else { return nil }
+
+        var bound = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let nameResult = withUnsafeMutablePointer(to: &bound) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.getsockname(fd, sa, &len)
+            }
+        }
+        guard nameResult == 0 else { return nil }
+        let port = UInt16(bigEndian: bound.sin_port)
+        return port > 0 ? port : nil
     }
 }
 

@@ -150,4 +150,387 @@ public enum VoiceAudioDSP {
         }
         return NormalizationResult(pcm: output, sampleCount: count, rawPeak: rawPeak, gain: gain)
     }
+
+    // MARK: - Frame-Based Speech / Silence Detection
+
+    public struct SpeechActivityAnalysis: Equatable, Sendable {
+        public let totalFrames: Int
+        public let speechFrames: Int
+        public let frameDuration: TimeInterval
+        public let noiseFloorRMS: Float
+        public let speechThresholdRMS: Float
+        public let peakFrameRMS: Float
+        public let hasSpeech: Bool
+
+        public var totalDuration: TimeInterval {
+            Double(totalFrames) * frameDuration
+        }
+
+        public var speechDuration: TimeInterval {
+            Double(speechFrames) * frameDuration
+        }
+    }
+
+    /// Detects whether signed 16-bit little-endian mono PCM contains actual speech before normalization/Whisper.
+    /// Computes RMS per 20 ms frame, estimates the noise floor via the 20th percentile, and counts frames that
+    /// clearly exceed both the noise floor (`noiseFloorRMS * noiseFloorMultiplier`) and `minAbsoluteRMS`.
+    /// Only accepts the recording when enough speech frames (default >= 250 ms) are present.
+    public static func analyzeSpeechActivity(
+        int16PCM data: Data,
+        sampleRate: Int = 16_000,
+        frameDurationMS: Int = 20,
+        noiseFloorPercentile: Double = 0.20,
+        noiseFloorMultiplier: Float = 2.5,
+        minAbsoluteRMS: Float = 0.005,
+        minSpeechDuration: TimeInterval = 0.25,
+        clearlyLoudRMS: Float = 0.03
+    ) -> SpeechActivityAnalysis {
+        guard sampleRate > 0, frameDurationMS > 0 else {
+            return SpeechActivityAnalysis(
+                totalFrames: 0,
+                speechFrames: 0,
+                frameDuration: 0,
+                noiseFloorRMS: 0,
+                speechThresholdRMS: minAbsoluteRMS,
+                peakFrameRMS: 0,
+                hasSpeech: false
+            )
+        }
+        let frameSize = max(1, (sampleRate * frameDurationMS) / 1000)
+        let frameDuration = Double(frameSize) / Double(sampleRate)
+        let totalSamples = data.count / 2
+        let totalFrames = totalSamples / frameSize
+        guard totalFrames > 0 else {
+            return SpeechActivityAnalysis(
+                totalFrames: 0,
+                speechFrames: 0,
+                frameDuration: frameDuration,
+                noiseFloorRMS: 0,
+                speechThresholdRMS: minAbsoluteRMS,
+                peakFrameRMS: 0,
+                hasSpeech: false
+            )
+        }
+
+        var frameRMS = [Float]()
+        frameRMS.reserveCapacity(totalFrames)
+        var peakFrameRMS: Float = 0
+
+        data.withUnsafeBytes { raw in
+            for frame in 0..<totalFrames {
+                let baseSample = frame * frameSize
+                var sumSq: Double = 0
+                for s in 0..<frameSize {
+                    let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: (baseSample + s) * 2, as: Int16.self))
+                    let norm = Double(sample) / 32768.0
+                    sumSq += norm * norm
+                }
+                let rms = Float((sumSq / Double(frameSize)).squareRoot())
+                frameRMS.append(rms)
+                if rms > peakFrameRMS { peakFrameRMS = rms }
+            }
+        }
+
+        let sorted = frameRMS.sorted()
+        let clampedPercentile = max(0.0, min(1.0, noiseFloorPercentile))
+        let pctIndex = Int((Double(sorted.count - 1) * clampedPercentile).rounded(.down))
+        let noiseFloorRMS = sorted[pctIndex]
+        // Continuous speech without pauses lifts the 20 % percentile into the speech range – frames that are
+        // clearly loud in absolute terms therefore always count as speech.
+        let speechThresholdRMS = min(max(minAbsoluteRMS, noiseFloorRMS * max(1.0, noiseFloorMultiplier)), max(clearlyLoudRMS, minAbsoluteRMS))
+
+        var speechFrames = 0
+        for rms in frameRMS where rms > speechThresholdRMS {
+            speechFrames += 1
+        }
+        let speechDuration = Double(speechFrames) * frameDuration
+        let hasSpeech = speechDuration + 1e-9 >= minSpeechDuration
+
+        return SpeechActivityAnalysis(
+            totalFrames: totalFrames,
+            speechFrames: speechFrames,
+            frameDuration: frameDuration,
+            noiseFloorRMS: noiseFloorRMS,
+            speechThresholdRMS: speechThresholdRMS,
+            peakFrameRMS: peakFrameRMS,
+            hasSpeech: hasSpeech
+        )
+    }
+}
+
+// MARK: - Whisper Transcript Hallucination Filter
+
+/// Cleans Whisper output and filters known silence hallucinations, subtitle boilerplate, and punctuation/number-only artifacts.
+public enum VoiceTranscriptFilter {
+    /// Non-speech tags enclosed in `[...]`, `(...)`, or `*...*` (case-insensitive).
+    private static let inlineTagPatterns: [String] = [
+        #"\[(?:\s*(?:blank_audio|silence|stille|musik|music|applaus|applause|lachen|laughter|inaudible|unverständlich|geräusch|rauschen|sound|no_speech)\s*)\]"#,
+        #"\((?:\s*(?:blank_audio|silence|stille|musik|music|applaus|applause|lachen|laughter|inaudible|unverständlich|geräusch|rauschen|sound|no_speech)\s*)\)"#,
+        #"\*(?:\s*(?:musik|music|applaus|applause|lachen|laughter|stille|silence)\s*)\*"#,
+        #"[♪♫]+"#
+    ]
+
+    /// Classic Whisper silence hallucinations when they form the entire transcript (lowercased, punctuation-stripped).
+    private static let exactHallucinations: Set<String> = [
+        // German
+        "vielen dank",
+        "danke",
+        "danke schön",
+        "dankeschön",
+        "vielen dank für ihre aufmerksamkeit",
+        "danke für ihre aufmerksamkeit",
+        "vielen dank fürs zuschauen",
+        "danke fürs zuschauen",
+        "vielen dank für's zuschauen",
+        "danke für's zuschauen",
+        "vielen dank für das zuschauen",
+        "vielen dank fürs zuhören",
+        "danke fürs zuhören",
+        "tschüss",
+        "bis zum nächsten mal",
+        "untertitel",
+        "untertitelung",
+        "musik",
+        "stille",
+        "applaus",
+        "copyright",
+        "amara.org",
+        "amara org",
+        "abonniert meinen kanal",
+        "abonnieren sie meinen kanal",
+        // English
+        "thank you",
+        "thank you very much",
+        "thank you so much",
+        "thanks",
+        "thanks for watching",
+        "thank you for watching",
+        "thanks for listening",
+        "thank you for listening",
+        "you",
+        "bye",
+        "bye bye",
+        "see you next time",
+        "music",
+        "silence",
+        "applause",
+        "subtitles",
+        "subtitling",
+        "please subscribe",
+        "subscribe to my channel",
+        "like and subscribe"
+    ]
+
+    /// Boilerplate substrings that Whisper emits from German/English broadcast & YouTube subtitle corpora.
+    private static let boilerplateSubstrings: [String] = [
+        "untertitel im auftrag",
+        "untertitelung des zdf",
+        "untertitelung:",
+        "untertitel der amara.org",
+        "untertitel von amara.org",
+        "amara.org",
+        "subtitles by the amara",
+        "subtitles by amara",
+        "subtitled by",
+        "captioned by",
+        "closed captions",
+        "vielen dank fürs zuschauen",
+        "danke fürs zuschauen",
+        "vielen dank für's zuschauen",
+        "danke für's zuschauen",
+        "thanks for watching",
+        "thank you for watching"
+    ]
+
+    /// Broadcaster / copyright boilerplate prefixes (e.g. "Copyright WDR 2020", "Untertitelung BR 2021").
+    private static let boilerplatePrefixPatterns: [String] = [
+        #"^copyright\b"#,
+        #"^©\s*"#,
+        #"^untertitelung\b"#,
+        #"^untertitel\s*[:\-–]"#,
+        #"^subtitles?\s*[:\-–]"#,
+        #"^(?:swr|wdr|zdf|ard|ndr|mdr|rbb|br|hr|orf|srf|arte)\s+\d{4}\b"#
+    ]
+
+    /// Cleans whitespace/tags and returns `""` if the transcript is a likely hallucination or has no letters.
+    public static func clean(_ raw: String) -> String {
+        var text = raw
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+
+        for pattern in inlineTagPatterns {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+                let range = NSRange(text.startIndex..., in: text)
+                text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: " ")
+            }
+        }
+
+        text = collapseSpaces(text)
+        guard !text.isEmpty else { return "" }
+
+        // Discard transcripts containing only digits, punctuation, symbols, or whitespace (e.g. ", 2020", "1.", "...").
+        let hasLetter = text.unicodeScalars.contains { CharacterSet.letters.contains($0) }
+        guard hasLetter else { return "" }
+
+        let trimChars = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines).union(.symbols)
+        let bare = collapseSpaces(text.lowercased().trimmingCharacters(in: trimChars))
+        guard !bare.isEmpty else { return "" }
+
+        if exactHallucinations.contains(bare) {
+            return ""
+        }
+
+        let lowered = text.lowercased()
+        for phrase in boilerplateSubstrings where lowered.contains(phrase) {
+            return ""
+        }
+
+        let wordCount = bare.split(whereSeparator: \.isWhitespace).count
+        if wordCount <= 8 {
+            for candidate in [lowered, bare] {
+                for pattern in boilerplatePrefixPatterns {
+                    if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+                        let range = NSRange(candidate.startIndex..., in: candidate)
+                        if regex.firstMatch(in: candidate, options: [], range: range) != nil {
+                            return ""
+                        }
+                    }
+                }
+            }
+        }
+
+        return text
+    }
+
+    private static func collapseSpaces(_ s: String) -> String {
+        var result = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        while result.contains("  ") {
+            result = result.replacingOccurrences(of: "  ", with: " ")
+        }
+        return result
+    }
+}
+
+// MARK: - Whisper CLI / Server Arguments & HTTP Helpers
+
+public enum WhisperCommandBuilder {
+    /// Slightly stricter than whisper.cpp's 0.60 default so silence/noise segments are rejected earlier.
+    public static let defaultNoSpeechThreshold = "0.50"
+
+    /// Builds `whisper-cli` arguments including `--suppress-nst`, `--no-speech-thold`, and optional Silero VAD.
+    public static func cliArguments(
+        modelPath: String,
+        wavPath: String,
+        language: String,
+        prompt: String,
+        vadModelPath: String? = nil,
+        threads: Int = 8,
+        noSpeechThreshold: String = defaultNoSpeechThreshold
+    ) -> [String] {
+        var args = [
+            "-m", modelPath,
+            "-f", wavPath,
+            "-l", language,
+            "-nt",
+            "-np",
+            "-t", String(max(1, threads)),
+            "--suppress-nst",
+            "--no-speech-thold", noSpeechThreshold
+        ]
+        if let vad = vadModelPath, !vad.isEmpty {
+            args += ["--vad", "--vad-model", vad]
+        }
+        if !prompt.isEmpty {
+            args += ["--prompt", prompt]
+        }
+        return args
+    }
+
+    /// Builds `whisper-server` arguments bound strictly to `127.0.0.1`.
+    public static func serverArguments(
+        modelPath: String,
+        port: UInt16,
+        vadModelPath: String? = nil,
+        threads: Int = 8,
+        noSpeechThreshold: String = defaultNoSpeechThreshold
+    ) -> [String] {
+        var args = [
+            "-m", modelPath,
+            "--host", "127.0.0.1",
+            "--port", String(port),
+            "-t", String(max(1, threads)),
+            "-nt",
+            "--suppress-nst",
+            "--no-speech-thold", noSpeechThreshold
+        ]
+        if let vad = vadModelPath, !vad.isEmpty {
+            args += ["--vad", "--vad-model", vad]
+        }
+        return args
+    }
+}
+
+public enum WhisperHTTPProtocol {
+    public enum ParseError: Error, Equatable, Sendable {
+        case invalidJSON
+        case serverError(String)
+        case missingTextField
+    }
+
+    private struct InferenceResponse: Decodable {
+        let text: String?
+        let error: String?
+    }
+
+    /// Encodes a `multipart/form-data` body for `whisper-server`'s `POST /inference` endpoint.
+    public static func buildMultipartBody(
+        wavData: Data,
+        fileName: String = "audio.wav",
+        language: String,
+        prompt: String,
+        responseFormat: String = "json",
+        boundary: String
+    ) -> Data {
+        var body = Data()
+        func append(_ string: String) {
+            body.append(Data(string.utf8))
+        }
+        func appendField(name: String, value: String) {
+            append("--\(boundary)\r\n")
+            append("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n")
+            append("\(value)\r\n")
+        }
+
+        append("--\(boundary)\r\n")
+        append("Content-Disposition: form-data; name=\"file\"; filename=\"\(fileName)\"\r\n")
+        append("Content-Type: audio/wav\r\n\r\n")
+        body.append(wavData)
+        append("\r\n")
+
+        if !language.isEmpty {
+            appendField(name: "language", value: language)
+        }
+        appendField(name: "response_format", value: responseFormat)
+        if !prompt.isEmpty {
+            appendField(name: "prompt", value: prompt)
+        }
+        append("--\(boundary)--\r\n")
+        return body
+    }
+
+    /// Extracts the `text` field from `whisper-server`'s JSON response.
+    public static func parseInferenceResponse(_ data: Data) throws -> String {
+        guard let decoded = try? JSONDecoder().decode(InferenceResponse.self, from: data) else {
+            throw ParseError.invalidJSON
+        }
+        if let err = decoded.error, !err.isEmpty {
+            throw ParseError.serverError(err)
+        }
+        guard let text = decoded.text else {
+            throw ParseError.missingTextField
+        }
+        return text
+    }
 }

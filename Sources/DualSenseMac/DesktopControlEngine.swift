@@ -173,6 +173,7 @@ final class DesktopControlEngine {
         if recordingMacroID != nil { stopMacroRecording() }
         flushPendingSave()
         releaseEverything()
+        voice.shutdown()
         overlays.hide()
     }
 
@@ -189,8 +190,12 @@ final class DesktopControlEngine {
             || s.autoGameModeForWine != old.autoGameModeForWine
             || s.gameModeBundleIDs != old.gameModeBundleIDs
             || s.desktopOnlyBundleIDs != old.desktopOnlyBundleIDs
+        let voiceServerShouldStop = (old.voiceFastMode && !s.voiceFastMode) || (old.voiceModelPath != s.voiceModelPath)
         settings = s
         scheduleSave()
+        if voiceServerShouldStop {
+            voice.stopServer()
+        }
         if enabledChanged && !s.enabled {
             cancelRunningMacro()
             releaseEverything()
@@ -1290,7 +1295,12 @@ final class DesktopControlEngine {
         Task { @MainActor in
             defer { self.voiceState = .idle }
             do {
-                let text = try await self.voice.stopAndTranscribe(language: s.voiceLanguage, modelPath: s.voiceModelPath, prompt: s.voicePrompt)
+                let text = try await self.voice.stopAndTranscribe(
+                    language: s.voiceLanguage,
+                    modelPath: s.voiceModelPath,
+                    prompt: s.voicePrompt,
+                    fastMode: s.voiceFastMode
+                )
                 DiagLog.write("Transkript (Spitzenpegel \(String(format: "%.4f", self.voice.peakLevel))): „\(text)“ · tippe: \(typeResult && self.accessibilityGranted)")
                 guard !text.isEmpty else {
                     self.overlays.toast("Nichts verstanden", symbol: "questionmark.bubble", duration: 1.6)
