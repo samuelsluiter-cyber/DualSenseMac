@@ -42,6 +42,7 @@ final class OverlayModel {
 
     // Cheat sheet
     var bindings: [ButtonBinding] = []
+    var cheatSheetProfileName: String?
 
     // HUD toast
     var toastText: String?
@@ -424,7 +425,8 @@ struct CheatSheetView: View {
     let model: OverlayModel
 
     var body: some View {
-        OverlayCard(title: "Controller-Belegung", hint: "Beliebige Taste schließt") {
+        let title = model.cheatSheetProfileName.flatMap { $0.isEmpty ? nil : "Controller-Belegung · Profil: \($0)" } ?? "Controller-Belegung"
+        OverlayCard(title: title, hint: "Beliebige Taste schließt") {
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
                 GridRow {
                     Text("Taste").foregroundStyle(.secondary)

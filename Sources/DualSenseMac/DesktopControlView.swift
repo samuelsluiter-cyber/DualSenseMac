@@ -9,6 +9,7 @@ struct DesktopControlView: View {
     @State private var editingCombo: EditingCombo?
     @State private var editingStepCombo: StepComboEdit?
     @State private var expandedMacro: UUID?
+    @State private var expandedAppProfile: UUID?
 
     struct StepComboEdit: Identifiable {
         let macroID: UUID
@@ -21,10 +22,12 @@ struct DesktopControlView: View {
 
     struct EditingCombo: Identifiable {
         enum Slot { case tap, hold, layer }
+        /// nil = global binding, non-nil = override inside the given AppBindingProfile.
+        let profileID: UUID?
         let button: ControllerButton
         let slot: Slot
         var combo: KeyCombo
-        var id: String { "\(button.rawValue)-\(slot)" }
+        var id: String { "\(profileID?.uuidString ?? "global")-\(button.rawValue)-\(slot)" }
     }
 
     private func bind<T>(_ keyPath: WritableKeyPath<DesktopControlSettings, T>) -> Binding<T> {
@@ -46,6 +49,7 @@ struct DesktopControlView: View {
                 voiceCard
                 macroCard
                 mappingCard
+                appProfilesCard
                 unlockCard
                 quickLaunchCard
             }
@@ -53,7 +57,7 @@ struct DesktopControlView: View {
         }
         .sheet(item: $editingCombo) { item in
             KeyComboEditor(combo: item.combo) { result in
-                if let result { apply(.keyCombo(result), to: item.button, slot: item.slot) }
+                if let result { apply(.keyCombo(result), to: item.button, slot: item.slot, profileID: item.profileID) }
                 editingCombo = nil
             }
         }
@@ -294,12 +298,19 @@ struct DesktopControlView: View {
         }
     }
 
-    private func actionPicker(_ button: ControllerButton, slot: EditingCombo.Slot, current: DesktopAction) -> some View {
+    private func actionPicker(
+        _ button: ControllerButton,
+        slot: EditingCombo.Slot,
+        current: DesktopAction,
+        profileID: UUID? = nil,
+        width: CGFloat = 210,
+        dimmed: Bool = false
+    ) -> some View {
         Menu {
             ForEach(menuSections, id: \.0) { section in
                 Section(section.0) {
                     ForEach(section.1) { action in
-                        Button(action.displayName) { apply(action, to: button, slot: slot) }
+                        Button(action.displayName) { apply(action, to: button, slot: slot, profileID: profileID) }
                     }
                 }
             }
@@ -307,13 +318,15 @@ struct DesktopControlView: View {
             Button("Eigene Tastenkombination…") {
                 var start = KeyCombo(0, command: true)
                 if case .keyCombo(let c) = current { start = c }
-                editingCombo = EditingCombo(button: button, slot: slot, combo: start)
+                editingCombo = EditingCombo(profileID: profileID, button: button, slot: slot, combo: start)
             }
-            Button("App öffnen…") { pickApp(for: button, slot: slot) }
+            Button("App öffnen…") { pickApp(for: button, slot: slot, profileID: profileID) }
         } label: {
-            Text(current == .none ? "–" : current.displayName).lineLimit(1)
+            Text(current == .none ? "–" : current.displayName)
+                .lineLimit(1)
+                .foregroundStyle(dimmed ? .secondary : .primary)
         }
-        .frame(width: 210)
+        .frame(width: width)
     }
 
     private var menuSections: [(String, [DesktopAction])] {
@@ -330,25 +343,268 @@ struct DesktopControlView: View {
         ].filter { !$0.1.isEmpty }
     }
 
-    private func apply(_ action: DesktopAction, to button: ControllerButton, slot: EditingCombo.Slot) {
+    private func apply(_ action: DesktopAction, to button: ControllerButton, slot: EditingCombo.Slot, profileID: UUID? = nil) {
         engine.update { settings in
-            var b = settings.binding(for: button)
-            switch slot {
-            case .tap: b.tap = action
-            case .hold: b.hold = action
-            case .layer: b.layer = action
+            if let profileID {
+                guard let idx = settings.appProfiles.firstIndex(where: { $0.id == profileID }) else { return }
+                var b = settings.appProfiles[idx].override(for: button) ?? settings.binding(for: button)
+                switch slot {
+                case .tap: b.tap = action
+                case .hold: b.hold = action
+                case .layer: b.layer = action
+                }
+                settings.appProfiles[idx].setOverride(b)
+            } else {
+                var b = settings.binding(for: button)
+                switch slot {
+                case .tap: b.tap = action
+                case .hold: b.hold = action
+                case .layer: b.layer = action
+                }
+                settings.setBinding(b)
             }
-            settings.setBinding(b)
         }
     }
 
-    private func pickApp(for button: ControllerButton, slot: EditingCombo.Slot) {
+    private func pickApp(for button: ControllerButton, slot: EditingCombo.Slot, profileID: UUID? = nil) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         if panel.runModal() == .OK, let url = panel.url {
-            apply(.openApp(path: url.path), to: button, slot: slot)
+            apply(.openApp(path: url.path), to: button, slot: slot, profileID: profileID)
         }
+    }
+
+    // MARK: Per-app profiles
+
+    private var appProfilesCard: some View {
+        let installedTemplates = AppBindingProfile.templates.filter {
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleID) != nil
+        }
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Profile pro App", systemImage: "app.badge").font(.headline)
+                    Spacer()
+                    Menu("Vorlage") {
+                        if installedTemplates.isEmpty {
+                            Text("Keine passenden Apps installiert (Spotify, VLC, IINA)")
+                        } else {
+                            ForEach(installedTemplates, id: \.bundleID) { template in
+                                let exists = engine.settings.appProfile(for: template.bundleID) != nil
+                                Button(exists ? "\(template.appName) (bereits vorhanden)" : template.appName) {
+                                    addProfileTemplate(template)
+                                }
+                                .disabled(exists)
+                            }
+                        }
+                    }
+                    .fixedSize()
+                    Button {
+                        addProfileForCurrentApp()
+                    } label: {
+                        Label("Aktuelle App", systemImage: "macwindow.badge.plus")
+                    }
+                    .disabled(engine.frontmostBundleID.isEmpty)
+                    .help(engine.frontmostName.isEmpty
+                          ? "Wechsle kurz zu einer App, um ein Profil für sie anzulegen"
+                          : "Profil für \(engine.frontmostName) anlegen")
+                    Button {
+                        pickAppForProfile()
+                    } label: {
+                        Label("Profil hinzufügen…", systemImage: "plus")
+                    }
+                }
+                Text("Eigene Tastenbelegungen für einzelne Apps. Alle nicht angepassten Tasten nutzen weiterhin deine globale Belegung.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if engine.settings.appProfiles.isEmpty {
+                    Text("Noch keine App-Profile.").foregroundStyle(.secondary)
+                }
+                ForEach(engine.settings.appProfiles) { profile in
+                    appProfileRow(profile)
+                    Divider()
+                }
+            }
+            .padding(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func appProfileRow(_ profile: AppBindingProfile) -> some View {
+        let isOpen = expandedAppProfile == profile.id
+        let isActive = engine.activeAppProfile?.id == profile.id
+        let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: profile.bundleID)
+        let overrideText: String = {
+            switch profile.overrides.count {
+            case 0: return "wie global"
+            case 1: return "1 Taste angepasst"
+            default: return "\(profile.overrides.count) Tasten angepasst"
+            }
+        }()
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    expandedAppProfile = isOpen ? nil : profile.id
+                } label: {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right").frame(width: 14)
+                }
+                .buttonStyle(.borderless)
+                if let appURL {
+                    Image(nsImage: IconCache.icon(for: appURL.path))
+                        .resizable().frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: "app.dashed")
+                        .frame(width: 20, height: 20)
+                        .foregroundStyle(.secondary)
+                }
+                Text(profile.appName.isEmpty ? profile.bundleID : profile.appName)
+                    .font(.body.weight(.medium))
+                Text(profile.bundleID)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                Text("· \(overrideText)")
+                    .font(.caption)
+                    .foregroundStyle(profile.overrides.isEmpty ? Color.secondary : Color.accentColor)
+                if appURL == nil {
+                    Text("nicht installiert").font(.caption).foregroundStyle(.orange)
+                }
+                if isActive {
+                    Text("Aktiv")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.green.opacity(0.22), in: Capsule())
+                        .foregroundStyle(.green)
+                }
+                Spacer()
+                Button(role: .destructive) {
+                    if expandedAppProfile == profile.id { expandedAppProfile = nil }
+                    engine.update { $0.appProfiles.removeAll { $0.id == profile.id } }
+                } label: {
+                    Label("Löschen", systemImage: "trash")
+                }
+                .controlSize(.small)
+            }
+            if isOpen {
+                appProfileEditor(profile).padding(.leading, 22)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func appProfileEditor(_ profile: AppBindingProfile) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Wähle bei einer Taste eine Aktion, um sie für diese App zu überschreiben.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Alle zurücksetzen") {
+                    editAppProfile(profile.id) { $0.overrides.removeAll() }
+                }
+                .controlSize(.small)
+                .disabled(profile.overrides.isEmpty)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                GridRow {
+                    Text("Taste")
+                    Text("Belegung")
+                    Text("Drücken")
+                    Text("Halten")
+                    Text("L1 + Taste")
+                }
+                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(engine.settings.bindings) { globalBinding in
+                    let button = globalBinding.button
+                    let custom = profile.override(for: button)
+                    let isOverridden = custom != nil
+                    let effective = custom ?? globalBinding
+                    GridRow {
+                        Text(button.displayName)
+                            .frame(width: 160, alignment: .leading)
+                        HStack(spacing: 4) {
+                            if isOverridden {
+                                Text("Eigene")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Color.accentColor.opacity(0.18), in: Capsule())
+                                    .foregroundStyle(Color.accentColor)
+                                Button {
+                                    editAppProfile(profile.id) { $0.removeOverride(for: button) }
+                                } label: {
+                                    Image(systemName: "arrow.uturn.backward.circle.fill")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Auf globale Belegung zurücksetzen")
+                            } else {
+                                Text("wie global")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(width: 96, alignment: .leading)
+                        actionPicker(button, slot: .tap, current: effective.tap, profileID: profile.id, width: 175, dimmed: !isOverridden)
+                        if button == desktopLayerButton {
+                            Text("Ebenen-Taste").font(.caption).foregroundStyle(.secondary)
+                            Text("–").foregroundStyle(.secondary)
+                        } else {
+                            actionPicker(button, slot: .hold, current: effective.hold, profileID: profile.id, width: 175, dimmed: !isOverridden)
+                            actionPicker(button, slot: .layer, current: effective.layer, profileID: profile.id, width: 175, dimmed: !isOverridden)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func editAppProfile(_ id: UUID, _ change: (inout AppBindingProfile) -> Void) {
+        engine.update { s in
+            guard let i = s.appProfiles.firstIndex(where: { $0.id == id }) else { return }
+            change(&s.appProfiles[i])
+        }
+    }
+
+    private func addOrOpenAppProfile(bundleID: String, appName: String, overrides: [ButtonBinding] = []) {
+        guard !bundleID.isEmpty, bundleID != Bundle.main.bundleIdentifier else { return }
+        if let existing = engine.settings.appProfile(for: bundleID) {
+            expandedAppProfile = existing.id
+            return
+        }
+        let cleanName = appName.isEmpty ? bundleID : appName
+        let profile = AppBindingProfile(bundleID: bundleID, appName: cleanName, overrides: overrides)
+        engine.update { $0.appProfiles.append(profile) }
+        expandedAppProfile = profile.id
+    }
+
+    private func addProfileForCurrentApp() {
+        let bundleID = engine.frontmostBundleID
+        guard !bundleID.isEmpty else { return }
+        let name = engine.frontmostName.isEmpty
+            ? (engine.frontmostURL?.deletingPathExtension().lastPathComponent ?? bundleID)
+            : engine.frontmostName
+        addOrOpenAppProfile(bundleID: bundleID, appName: name)
+    }
+
+    private func pickAppForProfile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        if panel.runModal() == .OK, let url = panel.url {
+            guard let bundle = Bundle(url: url),
+                  let bundleID = bundle.bundleIdentifier, !bundleID.isEmpty else { return }
+            let appName = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                ?? url.deletingPathExtension().lastPathComponent
+            addOrOpenAppProfile(bundleID: bundleID, appName: appName)
+        }
+    }
+
+    private func addProfileTemplate(_ template: AppBindingProfile) {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: template.bundleID) else { return }
+        let appName = (Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? template.appName
+        addOrOpenAppProfile(bundleID: template.bundleID, appName: appName, overrides: template.overrides)
     }
 
     // MARK: Macros

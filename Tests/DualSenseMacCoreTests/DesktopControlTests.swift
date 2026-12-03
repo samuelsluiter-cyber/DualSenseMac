@@ -243,4 +243,107 @@ struct DesktopControlTests {
         let firedOnHold = layer.onRelease(at: 30.7)
         #expect(firedOnHold == false)
     }
+
+    @Test("App-Profile: Override greift, andere Tasten und unbekannte Apps nutzen globale Belegung")
+    func appProfileEffectiveBinding() {
+        var settings = DesktopControlSettings()
+        let spotify = AppBindingProfile(
+            bundleID: "com.spotify.client",
+            appName: "Spotify",
+            overrides: [
+                ButtonBinding(.dpadLeft, tap: .media(.previous)),
+                ButtonBinding(.dpadRight, tap: .media(.next), hold: .media(.playPause), layer: .spaceRight)
+            ]
+        )
+        settings.appProfiles = [spotify]
+
+        // Override greift in Spotify
+        let leftInSpotify = settings.effectiveBinding(for: .dpadLeft, frontmostBundleID: "com.spotify.client")
+        #expect(leftInSpotify.tap == .media(.previous))
+        #expect(leftInSpotify.layer == .none)
+
+        let rightInSpotify = settings.effectiveBinding(for: .dpadRight, frontmostBundleID: "com.spotify.client")
+        #expect(rightInSpotify.tap == .media(.next))
+        #expect(rightInSpotify.hold == .media(.playPause))
+        #expect(rightInSpotify.layer == .spaceRight)
+
+        // Groß-/Kleinschreibung in Bundle-ID wird tolerant erkannt
+        #expect(settings.effectiveBinding(for: .dpadLeft, frontmostBundleID: "COM.SPOTIFY.CLIENT").tap == .media(.previous))
+
+        // Nicht überschriebene Tasten in Spotify fallen auf global zurück
+        #expect(settings.effectiveBinding(for: .cross, frontmostBundleID: "com.spotify.client") == settings.binding(for: .cross))
+        #expect(settings.effectiveBinding(for: .l2, frontmostBundleID: "com.spotify.client") == settings.binding(for: .l2))
+
+        // Unbekannte App / leer / nil nutzen überall global
+        for unknown in ["com.google.Chrome", "", nil] as [String?] {
+            #expect(settings.effectiveBinding(for: .dpadLeft, frontmostBundleID: unknown) == settings.binding(for: .dpadLeft))
+            #expect(settings.effectiveBinding(for: .dpadRight, frontmostBundleID: unknown) == settings.binding(for: .dpadRight))
+            #expect(settings.effectiveBindings(for: unknown) == settings.bindings)
+        }
+
+        // effectiveBindings liefert vollständige Liste inkl. Overrides (für Cheat-Sheet)
+        let effectiveAll = settings.effectiveBindings(for: "com.spotify.client")
+        #expect(effectiveAll.count == ControllerButton.allCases.count)
+        #expect(effectiveAll.first(where: { $0.button == .dpadLeft })?.tap == .media(.previous))
+        #expect(effectiveAll.first(where: { $0.button == .cross }) == settings.binding(for: .cross))
+
+        // Override ändern & zurücksetzen
+        var mutableProfile = spotify
+        mutableProfile.setOverride(ButtonBinding(.dpadLeft, tap: .arrowLeft))
+        #expect(mutableProfile.overrides.count == 2)
+        #expect(mutableProfile.override(for: .dpadLeft)?.tap == .arrowLeft)
+        mutableProfile.removeOverride(for: .dpadLeft)
+        #expect(mutableProfile.override(for: .dpadLeft) == nil)
+        settings.appProfiles = [mutableProfile]
+        #expect(settings.effectiveBinding(for: .dpadLeft, frontmostBundleID: "com.spotify.client") == settings.binding(for: .dpadLeft))
+    }
+
+    @Test("App-Profile: Roundtrip-Persistenz und tolerantes Decoding ohne appProfiles-Feld")
+    func appProfilePersistenceAndTolerantDecoding() throws {
+        // Altes JSON ohne appProfiles-Feld → Standard leer
+        let legacy = try JSONDecoder().decode(DesktopControlSettings.self, from: Data(#"{"cursorSpeed": 1200}"#.utf8))
+        #expect(legacy.cursorSpeed == 1200)
+        #expect(legacy.appProfiles.isEmpty)
+
+        // Roundtrip inkl. eigener Tastenkombination und Makro
+        let macroID = UUID()
+        var settings = DesktopControlSettings()
+        settings.appProfiles = [
+            AppBindingProfile(
+                bundleID: "org.videolan.vlc",
+                appName: "VLC",
+                overrides: [
+                    ButtonBinding(.dpadLeft, tap: .arrowLeft),
+                    ButtonBinding(.dpadRight, tap: .arrowRight),
+                    ButtonBinding(.cross, tap: .keyCombo(KeyCombo(KeyCodes.space)), hold: .macro(id: macroID, name: "Kino"))
+                ]
+            )
+        ]
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(DesktopControlSettings.self, from: data)
+        #expect(decoded == settings)
+        #expect(decoded.appProfiles.count == 1)
+        #expect(decoded.appProfiles[0].overrides.count == 3)
+        #expect(decoded.effectiveBinding(for: .cross, frontmostBundleID: "org.videolan.vlc").tap == .keyCombo(KeyCombo(KeyCodes.space)))
+    }
+
+    @Test("App-Profil-Vorlagen enthalten Spotify, VLC und IINA mit erwarteten Overrides")
+    func appProfileTemplates() {
+        let templates = AppBindingProfile.templates
+        let spotify = templates.first { $0.bundleID == "com.spotify.client" }
+        #expect(spotify != nil)
+        #expect(spotify?.override(for: .dpadLeft)?.tap == .media(.previous))
+        #expect(spotify?.override(for: .dpadRight)?.tap == .media(.next))
+        #expect(spotify?.override(for: .dpadUp)?.tap == .media(.volumeUp))
+        #expect(spotify?.override(for: .dpadDown)?.tap == .media(.volumeDown))
+
+        for bundleID in ["org.videolan.vlc", "com.colliderli.iina"] {
+            let player = templates.first { $0.bundleID == bundleID }
+            #expect(player != nil)
+            #expect(player?.override(for: .dpadLeft)?.tap == .arrowLeft)
+            #expect(player?.override(for: .dpadRight)?.tap == .arrowRight)
+            #expect(player?.override(for: .cross)?.tap == .keyCombo(KeyCombo(KeyCodes.space)))
+        }
+        #expect(!templates.contains { $0.bundleID == "com.google.Chrome" })
+    }
 }

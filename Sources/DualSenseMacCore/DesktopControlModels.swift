@@ -474,6 +474,82 @@ public struct LayerButtonState: Equatable, Sendable {
     }
 }
 
+// MARK: - Per-app button binding profiles
+
+/// App-specific overrides for button bindings. Only stores buttons that differ from the global bindings.
+public struct AppBindingProfile: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var bundleID: String
+    public var appName: String
+    /// Only buttons that override the global binding.
+    public var overrides: [ButtonBinding]
+
+    public init(id: UUID = UUID(), bundleID: String, appName: String, overrides: [ButtonBinding] = []) {
+        self.id = id
+        self.bundleID = bundleID
+        self.appName = appName
+        self.overrides = overrides
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        bundleID = try c.decodeIfPresent(String.self, forKey: .bundleID) ?? ""
+        appName = try c.decodeIfPresent(String.self, forKey: .appName) ?? ""
+        overrides = try c.decodeIfPresent([ButtonBinding].self, forKey: .overrides) ?? []
+    }
+
+    public func override(for button: ControllerButton) -> ButtonBinding? {
+        overrides.first(where: { $0.button == button })
+    }
+
+    public mutating func setOverride(_ binding: ButtonBinding) {
+        if let idx = overrides.firstIndex(where: { $0.button == binding.button }) {
+            overrides[idx] = binding
+        } else {
+            overrides.append(binding)
+        }
+    }
+
+    public mutating func removeOverride(for button: ControllerButton) {
+        overrides.removeAll { $0.button == button }
+    }
+
+    /// Ready-made app profile templates (only offered in the UI when the app is actually installed).
+    public static var templates: [AppBindingProfile] {
+        [
+            AppBindingProfile(
+                bundleID: "com.spotify.client",
+                appName: "Spotify",
+                overrides: [
+                    ButtonBinding(.dpadLeft, tap: .media(.previous)),
+                    ButtonBinding(.dpadRight, tap: .media(.next)),
+                    ButtonBinding(.dpadUp, tap: .media(.volumeUp)),
+                    ButtonBinding(.dpadDown, tap: .media(.volumeDown))
+                ]
+            ),
+            AppBindingProfile(
+                bundleID: "org.videolan.vlc",
+                appName: "VLC",
+                overrides: [
+                    ButtonBinding(.dpadLeft, tap: .arrowLeft),
+                    ButtonBinding(.dpadRight, tap: .arrowRight),
+                    ButtonBinding(.cross, tap: .keyCombo(KeyCombo(KeyCodes.space)))
+                ]
+            ),
+            AppBindingProfile(
+                bundleID: "com.colliderli.iina",
+                appName: "IINA",
+                overrides: [
+                    ButtonBinding(.dpadLeft, tap: .arrowLeft),
+                    ButtonBinding(.dpadRight, tap: .arrowRight),
+                    ButtonBinding(.cross, tap: .keyCombo(KeyCombo(KeyCodes.space)))
+                ]
+            )
+        ]
+    }
+}
+
 // MARK: - Quick launch
 
 public struct QuickLaunchItem: Codable, Equatable, Identifiable, Sendable {
@@ -563,6 +639,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public var voiceCommandsEnabled: Bool
     /// Keeps a local whisper-server (127.0.0.1) in RAM for faster transcription (~1 GB RAM, auto-stops after 10 min idle).
     public var voiceFastMode: Bool
+    /// App-specific button binding overrides matched by frontmost bundle ID.
+    public var appProfiles: [AppBindingProfile]
 
     public init(
         enabled: Bool = true,
@@ -600,7 +678,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         announceModeChanges: Bool = true,
         macros: [Macro] = [],
         voiceCommandsEnabled: Bool = true,
-        voiceFastMode: Bool = true
+        voiceFastMode: Bool = true,
+        appProfiles: [AppBindingProfile] = []
     ) {
         self.enabled = enabled
         self.cursorSpeed = cursorSpeed
@@ -638,6 +717,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.macros = macros
         self.voiceCommandsEnabled = voiceCommandsEnabled
         self.voiceFastMode = voiceFastMode
+        self.appProfiles = appProfiles
     }
 
     /// Tolerant decoding: missing keys fall back to defaults so future versions never wipe settings.
@@ -681,6 +761,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         macros = try c.decodeIfPresent([Macro].self, forKey: .macros) ?? d.macros
         voiceCommandsEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceCommandsEnabled) ?? d.voiceCommandsEnabled
         voiceFastMode = try c.decodeIfPresent(Bool.self, forKey: .voiceFastMode) ?? d.voiceFastMode
+        appProfiles = try c.decodeIfPresent([AppBindingProfile].self, forKey: .appProfiles) ?? d.appProfiles
         migrate()
     }
 
@@ -726,6 +807,26 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         } else {
             bindings.append(binding)
         }
+    }
+
+    /// Returns the per-app profile matching `bundleID`, if any.
+    public func appProfile(for bundleID: String?) -> AppBindingProfile? {
+        guard let bundleID, !bundleID.isEmpty else { return nil }
+        return appProfiles.first(where: { $0.bundleID.caseInsensitiveCompare(bundleID) == .orderedSame })
+    }
+
+    /// Effective binding for a button given the frontmost app's bundle ID (override if present, else global).
+    public func effectiveBinding(for button: ControllerButton, frontmostBundleID: String?) -> ButtonBinding {
+        if let profile = appProfile(for: frontmostBundleID),
+           let override = profile.override(for: button) {
+            return override
+        }
+        return binding(for: button)
+    }
+
+    /// Effective bindings for all controller buttons in canonical order for the given frontmost app.
+    public func effectiveBindings(for frontmostBundleID: String?) -> [ButtonBinding] {
+        ControllerButton.allCases.map { effectiveBinding(for: $0, frontmostBundleID: frontmostBundleID) }
     }
 }
 
