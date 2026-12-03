@@ -561,6 +561,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public var macros: [Macro]
     /// Short spoken commands („neuer Tab“, „öffne Spotify“, „Makro X“) are executed instead of typed.
     public var voiceCommandsEnabled: Bool
+    /// Keeps a local whisper-server (127.0.0.1) in RAM for faster transcription (~1 GB RAM, auto-stops after 10 min idle).
+    public var voiceFastMode: Bool
 
     public init(
         enabled: Bool = true,
@@ -597,7 +599,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         quickLaunch: [QuickLaunchItem] = QuickLaunchItem.defaults,
         announceModeChanges: Bool = true,
         macros: [Macro] = [],
-        voiceCommandsEnabled: Bool = true
+        voiceCommandsEnabled: Bool = true,
+        voiceFastMode: Bool = true
     ) {
         self.enabled = enabled
         self.cursorSpeed = cursorSpeed
@@ -634,6 +637,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.announceModeChanges = announceModeChanges
         self.macros = macros
         self.voiceCommandsEnabled = voiceCommandsEnabled
+        self.voiceFastMode = voiceFastMode
     }
 
     /// Tolerant decoding: missing keys fall back to defaults so future versions never wipe settings.
@@ -676,6 +680,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         announceModeChanges = try c.decodeIfPresent(Bool.self, forKey: .announceModeChanges) ?? d.announceModeChanges
         macros = try c.decodeIfPresent([Macro].self, forKey: .macros) ?? d.macros
         voiceCommandsEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceCommandsEnabled) ?? d.voiceCommandsEnabled
+        voiceFastMode = try c.decodeIfPresent(Bool.self, forKey: .voiceFastMode) ?? d.voiceFastMode
         migrate()
     }
 

@@ -552,6 +552,7 @@ struct DesktopControlView: View {
 
     private var voiceCard: some View {
         let cli = VoiceInputService.cliPath
+        let server = VoiceInputService.serverPath
         let model = engine.settings.voiceModelPath.isEmpty ? VoiceInputService.findModel() : engine.settings.voiceModelPath
         return GroupBox {
             VStack(alignment: .leading, spacing: 10) {
@@ -607,6 +608,14 @@ struct DesktopControlView: View {
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                Toggle("Schnellmodus (Modell im Speicher halten, ~1 GB RAM)", isOn: bind(\.voiceFastMode))
+                if engine.settings.voiceFastMode {
+                    Text(server != nil
+                         ? "Startet bei Bedarf einen lokalen whisper-server (nur 127.0.0.1) und beendet ihn nach 10 Min. Pause automatisch. Bei Fehlern greift automatisch whisper-cli."
+                         : "whisper-server nicht gefunden – nutzt automatisch whisper-cli.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack {
                     Button("Modell wählen…") {
                         let panel = NSOpenPanel()
@@ -626,7 +635,7 @@ struct DesktopControlView: View {
                     }
                     Spacer()
                     Button("Test: 4 s sprechen") { engine.testVoice() }
-                        .disabled(cli == nil || model == nil || engine.voiceState != .idle)
+                        .disabled((cli == nil && server == nil) || model == nil || engine.voiceState != .idle)
                 }
                 if !engine.lastTranscript.isEmpty {
                     Text("Zuletzt: „\(engine.lastTranscript)“").font(.callout).textSelection(.enabled)
