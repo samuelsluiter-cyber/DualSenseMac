@@ -179,21 +179,31 @@ private struct SidebarControllerCard: View {
         return "Kein Controller"
     }
 
-    private var subtitleText: String {
+    private var transportLabel: String {
         if controller.hidConnected {
-            let transport = controller.hidTransport.rawValue
-            if controller.menuBarBatteryPercent > 0 {
-                return "\(transport) · \(controller.menuBarBatteryPercent)%\(controller.hidIsCharging ? " ⚡" : "")"
+            switch controller.hidTransport {
+            case .usb: return "USB"
+            case .bluetooth: return "Bluetooth"
+            case .unknown: return "Verbunden"
             }
-            return transport
         }
-        if let info = controller.desktop.controllerInfo {
-            if let pct = info.batteryPercent, pct > 0 {
-                return "Verbunden · \(pct)%\(info.isCharging ? " ⚡" : "")"
-            }
-            return "Verbunden"
+        return "Verbunden"
+    }
+
+    private var batteryPercent: Int? {
+        if controller.hidConnected && controller.menuBarBatteryPercent > 0 {
+            return controller.menuBarBatteryPercent
         }
-        return "USB / Bluetooth"
+        if let pct = controller.desktop.controllerInfo?.batteryPercent, pct > 0 {
+            return pct
+        }
+        return nil
+    }
+
+    private var isCharging: Bool {
+        controller.hidConnected
+            ? controller.hidIsCharging
+            : (controller.desktop.controllerInfo?.isCharging ?? false)
     }
 
     var body: some View {
@@ -224,10 +234,28 @@ private struct SidebarControllerCard: View {
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Text(subtitleText)
+                    if connected {
+                        HStack(spacing: 4) {
+                            Text(transportLabel)
+                            if let pct = batteryPercent {
+                                Text("·")
+                                    .foregroundStyle(.tertiary)
+                                Image(systemName: PS.batterySymbol(percent: pct, isCharging: isCharging))
+                                    .font(.caption2)
+                                    .foregroundStyle(PS.batteryTint(percent: pct, isCharging: isCharging))
+                                Text("\(pct)%")
+                                    .monospacedDigit()
+                            }
+                        }
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    } else {
+                        Text("Nicht verbunden")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
 
                 Spacer(minLength: 0)

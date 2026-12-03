@@ -44,6 +44,8 @@ struct MouseScrollPageView: View {
 
     var body: some View {
         Form {
+            FormPageHeader(route: .mouseScroll)
+
             Section {
                 SettingsSliderRow(
                     title: "Cursor-Tempo",
@@ -84,7 +86,7 @@ struct MouseScrollPageView: View {
             } header: {
                 Text("Maus & Cursor")
             } footer: {
-                Text("Linker Stick steuert den Cursor, wenn „Sticks tauschen“ aus ist. Rand-Beschleunigung greift sanft bei vollem Anschlag.")
+                FormFooterText("Linker Stick steuert den Cursor, wenn „Sticks tauschen“ aus ist. Rand-Beschleunigung greift sanft bei vollem Anschlag.")
             }
 
             Section {
@@ -117,7 +119,7 @@ struct MouseScrollPageView: View {
             } header: {
                 Text("Scrollen & Touchpad")
             } footer: {
-                Text("Touchpad: 1 Finger bewegt den Cursor, 2 Finger scrollen, Klick mit 2 Fingern löst einen Rechtsklick aus.")
+                FormFooterText("Touchpad: 1 Finger bewegt den Cursor, 2 Finger scrollen, Klick mit 2 Fingern löst einen Rechtsklick aus.")
             }
 
             Section {
@@ -131,7 +133,7 @@ struct MouseScrollPageView: View {
             } header: {
                 Text("Bedienung")
             } footer: {
-                Text("Ab dieser Dauer gilt ein langer Tastendruck als „Halten“-Aktion (z. B. Radial-Menü oder Spielmodus).")
+                FormFooterText("Ab dieser Dauer gilt ein langer Tastendruck als „Halten“-Aktion (z. B. Radial-Menü oder Spielmodus).")
             }
         }
         .formStyle(.grouped)
@@ -176,8 +178,7 @@ struct KeyMappingPageView: View {
     var body: some View {
         ScrollViewReader { proxy in
             SettingsPage(
-                title: NavigationRoute.keyMapping.title,
-                subtitle: NavigationRoute.keyMapping.subtitle,
+                route: .keyMapping,
                 maxWidth: 760
             ) {
                 Button {
@@ -708,6 +709,12 @@ struct VoicePageView: View {
         )
     }
 
+    private static let fixedVoiceCommands: [String] = [
+        "neuer Tab", "Tab schließen", "zurück", "kopieren", "einfügen",
+        "speichern", "rückgängig", "lauter", "Pause", "nächster Titel",
+        "Vollbild", "Screenshot"
+    ]
+
     var body: some View {
         let cli = VoiceInputService.cliPath
         let server = VoiceInputService.serverPath
@@ -716,34 +723,52 @@ struct VoicePageView: View {
         let missingConfiguredModel = !engine.settings.voiceModelPath.isEmpty && model == nil
 
         Form {
+            FormPageHeader(route: .voice)
+
             Section {
                 LabeledContent("Status") {
                     switch engine.voiceState {
                     case .recording:
-                        Label("Nimmt auf", systemImage: "record.circle").foregroundStyle(.red)
+                        StatusPill(text: "Nimmt auf", systemImage: "record.circle", tint: .red)
                     case .transcribing:
-                        Label("Transkribiert", systemImage: "waveform").foregroundStyle(.orange)
+                        StatusPill(text: "Transkribiert", systemImage: "waveform", tint: .orange)
                     case .idle:
-                        Label("Bereit", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Text("Bereit")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 LabeledContent("whisper-cli") {
-                    statusLabel(cli != nil, ok: cli ?? "", missing: "fehlt – Terminal: brew install whisper-cpp")
+                    statusValue(
+                        cli != nil,
+                        ok: cli ?? "",
+                        missing: "fehlt – Terminal: brew install whisper-cpp",
+                        fullPath: cli
+                    )
                 }
                 LabeledContent("Modell") {
-                    statusLabel(
+                    statusValue(
                         model != nil,
                         ok: model.map { ($0 as NSString).lastPathComponent } ?? "",
-                        missing: missingConfiguredModel ? "gewählte Datei fehlt oder ist leer" : "keines gefunden"
+                        missing: missingConfiguredModel ? "gewählte Datei fehlt oder ist leer" : "keines gefunden",
+                        fullPath: model
                     )
                 }
                 LabeledContent("Mikrofon-Zugriff") {
-                    statusLabel(VoiceInputService.micAuthorized, ok: "erlaubt", missing: "wird beim ersten Sprechen angefragt")
+                    statusValue(
+                        VoiceInputService.micAuthorized,
+                        ok: "erlaubt",
+                        missing: "wird beim ersten Sprechen angefragt"
+                    )
                 }
             } header: {
                 Text("Whisper-Status")
             } footer: {
-                Text("Mikrofon-Taste oder L3: halten und sprechen, loslassen → der Text wird dort eingetippt, wo dein Cursor steht. Kurz tippen = Aufnahme läuft, bis du nochmal drückst. Alles bleibt lokal auf deinem Mac – kein Apple-Diktat, keine Cloud.")
+                FormFooterText("Mikrofon-Taste oder L3: halten und sprechen, loslassen → der Text wird dort eingetippt, wo dein Cursor steht. Kurz tippen = Aufnahme läuft, bis du nochmal drückst. Alles bleibt lokal auf deinem Mac – kein Apple-Diktat, keine Cloud.")
             }
 
             Section {
@@ -771,19 +796,49 @@ struct VoicePageView: View {
 
             Section {
                 Toggle("Sprachbefehle ausführen statt tippen", isOn: bind(\.voiceCommandsEnabled))
+
+                if engine.settings.voiceCommandsEnabled {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Feste Befehle (greifen nur, wenn der ganze Satz ein Befehl ist):")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+
+                        FlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                            ForEach(Self.fixedVoiceCommands, id: \.self) { command in
+                                Text(command)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.primary.opacity(0.85))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.primary.opacity(0.07), in: Capsule())
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                    )
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            voicePatternRow("öffne …", detail: "Spotify, YouTube oder „spiegel punkt de“")
+                            voicePatternRow("suche nach …", detail: "Websuche im Standardbrowser")
+                            voicePatternRow("Makro <Name>", detail: "oder eigener Sprachbefehl eines Makros")
+                        }
+                        .padding(.top, 2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 2)
+                }
+
                 Toggle("Schnellmodus (Modell im Speicher halten, ~1 GB RAM)", isOn: bind(\.voiceFastMode))
             } header: {
                 Text("Verhalten & Leistung")
             } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    if engine.settings.voiceCommandsEnabled {
-                        Text("Befehle (nur wenn der ganze Satz ein Befehl ist): „neuer Tab“, „Tab schließen“, „zurück“, „kopieren“, „einfügen“, „speichern“, „rückgängig“, „lauter“, „Pause“, „nächster Titel“, „Vollbild“, „Screenshot“ · „öffne Spotify“ / „öffne YouTube“ / „öffne spiegel punkt de“ · „suche nach …“ · „Makro <Name>“ oder eigener Sprachbefehl eines Makros.")
-                    }
-                    if engine.settings.voiceFastMode {
-                        Text(server != nil
-                             ? "Schnellmodus: startet bei Bedarf einen lokalen whisper-server (nur 127.0.0.1) und beendet ihn nach 10 Min. Pause automatisch. Bei Fehlern greift automatisch whisper-cli."
-                             : "Schnellmodus: whisper-server nicht gefunden – nutzt automatisch whisper-cli.")
-                    }
+                if engine.settings.voiceFastMode {
+                    FormFooterText(
+                        server != nil
+                            ? "Schnellmodus: startet bei Bedarf einen lokalen whisper-server (nur 127.0.0.1) und beendet ihn nach 10 Min. Pause automatisch. Bei Fehlern greift automatisch whisper-cli."
+                            : "Schnellmodus: whisper-server nicht gefunden – nutzt automatisch whisper-cli."
+                    )
                 }
             }
 
@@ -845,11 +900,28 @@ struct VoicePageView: View {
         }
     }
 
-    private func statusLabel(_ good: Bool, ok: String, missing: String) -> some View {
-        Label(good ? ok : missing, systemImage: good ? "checkmark.circle.fill" : "xmark.circle.fill")
-            .font(.callout)
-            .foregroundStyle(good ? Color.green : Color.orange)
-            .lineLimit(1)
+    private func statusValue(_ good: Bool, ok: String, missing: String, fullPath: String? = nil) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: good ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(good ? Color.green : Color.orange)
+            Text(good ? ok : missing)
+                .font(.callout)
+                .foregroundStyle(good ? Color.secondary : Color.orange)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .help(fullPath ?? (good ? ok : missing))
+    }
+
+    private func voicePatternRow(_ phrase: String, detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("„\(phrase)“")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary.opacity(0.85))
+            Text("→ \(detail)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -873,10 +945,7 @@ struct MacrosPageView: View {
     }
 
     var body: some View {
-        SettingsPage(
-            title: NavigationRoute.macros.title,
-            subtitle: NavigationRoute.macros.subtitle
-        ) {
+        SettingsPage(route: .macros) {
             HStack(spacing: 8) {
                 if let running = engine.runningMacroName {
                     StatusPill(text: "läuft: \(running)", systemImage: "play.circle.fill", tint: .green)
@@ -1117,6 +1186,8 @@ struct GeneralPageView: View {
 
     var body: some View {
         Form {
+            FormPageHeader(route: .general)
+
             Section {
                 Toggle("Beim Login automatisch starten", isOn: Binding(
                     get: { launchAtLogin },
@@ -1136,39 +1207,56 @@ struct GeneralPageView: View {
                 Toggle("Mac per Controller entsperren", isOn: bind(\.unlockEnabled))
                     .disabled(!passwordStored || engine.settings.unlockSequence.count < 4)
 
-                HStack {
-                    SecureField("Mac-Anmeldepasswort", text: $passwordInput)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Im Schlüsselbund speichern") {
-                        if UnlockKeychain.save(passwordInput) {
-                            passwordInput = ""
-                            passwordStored = true
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Text("Mac-Anmeldepasswort")
+                            .font(.body)
+                        Spacer()
+                        if passwordStored {
+                            StatusPill(text: "Gespeichert", systemImage: "checkmark.seal.fill", tint: .green)
                         }
                     }
-                    .disabled(passwordInput.isEmpty)
-                    if passwordStored {
-                        Label("gespeichert", systemImage: "checkmark.seal.fill")
-                            .font(.callout)
-                            .foregroundStyle(.green)
-                        Button("Entfernen", role: .destructive) {
-                            UnlockKeychain.delete()
-                            passwordStored = false
-                            engine.update { $0.unlockEnabled = false }
+
+                    SecureField("", text: $passwordInput, prompt: Text("Mac-Anmeldepasswort eingeben"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: .infinity)
+
+                    HStack(spacing: 8) {
+                        Spacer()
+                        if passwordStored {
+                            Button("Entfernen", role: .destructive) {
+                                UnlockKeychain.delete()
+                                passwordStored = false
+                                engine.update { $0.unlockEnabled = false }
+                            }
                         }
+                        Button("Im Schlüsselbund speichern") {
+                            if UnlockKeychain.save(passwordInput) {
+                                passwordInput = ""
+                                passwordStored = true
+                            }
+                        }
+                        .disabled(passwordInput.isEmpty)
                     }
                 }
+                .padding(.vertical, 2)
 
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) {
-                        Text("Tastenfolge:")
-                            .font(.callout)
+                        Text("Tastenfolge")
+                            .font(.body)
                         if engine.settings.unlockSequence.isEmpty {
                             Text("noch leer")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
-                            ForEach(Array(engine.settings.unlockSequence.enumerated()), id: \.offset) { _, button in
-                                ButtonGlyph(button: button, size: .compact)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 4) {
+                                    ForEach(Array(engine.settings.unlockSequence.enumerated()), id: \.offset) { _, button in
+                                        ButtonGlyph(button: button, size: .compact)
+                                    }
+                                }
                             }
                         }
                         if engine.settings.unlockSequence.count < 4 {
@@ -1176,7 +1264,7 @@ struct GeneralPageView: View {
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                         }
-                        Spacer()
+                        Spacer(minLength: 8)
                         Button("Leeren") {
                             engine.update { $0.unlockSequence = []; $0.unlockEnabled = false }
                         }
@@ -1184,29 +1272,43 @@ struct GeneralPageView: View {
                         .disabled(engine.settings.unlockSequence.isEmpty)
                     }
 
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(minimum: 48), spacing: 8), count: 6),
+                        spacing: 8
+                    ) {
                         ForEach(Self.sequenceButtons) { button in
                             Button {
                                 engine.update { if $0.unlockSequence.count < 10 { $0.unlockSequence.append(button) } }
                             } label: {
                                 ButtonGlyph(button: button, size: .compact)
-                                    .frame(maxWidth: .infinity)
+                                    .frame(maxWidth: .infinity, minHeight: 30)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(Color.primary.opacity(0.05))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.75)
+                                    )
                             }
                             .buttonStyle(.plain)
                             .help("\(button.displayName) zur Folge hinzufügen")
                         }
                     }
                 }
+                .padding(.vertical, 2)
             } header: {
                 Text("Entsperren")
             } footer: {
-                Text("Am Sperrbildschirm weckt jede Taste den Bildschirm. Gibst du deine geheime Tastenfolge ein (max. 2 s Pause zwischen den Tasten), tippt DualSenseMac dein Passwort ein. Das Passwort liegt nur im macOS-Schlüsselbund und wird ausschließlich getippt, wenn macOS den Bildschirm wirklich als gesperrt meldet. Achtung: Wer Controller und Folge kennt, kann deinen Mac entsperren.")
+                FormFooterText("Am Sperrbildschirm weckt jede Taste den Bildschirm. Gibst du deine geheime Tastenfolge ein (max. 2 s Pause zwischen den Tasten), tippt DualSenseMac dein Passwort ein. Das Passwort liegt nur im macOS-Schlüsselbund und wird ausschließlich getippt, wenn macOS den Bildschirm wirklich als gesperrt meldet. Achtung: Wer Controller und Folge kennt, kann deinen Mac entsperren.")
             }
 
             Section {
                 if engine.settings.quickLaunch.isEmpty {
                     Text("Noch keine Schnellmenü-Apps hinterlegt.")
+                        .font(.callout)
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ForEach(engine.settings.quickLaunch) { item in
                     HStack {
@@ -1245,8 +1347,13 @@ struct GeneralPageView: View {
             Section {
                 LabeledContent("Bedienungshilfen") {
                     if engine.accessibilityGranted {
-                        Label("Erlaubt", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Text("Erlaubt")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     } else {
                         HStack(spacing: 8) {
                             Label("Fehlt", systemImage: "exclamationmark.triangle.fill")
@@ -1262,10 +1369,10 @@ struct GeneralPageView: View {
                 LabeledContent("HID-Verbindung") {
                     if controller.hidConnected {
                         Text("\(controller.hidModel.rawValue) (\(controller.hidTransport.rawValue))")
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(.secondary)
                     } else if let info = engine.controllerInfo {
                         Text("\(info.kind.rawValue) (GameController)")
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(.secondary)
                     } else {
                         Text("Kein Controller verbunden")
                             .foregroundStyle(.secondary)
@@ -1273,10 +1380,20 @@ struct GeneralPageView: View {
                 }
 
                 LabeledContent("USB 4-Kanal-Audio") {
-                    Text(controller.audioStatus.dualSenseAudioDeviceFound
-                         ? controller.audioStatus.dualSenseDeviceName
-                         : "Nicht erkannt")
-                        .foregroundStyle(controller.audioStatus.dualSenseAudioDeviceFound ? .green : .secondary)
+                    let found = controller.audioStatus.dualSenseAudioDeviceFound
+                    let labelText = found ? controller.audioStatus.dualSenseDeviceName : "Nicht erkannt"
+                    HStack(spacing: 5) {
+                        if found {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        }
+                        Text(labelText)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .help(labelText)
                 }
 
                 HStack {
@@ -1295,7 +1412,7 @@ struct GeneralPageView: View {
             } header: {
                 Text("Diagnose & Über")
             } footer: {
-                Text("Non-Exclusive HID: DualSenseMac teilt den Controller sauber mit macOS, Steam, Wine und Whisky und arbeitet 100 % lokal.")
+                FormFooterText("Non-Exclusive HID: DualSenseMac teilt den Controller sauber mit macOS, Steam, Wine und Whisky und arbeitet 100 % lokal.")
             }
         }
         .formStyle(.grouped)
