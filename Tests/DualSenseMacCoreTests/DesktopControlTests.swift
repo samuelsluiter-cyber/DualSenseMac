@@ -346,4 +346,104 @@ struct DesktopControlTests {
         }
         #expect(!templates.contains { $0.bundleID == "com.google.Chrome" })
     }
+
+    @Test("App-Wechsel ändert nur tatsächlich überschriebene Tasten (Fenster-Drag zwischen normalen Apps bleibt intakt)")
+    func changedBindingsAcrossAppSwitch() {
+        var settings = DesktopControlSettings()
+        settings.appProfiles = AppBindingProfile.templates
+
+        // Finder → Safari: beide ohne Profil → keine Taste geändert (Drag/Click wird nicht abgebrochen)
+        #expect(settings.buttonsWithChangedBindings(from: "com.apple.finder", to: "com.apple.Safari").isEmpty)
+
+        // Finder → Spotify: nur die 4 D-Pad-Tasten von Spotify haben sich geändert, nicht Kreuz/L2/R2
+        let toSpotify = settings.buttonsWithChangedBindings(from: "com.apple.finder", to: "com.spotify.client")
+        #expect(toSpotify == [.dpadLeft, .dpadRight, .dpadUp, .dpadDown])
+        #expect(!toSpotify.contains(.cross))
+        #expect(!toSpotify.contains(.l2))
+
+        // Spotify → VLC: D-Pad + Kreuz geändert
+        let spotifyToVLC = settings.buttonsWithChangedBindings(from: "com.spotify.client", to: "org.videolan.vlc")
+        #expect(spotifyToVLC.contains(.cross))
+        #expect(spotifyToVLC.contains(.dpadLeft))
+        #expect(spotifyToVLC.contains(.dpadUp))
+        #expect(!spotifyToVLC.contains(.r2))
+
+        // Profil-Bearbeitung für aktive App erkennt genau die geänderte Taste
+        var edited = settings
+        edited.appProfiles[0].setOverride(ButtonBinding(.r2, tap: .zoomIn))
+        let diff = DesktopControlSettings.buttonsWithChangedBindings(
+            from: settings,
+            to: edited,
+            frontmostBundleID: "com.spotify.client"
+        )
+        #expect(diff == [.r2])
+    }
+
+    @Test("EngineTimerPolicy drosselt Leerlauf-Timer und ignoriert Stick-Drift innerhalb der Totzone")
+    func engineTimerPolicyAndIdleDetection() {
+        // Ohne Controller: seltener 0,5-Hz-Check statt 150-ms-Polling
+        let disconnected = EngineTimerPolicy.schedule(controllerConnected: false, mode: .desktop, isIdle: false, screenLocked: false)
+        #expect(disconnected.intervalMS >= 1000)
+
+        // Desktop aktiv vs. Leerlauf
+        let activeDesktop = EngineTimerPolicy.schedule(controllerConnected: true, mode: .desktop, isIdle: false, screenLocked: false)
+        let idleDesktop = EngineTimerPolicy.schedule(controllerConnected: true, mode: .desktop, isIdle: true, screenLocked: false)
+        #expect(activeDesktop.intervalMS == 8)
+        #expect(idleDesktop.intervalMS == 50)
+
+        // Spielmodus Leerlauf spart Energie gegenüber aktiv
+        let activeGame = EngineTimerPolicy.schedule(controllerConnected: true, mode: .game, isIdle: false, screenLocked: false)
+        let idleGame = EngineTimerPolicy.schedule(controllerConnected: true, mode: .game, isIdle: true, screenLocked: false)
+        #expect(activeGame.intervalMS == 50)
+        #expect(idleGame.intervalMS == 100)
+
+        // Minimales Stick-Rauschen innerhalb der Totzone (0.12) zählt NICHT als Aktivität
+        #expect(!EngineTimerPolicy.hasActiveInput(
+            pressedCount: 0,
+            leftStick: (0.04, -0.03),
+            rightStick: (0.02, 0.02),
+            l2: 0.01,
+            r2: 0.0,
+            hasTouch: false,
+            deadzone: 0.12
+        ))
+
+        // Echte Stick-Auslenkung, Taste, Trigger oder Touchpad weckt sofort
+        #expect(EngineTimerPolicy.hasActiveInput(
+            pressedCount: 0,
+            leftStick: (0.15, 0),
+            rightStick: (0, 0),
+            l2: 0,
+            r2: 0,
+            hasTouch: false,
+            deadzone: 0.12
+        ))
+        #expect(EngineTimerPolicy.hasActiveInput(
+            pressedCount: 1,
+            leftStick: (0, 0),
+            rightStick: (0, 0),
+            l2: 0,
+            r2: 0,
+            hasTouch: false,
+            deadzone: 0.12
+        ))
+        #expect(EngineTimerPolicy.hasActiveInput(
+            pressedCount: 0,
+            leftStick: (0, 0),
+            rightStick: (0, 0),
+            l2: 0.1,
+            r2: 0,
+            hasTouch: false,
+            deadzone: 0.12
+        ))
+        #expect(EngineTimerPolicy.hasActiveInput(
+            pressedCount: 0,
+            leftStick: (0, 0),
+            rightStick: (0, 0),
+            l2: 0,
+            r2: 0,
+            hasTouch: true,
+            deadzone: 0.12
+        ))
+    }
 }

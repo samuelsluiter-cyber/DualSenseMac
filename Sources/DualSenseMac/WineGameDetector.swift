@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import CoreGraphics
+import Darwin
 
 /// Detects the active macOS application, window title, running Wine / Whisky / CrossOver Windows `.exe` games,
 /// their PIDs (for process-targeted Audio-to-Haptics!), and installed Whisky bottles.
@@ -70,8 +71,13 @@ public final class WineGameDetector: @unchecked Sendable {
 
     private let scanQueue = DispatchQueue(label: "de.dualsensemac.winedetector", qos: .utility)
     private var timer: DispatchSourceTimer?
+    private var currentIntervalSeconds: Double = 0
+    private var activeMonitoring = false
+    private var needsWindowTitle = false
+    private var workspaceObserver: NSObjectProtocol?
     private var lastSnapshot = DetectionSnapshot()
     private var cachedBottles: [WhiskyBottleInfo] = []
+    private var hasScannedBottles = false
     private var lastBottleScan: TimeInterval = 0
 
     public var onSnapshotChange: (@Sendable (DetectionSnapshot) -> Void)?
@@ -79,35 +85,89 @@ public final class WineGameDetector: @unchecked Sendable {
     public init() {}
 
     deinit {
-        stop()
+        if let observer = workspaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        timer?.cancel()
     }
 
     public func start() {
         scanQueue.async { [weak self] in
             guard let self else { return }
-            self.timer?.cancel()
-            let t = DispatchSource.makeTimerSource(queue: self.scanQueue)
-            t.schedule(deadline: .now(), repeating: 1.5)
-            t.setEventHandler { [weak self] in
-                self?.scanOnce()
-            }
-            t.resume()
-            self.timer = t
+            self.installWorkspaceObserverLocked()
+            self.scheduleTimerLocked(intervalSeconds: self.desiredIntervalLocked(wineActive: false), immediate: true)
         }
     }
 
     public func stop() {
+        scanQueue.sync {
+            timer?.cancel()
+            timer = nil
+            currentIntervalSeconds = 0
+            if let observer = workspaceObserver {
+                NSWorkspace.shared.notificationCenter.removeObserver(observer)
+                workspaceObserver = nil
+            }
+        }
+    }
+
+    /// Tunes background polling: fast when Wine is active, moderate when a controller is connected, slow when idle.
+    public func setMonitoringMode(controllerConnected: Bool, needsWindowTitle: Bool) {
         scanQueue.async { [weak self] in
-            self?.timer?.cancel()
-            self?.timer = nil
+            guard let self else { return }
+            self.activeMonitoring = controllerConnected
+            self.needsWindowTitle = needsWindowTitle
+            guard self.timer != nil else { return }
+            let wineActive = self.lastSnapshot.isFrontmostWine || !self.lastSnapshot.activeWineProcesses.isEmpty
+            self.scheduleTimerLocked(intervalSeconds: self.desiredIntervalLocked(wineActive: wineActive), immediate: false)
         }
     }
 
     public func forceRefresh() {
         scanQueue.async { [weak self] in
+            self?.hasScannedBottles = false
             self?.lastBottleScan = 0
-            self?.scanOnce(forceEmit: true)
+            self?.scanOnce(forceEmit: true, includeWindowTitle: true)
         }
+    }
+
+    private func installWorkspaceObserverLocked() {
+        guard workspaceObserver == nil else { return }
+        workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.scanQueue.async { [weak self] in
+                self?.scanOnce(includeWindowTitle: true)
+            }
+        }
+    }
+
+    private func desiredIntervalLocked(wineActive: Bool) -> Double {
+        if wineActive { return 2.0 }
+        return activeMonitoring ? 5.0 : 15.0
+    }
+
+    private func scheduleTimerLocked(intervalSeconds: Double, immediate: Bool) {
+        if !immediate && timer != nil && abs(currentIntervalSeconds - intervalSeconds) < 0.01 {
+            return
+        }
+        timer?.cancel()
+        currentIntervalSeconds = intervalSeconds
+        let t = DispatchSource.makeTimerSource(queue: scanQueue)
+        let leeway = DispatchTimeInterval.milliseconds(Int((intervalSeconds * 200).rounded()))
+        t.schedule(
+            deadline: immediate ? .now() : .now() + intervalSeconds,
+            repeating: intervalSeconds,
+            leeway: leeway
+        )
+        t.setEventHandler { [weak self] in
+            self?.scanOnce()
+        }
+        t.resume()
+        timer = t
     }
 
     /// Writes `drive_c/Temp/DualSenseX/DualSenseX_PortNumber.txt` inside a Whisky bottle
@@ -121,7 +181,7 @@ public final class WineGameDetector: @unchecked Sendable {
         return bottle.dsxPortFilePath
     }
 
-    private func scanOnce(forceEmit: Bool = false) {
+    private func scanOnce(forceEmit: Bool = false, includeWindowTitle: Bool = false) {
         let front = NSWorkspace.shared.frontmostApplication
         let appName = front?.localizedName ?? ""
         let bundleID = front?.bundleIdentifier ?? ""
@@ -138,24 +198,40 @@ public final class WineGameDetector: @unchecked Sendable {
             || bundleID.lowercased().contains("kegworks")
             || bundleID.lowercased().contains("wineskin")
 
-        let windowTitle = fetchFrontmostWindowTitle(for: pid)
+        let shouldReadWindowTitle = isWine || needsWindowTitle || (includeWindowTitle && pid != lastSnapshot.frontmostPID)
+        let windowTitle: String
+        if shouldReadWindowTitle {
+            windowTitle = fetchFrontmostWindowTitle(for: pid)
+        } else if pid == lastSnapshot.frontmostPID {
+            windowTitle = lastSnapshot.frontmostWindowTitle
+        } else {
+            windowTitle = ""
+        }
+
         let wineProcs = scanRunningWineExecutables()
 
         let now = CFAbsoluteTimeGetCurrent()
-        if now - lastBottleScan > 15.0 || cachedBottles.isEmpty {
+        if !hasScannedBottles || now - lastBottleScan > 60.0 {
             cachedBottles = scanWhiskyBottles()
+            hasScannedBottles = true
             lastBottleScan = now
         }
 
+        let isFrontmostWine = isWine || (!wineProcs.isEmpty && appName.lowercased().contains("windows"))
         let snapshot = DetectionSnapshot(
             frontmostAppName: appName,
             frontmostBundleID: bundleID,
             frontmostPID: pid,
             frontmostWindowTitle: windowTitle,
-            isFrontmostWine: isWine || (!wineProcs.isEmpty && appName.lowercased().contains("windows")),
+            isFrontmostWine: isFrontmostWine,
             activeWineProcesses: wineProcs,
             whiskyBottles: cachedBottles
         )
+
+        let wineActive = isFrontmostWine || !wineProcs.isEmpty
+        if timer != nil {
+            scheduleTimerLocked(intervalSeconds: desiredIntervalLocked(wineActive: wineActive), immediate: false)
+        }
 
         if forceEmit || snapshot != lastSnapshot {
             lastSnapshot = snapshot
@@ -181,37 +257,29 @@ public final class WineGameDetector: @unchecked Sendable {
         return ""
     }
 
+    /// Scans running user processes in-process via `proc_listallpids` + `sysctl(KERN_PROCARGS2)` (zero `/bin/ps` forks).
     private func scanRunningWineExecutables() -> [WineProcessInfo] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-axo", "pid=,args="]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-
-        do {
-            try process.run()
-        } catch {
-            return []
+        let initialBytes = proc_listallpids(nil, 0)
+        guard initialBytes > 0 else { return [] }
+        let capacity = Int(initialBytes) / MemoryLayout<pid_t>.size + 64
+        var pids = [pid_t](repeating: 0, count: capacity)
+        let filledBytes = pids.withUnsafeMutableBytes { raw -> Int32 in
+            guard let base = raw.baseAddress else { return 0 }
+            return proc_listallpids(base, Int32(raw.count))
         }
+        guard filledBytes > 0 else { return [] }
+        let count = min(capacity, Int(filledBytes) / MemoryLayout<pid_t>.size)
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-
-        guard let output = String(data: data, encoding: .utf8) else { return [] }
+        let selfPID = getpid()
         var results: [WineProcessInfo] = []
-
-        for line in output.split(separator: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard let firstSpace = trimmed.firstIndex(where: { $0.isWhitespace }) else { continue }
-            guard let pid = pid_t(trimmed[..<firstSpace]) else { continue }
-            let cmd = String(trimmed[firstSpace...]).trimmingCharacters(in: .whitespaces)
+        for idx in 0..<count {
+            let pid = pids[idx]
+            guard pid > 1, pid != selfPID else { continue }
+            guard let args = VoiceInputService.readCommandLineArguments(for: pid), !args.isEmpty else { continue }
+            let cmd = args.joined(separator: " ")
             let lowerCmd = cmd.lowercased()
-
-            // Only inspect Wine / Windows .exe processes
             guard lowerCmd.contains(".exe") else { continue }
 
-            // Extract the .exe filename
             if let exeName = extractExeName(from: cmd) {
                 let lowerExe = exeName.lowercased()
                 guard !Self.ignoredWineSystemExes.contains(lowerExe) else { continue }

@@ -60,7 +60,10 @@ final class VoiceInputService {
         for dir in modelSearchDirs {
             guard let items = try? fm.contentsOfDirectory(atPath: dir.path) else { continue }
             for item in items where item.hasPrefix("ggml-") && item.hasSuffix(".bin") && !item.lowercased().contains("silero") {
-                found.append(dir.appendingPathComponent(item).path)
+                let path = dir.appendingPathComponent(item).path
+                if isReadableNonEmptyFile(path) {
+                    found.append(path)
+                }
             }
         }
         let ranking = ["large-v3-turbo", "large-v3", "large", "medium", "small", "base", "tiny"]
@@ -68,6 +71,121 @@ final class VoiceInputService {
             let ra = ranking.firstIndex { a.contains($0) } ?? 99
             let rb = ranking.firstIndex { b.contains($0) } ?? 99
             return ra < rb
+        }
+    }
+
+    /// Resolves either the user-configured model path or the best auto-detected model,
+    /// returning `nil` if the file does not exist, is unreadable, or is empty.
+    static func resolvedModelPath(configuredPath: String?) -> String? {
+        if let configuredPath, !configuredPath.isEmpty {
+            return isReadableNonEmptyFile(configuredPath) ? configuredPath : nil
+        }
+        return findModel()
+    }
+
+    nonisolated static func isReadableNonEmptyFile(_ path: String) -> Bool {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: path, isDirectory: &isDir),
+              !isDir.boolValue,
+              fm.isReadableFile(atPath: path),
+              let attrs = try? fm.attributesOfItem(atPath: path),
+              let size = attrs[.size] as? NSNumber else {
+            return false
+        }
+        return size.int64Value > 0
+    }
+
+    nonisolated static var serverPIDFileURL: URL {
+        ProfilePersistenceDir.url.appendingPathComponent("whisper-server.pid.json")
+    }
+
+    /// Reads `argv` for a running process via `sysctl(KERN_PROCARGS2)` without spawning `/bin/ps`.
+    nonisolated static func readCommandLineArguments(for pid: pid_t) -> [String]? {
+        guard pid > 0 else { return nil }
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size: Int = 0
+        guard Darwin.sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size >= 4 else {
+            return nil
+        }
+        let clampedSize = min(size, 256 * 1024)
+        var buffer = Data(count: clampedSize)
+        var actualSize = clampedSize
+        let ok = buffer.withUnsafeMutableBytes { raw -> Bool in
+            guard let base = raw.baseAddress else { return false }
+            return Darwin.sysctl(&mib, UInt32(mib.count), base, &actualSize, nil, 0) == 0
+        }
+        guard ok, actualSize >= 4 else { return nil }
+        if actualSize < buffer.count {
+            buffer.count = actualSize
+        }
+        return ProcArgsParser.parseKERNProcArgs2(buffer)
+    }
+
+    /// One-shot background maintenance on app launch:
+    /// 1) Terminates an orphaned `whisper-server` left behind by a previous crash (verified via PID file + port + model).
+    /// 2) Removes stale temporary `dsm-voice-*.wav` / `dsm-selftest-*.wav` files older than 1 hour.
+    static func cleanupOrphansOnLaunch() {
+        let pidFileURL = serverPIDFileURL
+        let tempDir = FileManager.default.temporaryDirectory
+        Task.detached(priority: .utility) {
+            await cleanupOrphanedWhisperServer(pidFileURL: pidFileURL)
+            cleanupStaleTempWAVFiles(in: tempDir)
+        }
+    }
+
+    nonisolated private static func cleanupOrphanedWhisperServer(pidFileURL: URL) async {
+        guard let record = WhisperServerPIDRecord.load(from: pidFileURL) else { return }
+        let currentPID = getpid()
+        if let args = readCommandLineArguments(for: record.pid),
+           WhisperServerOrphanGuard.matchesOwnedServer(record: record, commandLineArguments: args, currentPID: currentPID) {
+            DiagLog.write("Verwaister whisper-server erkannt (PID \(record.pid), Port \(record.port)) → beende")
+            _ = Darwin.kill(record.pid, SIGTERM)
+            let deadline = ContinuousClock.now + .milliseconds(1500)
+            while ContinuousClock.now < deadline {
+                if Darwin.kill(record.pid, 0) != 0 && errno == ESRCH {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            if Darwin.kill(record.pid, 0) == 0 {
+                _ = Darwin.kill(record.pid, SIGKILL)
+                DiagLog.write("Verwaister whisper-server (PID \(record.pid)) per SIGKILL beendet")
+            }
+        }
+        try? FileManager.default.removeItem(at: pidFileURL)
+    }
+
+    nonisolated private static func cleanupStaleTempWAVFiles(in directory: URL) {
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.isRegularFileKey, .contentModificationDateKey]
+        guard let items = try? fm.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: keys,
+            options: [.skipsSubdirectoryDescendants]
+        ) else { return }
+
+        let now = Date()
+        var deletedCount = 0
+        for item in items {
+            let fileName = item.lastPathComponent
+            guard TempAudioCleanupPolicy.isManagedTempAudioFile(fileName) else { continue }
+            guard let values = try? item.resourceValues(forKeys: Set(keys)),
+                  let modDate = values.contentModificationDate else { continue }
+            let isRegular = values.isRegularFile ?? false
+            if TempAudioCleanupPolicy.shouldDelete(
+                fileName: fileName,
+                isRegularFile: isRegular,
+                modificationDate: modDate,
+                now: now
+            ) {
+                if (try? fm.removeItem(at: item)) != nil {
+                    deletedCount += 1
+                }
+            }
+        }
+        if deletedCount > 0 {
+            DiagLog.write("Temp-Cleanup: \(deletedCount) verwaiste WAV-Datei(en) entfernt")
         }
     }
 
@@ -174,8 +292,7 @@ final class VoiceInputService {
         )
 
         let wavData = QueueRecorder.makeWAVData(pcm: normalized.pcm, sampleRate: result.sampleRate)
-        guard let model = (modelPath?.isEmpty == false ? modelPath : nil) ?? Self.findModel(),
-              FileManager.default.fileExists(atPath: model) else {
+        guard let model = Self.resolvedModelPath(configuredPath: modelPath) else {
             throw VoiceError.noModel
         }
         let vadModel = Self.findVADModel()
@@ -222,7 +339,7 @@ final class VoiceInputService {
     /// Diagnostics: transcribes a WAV file 2× via whisper-server (cold + warm) and 1× via whisper-cli.
     func selfTestTranscribe(wavData: Data, language: String, prompt: String) async -> String {
         var report = ""
-        guard let model = Self.findModel() else { return "kein Modell\n" }
+        guard let model = Self.resolvedModelPath(configuredPath: nil) else { return "kein Modell\n" }
         if let serverBin = Self.serverPath {
             for label in ["server-kalt", "server-warm"] {
                 let t0 = ProcessInfo.processInfo.systemUptime
@@ -310,7 +427,12 @@ final class VoiceInputService {
                 guard !Task.isCancelled else { return }
                 readHandle.readabilityHandler = nil
                 if process.isRunning {
+                    let pid = process.processIdentifier
                     process.terminate()
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if process.isRunning, pid > 1 {
+                        _ = Darwin.kill(pid, SIGKILL)
+                    }
                 }
                 box.resume(.failure(VoiceError.timeout))
             }
@@ -318,8 +440,7 @@ final class VoiceInputService {
             process.terminationHandler = { p in
                 timeoutTask.cancel()
                 readHandle.readabilityHandler = nil
-                let remaining = readHandle.readDataToEndOfFile()
-                if !remaining.isEmpty {
+                if let remaining = try? readHandle.readToEnd(), !remaining.isEmpty {
                     buffer.append(remaining)
                 }
                 try? readHandle.close()
@@ -649,11 +770,14 @@ private actor WhisperServerManager {
     }
 
     private static let idleTimeout: Duration = .seconds(600) // 10 minutes
+    private static let maxPortAttempts = 3
 
-    private let processBox = LockedProcessBox()
+    private let processBox = LockedProcessBox(pidFileURL: VoiceInputService.serverPIDFileURL)
     private var runningConfig: RunningConfig?
-    private var generation: UInt64 = 0
+    private var activity = WhisperServerActivityTracker()
     private var idleTask: Task<Void, Never>?
+    private var startupTask: Task<UInt16, Error>?
+    private var startupTargetConfig: (serverPath: String, modelPath: String, vadModelPath: String?)?
     private let session: URLSession
 
     init() {
@@ -667,6 +791,7 @@ private actor WhisperServerManager {
 
     deinit {
         idleTask?.cancel()
+        startupTask?.cancel()
         processBox.terminateIfRunning()
     }
 
@@ -686,18 +811,19 @@ private actor WhisperServerManager {
     ) async throws -> String {
         idleTask?.cancel()
         idleTask = nil
+        activity.beginRequest()
+        defer {
+            let result = activity.endRequest()
+            if result.shouldArmIdle && processBox.isRunning {
+                armIdleTimer(expectedToken: result.token)
+            }
+        }
 
         let port = try await ensureRunning(
             serverPath: serverPath,
             modelPath: modelPath,
             vadModelPath: vadModelPath
         )
-
-        defer {
-            if processBox.isRunning {
-                armIdleTimer()
-            }
-        }
 
         let boundary = "DualSenseMac-\(UUID().uuidString)"
         let body = WhisperHTTPProtocol.buildMultipartBody(
@@ -734,6 +860,11 @@ private actor WhisperServerManager {
         modelPath: String,
         vadModelPath: String?
     ) async throws -> UInt16 {
+        guard VoiceInputService.isReadableNonEmptyFile(modelPath) else {
+            stopRunningProcess(reason: "Modell fehlt")
+            throw VoiceInputService.VoiceError.noModel
+        }
+
         if let current = runningConfig,
            current.serverPath == serverPath,
            current.modelPath == modelPath,
@@ -742,74 +873,137 @@ private actor WhisperServerManager {
             return current.port
         }
 
-        stopRunningProcess(reason: "Neustart")
-
-        guard let port = LocalPortFinder.findFreeLoopbackPort() else {
-            throw ServerError.portAllocationFailed
+        // Coalesce concurrent startup calls targeting the same configuration so we never spawn two servers.
+        if let existingStartup = startupTask,
+           let target = startupTargetConfig,
+           target.serverPath == serverPath,
+           target.modelPath == modelPath,
+           target.vadModelPath == vadModelPath {
+            return try await existingStartup.value
         }
 
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: serverPath)
-        process.arguments = WhisperCommandBuilder.serverArguments(
-            modelPath: modelPath,
-            port: port,
-            vadModelPath: vadModelPath
-        )
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        startupTask?.cancel()
+        startupTask = nil
+        startupTargetConfig = (serverPath, modelPath, vadModelPath)
 
-        let box = processBox
-        process.terminationHandler = { p in
-            box.clearIfMatches(p)
+        let task = Task<UInt16, Error> {
+            try await self.startServerWithPortRetry(
+                serverPath: serverPath,
+                modelPath: modelPath,
+                vadModelPath: vadModelPath
+            )
         }
-
-        try process.run()
-        processBox.set(process)
-        generation &+= 1
-        let config = RunningConfig(serverPath: serverPath, modelPath: modelPath, vadModelPath: vadModelPath, port: port)
-        runningConfig = config
-
-        let healthURL = URL(string: "http://127.0.0.1:\(port)/health")!
-        let deadline = ContinuousClock.now + .seconds(25)
-        while ContinuousClock.now < deadline {
-            if !process.isRunning {
-                stopRunningProcess(reason: "vorzeitig beendet")
-                throw ServerError.exitedDuringStartup(process.terminationStatus)
-            }
-            var req = URLRequest(url: healthURL)
-            req.httpMethod = "GET"
-            req.timeoutInterval = 1.5
-            if let (_, resp) = try? await session.data(for: req),
-               let http = resp as? HTTPURLResponse,
-               http.statusCode == 200 {
-                DiagLog.write("whisper-server gestartet auf 127.0.0.1:\(port) · Modell: \((modelPath as NSString).lastPathComponent)")
-                return port
-            }
-            try? await Task.sleep(for: .milliseconds(150))
+        startupTask = task
+        defer {
+            startupTask = nil
+            startupTargetConfig = nil
         }
-
-        stopRunningProcess(reason: "Start-Timeout")
-        throw ServerError.startupTimeout
+        return try await task.value
     }
 
-    private func armIdleTimer() {
+    private func startServerWithPortRetry(
+        serverPath: String,
+        modelPath: String,
+        vadModelPath: String?
+    ) async throws -> UInt16 {
+        var lastError: Error = ServerError.portAllocationFailed
+        for attempt in 1...Self.maxPortAttempts {
+            try Task.checkCancellation()
+            stopRunningProcess(reason: attempt == 1 ? "Neustart" : "Port-Kollision Retry \(attempt)")
+
+            guard VoiceInputService.isReadableNonEmptyFile(modelPath) else {
+                throw VoiceInputService.VoiceError.noModel
+            }
+            guard let port = LocalPortFinder.findFreeLoopbackPort() else {
+                throw ServerError.portAllocationFailed
+            }
+
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: serverPath)
+            process.arguments = WhisperCommandBuilder.serverArguments(
+                modelPath: modelPath,
+                port: port,
+                vadModelPath: vadModelPath
+            )
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+
+            let box = processBox
+            process.terminationHandler = { p in
+                box.clearIfMatches(p)
+            }
+
+            try process.run()
+            let record = WhisperServerPIDRecord(
+                pid: process.processIdentifier,
+                port: port,
+                modelPath: modelPath,
+                serverPath: serverPath,
+                startedAt: Date().timeIntervalSince1970
+            )
+            processBox.set(process, record: record)
+            activity.invalidateIdleTimers()
+            runningConfig = RunningConfig(serverPath: serverPath, modelPath: modelPath, vadModelPath: vadModelPath, port: port)
+
+            let healthURL = URL(string: "http://127.0.0.1:\(port)/health")!
+            let deadline = ContinuousClock.now + .seconds(25)
+            var exitedCode: Int32?
+            while ContinuousClock.now < deadline {
+                if Task.isCancelled {
+                    stopRunningProcess(reason: "Start abgebrochen")
+                    throw CancellationError()
+                }
+                if !process.isRunning {
+                    exitedCode = process.terminationStatus
+                    break
+                }
+                var req = URLRequest(url: healthURL)
+                req.httpMethod = "GET"
+                req.timeoutInterval = 1.5
+                if let (_, resp) = try? await session.data(for: req),
+                   let http = resp as? HTTPURLResponse,
+                   http.statusCode == 200 {
+                    DiagLog.write("whisper-server gestartet auf 127.0.0.1:\(port) (PID \(record.pid)) · Modell: \((modelPath as NSString).lastPathComponent)")
+                    return port
+                }
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+
+            if let code = exitedCode {
+                stopRunningProcess(reason: "vorzeitig beendet (Code \(code))")
+                lastError = ServerError.exitedDuringStartup(code)
+                // Only retry on another ephemeral port if the model is still readable (likely port-bind TOCTOU).
+                if attempt < Self.maxPortAttempts && VoiceInputService.isReadableNonEmptyFile(modelPath) {
+                    DiagLog.write("whisper-server Startversuch \(attempt) auf Port \(port) fehlgeschlagen (Code \(code)) → neuer Port")
+                    continue
+                }
+                throw lastError
+            }
+
+            stopRunningProcess(reason: "Start-Timeout")
+            throw ServerError.startupTimeout
+        }
+        throw lastError
+    }
+
+    private func armIdleTimer(expectedToken: UInt64) {
         idleTask?.cancel()
-        let expectedGeneration = generation
         idleTask = Task { [weak self] in
             try? await Task.sleep(for: Self.idleTimeout)
             guard !Task.isCancelled, let self else { return }
-            await self.stopIfGenerationMatches(expectedGeneration, reason: "10 Min. Inaktivität (RAM freigegeben)")
+            await self.stopIfIdle(expectedToken: expectedToken, reason: "10 Min. Inaktivität (RAM freigegeben)")
         }
     }
 
-    private func stopIfGenerationMatches(_ expectedGeneration: UInt64, reason: String) {
-        guard generation == expectedGeneration else { return }
+    private func stopIfIdle(expectedToken: UInt64, reason: String) {
+        guard activity.shouldStopForIdle(token: expectedToken) else { return }
         stopRunningProcess(reason: reason)
     }
 
     private func stopRunningProcess(reason: String) {
         idleTask?.cancel()
         idleTask = nil
+        activity.invalidateIdleTimers()
         let hadProcess = processBox.terminateIfRunning()
         if hadProcess {
             DiagLog.write("whisper-server beendet (\(reason))")
@@ -820,37 +1014,56 @@ private actor WhisperServerManager {
 
 private final class LockedProcessBox: @unchecked Sendable {
     private let lock = NSLock()
+    private let pidFileURL: URL
     private var process: Process?
+    private var trackedPID: Int32 = 0
+
+    init(pidFileURL: URL) {
+        self.pidFileURL = pidFileURL
+    }
 
     var isRunning: Bool {
         lock.lock(); defer { lock.unlock() }
         return process?.isRunning ?? false
     }
 
-    func set(_ newProcess: Process) {
+    func set(_ newProcess: Process, record: WhisperServerPIDRecord) {
         lock.lock()
         let old = process
         process = newProcess
+        trackedPID = record.pid
         lock.unlock()
+        try? record.save(to: pidFileURL)
         if let old, old.isRunning {
             old.terminate()
         }
     }
 
     func clearIfMatches(_ finished: Process) {
+        var shouldRemovePIDFile = false
         lock.lock()
         if process === finished {
             process = nil
+            trackedPID = 0
+            shouldRemovePIDFile = true
         }
         lock.unlock()
+        if shouldRemovePIDFile {
+            try? FileManager.default.removeItem(at: pidFileURL)
+        }
     }
 
     @discardableResult
     func terminateIfRunning() -> Bool {
         lock.lock()
         let current = process
+        let hadPID = trackedPID > 0
         process = nil
+        trackedPID = 0
         lock.unlock()
+        if hadPID {
+            try? FileManager.default.removeItem(at: pidFileURL)
+        }
         guard let current else { return false }
         let wasRunning = current.isRunning
         if wasRunning {

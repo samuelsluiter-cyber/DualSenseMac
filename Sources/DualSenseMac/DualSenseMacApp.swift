@@ -27,8 +27,8 @@ struct DualSenseMacApp: App {
                 Image(systemName: controller.desktop.mode == .desktop && controller.anyControllerConnected
                       ? "cursorarrow.motionlines"
                       : (controller.anyControllerConnected ? "gamecontroller.fill" : "gamecontroller"))
-                if controller.hidStatus.connected && controller.hidStatus.telemetry.batteryPercent > 0 {
-                    Text("\(controller.hidStatus.telemetry.batteryPercent)%")
+                if controller.hidConnected && controller.menuBarBatteryPercent > 0 {
+                    Text("\(controller.menuBarBatteryPercent)%")
                 } else if let pct = controller.desktop.controllerInfo?.batteryPercent, pct > 0 {
                     Text("\(pct)%")
                 }

@@ -828,6 +828,107 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public func effectiveBindings(for frontmostBundleID: String?) -> [ButtonBinding] {
         ControllerButton.allCases.map { effectiveBinding(for: $0, frontmostBundleID: frontmostBundleID) }
     }
+
+    /// Returns the subset of buttons whose effective binding differs between two foreground apps.
+    public func buttonsWithChangedBindings(from oldBundleID: String?, to newBundleID: String?) -> Set<ControllerButton> {
+        let oldProfile = appProfile(for: oldBundleID)
+        let newProfile = appProfile(for: newBundleID)
+        if oldProfile == nil && newProfile == nil {
+            return []
+        }
+        var changed: Set<ControllerButton> = []
+        for button in ControllerButton.allCases {
+            if effectiveBinding(for: button, frontmostBundleID: oldBundleID)
+                != effectiveBinding(for: button, frontmostBundleID: newBundleID) {
+                changed.insert(button)
+            }
+        }
+        return changed
+    }
+
+    /// Returns the subset of buttons whose effective binding changed after editing settings for the current app.
+    public static func buttonsWithChangedBindings(
+        from oldSettings: DesktopControlSettings,
+        to newSettings: DesktopControlSettings,
+        frontmostBundleID: String?
+    ) -> Set<ControllerButton> {
+        var changed: Set<ControllerButton> = []
+        for button in ControllerButton.allCases {
+            if oldSettings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID)
+                != newSettings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID) {
+                changed.insert(button)
+            }
+        }
+        return changed
+    }
+}
+
+// MARK: - Adaptive Engine Timer Policy (Energy Saving)
+
+/// Pure timer-scheduling & idle-activity rules for `DesktopControlEngine`.
+public enum EngineTimerPolicy {
+    public enum RunMode: Equatable, Sendable {
+        case desktop, game, off
+    }
+
+    public struct Schedule: Equatable, Sendable {
+        public let intervalMS: Int
+        public let leewayMS: Int
+
+        public init(intervalMS: Int, leewayMS: Int) {
+            self.intervalMS = intervalMS
+            self.leewayMS = leewayMS
+        }
+    }
+
+    /// Seconds of complete controller stillness before stepping down from active polling to low-power idle.
+    public static let idleDelaySeconds: TimeInterval = 1.0
+
+    public static func schedule(
+        controllerConnected: Bool,
+        mode: RunMode,
+        isIdle: Bool,
+        screenLocked: Bool
+    ) -> Schedule {
+        guard controllerConnected else {
+            return Schedule(intervalMS: 2000, leewayMS: 400)
+        }
+        if screenLocked {
+            return isIdle ? Schedule(intervalMS: 100, leewayMS: 10) : Schedule(intervalMS: 25, leewayMS: 5)
+        }
+        switch mode {
+        case .desktop:
+            return isIdle ? Schedule(intervalMS: 50, leewayMS: 5) : Schedule(intervalMS: 8, leewayMS: 1)
+        case .game:
+            return isIdle ? Schedule(intervalMS: 100, leewayMS: 10) : Schedule(intervalMS: 50, leewayMS: 10)
+        case .off:
+            return isIdle ? Schedule(intervalMS: 500, leewayMS: 100) : Schedule(intervalMS: 50, leewayMS: 10)
+        }
+    }
+
+    /// True if controller input exceeds resting noise/deadzone and requires active polling.
+    public static func hasActiveInput(
+        pressedCount: Int,
+        leftStick: (x: Double, y: Double),
+        rightStick: (x: Double, y: Double),
+        l2: Double,
+        r2: Double,
+        hasTouch: Bool,
+        deadzone: Double
+    ) -> Bool {
+        if pressedCount > 0 || hasTouch || l2 > 0.05 || r2 > 0.05 {
+            return true
+        }
+        let stickThreshold = max(0.05, deadzone * 0.75)
+        let sq = stickThreshold * stickThreshold
+        if (leftStick.x * leftStick.x + leftStick.y * leftStick.y) > sq {
+            return true
+        }
+        if (rightStick.x * rightStick.x + rightStick.y * rightStick.y) > sq {
+            return true
+        }
+        return false
+    }
 }
 
 public enum DesktopSettingsPersistence {

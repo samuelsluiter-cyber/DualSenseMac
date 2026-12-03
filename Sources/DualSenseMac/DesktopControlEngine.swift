@@ -59,7 +59,7 @@ final class DesktopControlEngine {
     private var voicePendingStop = false
     private var voiceSessionID: UInt64 = 0
     /// Buttons read straight from the DualSense HID report (PS, mute) – merged into every snapshot.
-    var hidButtons: Set<ControllerButton> = []
+    @ObservationIgnored private(set) var hidButtons: Set<ControllerButton> = []
     /// Live view of pressed buttons for the settings tab (only updated on change).
     private(set) var livePressed: Set<ControllerButton> = []
     private(set) var screenLocked = false
@@ -69,10 +69,15 @@ final class DesktopControlEngine {
     var onOpenDashboard: (() -> Void)?
     var onNextProfile: (() -> Void)?
     var onModeChange: ((Mode) -> Void)?
+    var onConnectionChanged: (() -> Void)?
 
     // Runtime
     private var timer: DispatchSourceTimer?
     private var lastTick: TimeInterval = ProcessInfo.processInfo.systemUptime
+    private var lastActiveInputTime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    private var isEngineIdle = false
+    private var cachedEffectiveBindings: [ControllerButton: ButtonBinding] = [:]
+    private var lastScrollTarget: (x: Double, y: Double) = (0, 0)
     private var previous = GamepadSnapshot()
     private var currentPressed: Set<ControllerButton> = []
     private var skipRelease: Set<ControllerButton> = []
@@ -101,23 +106,36 @@ final class DesktopControlEngine {
 
     init() {
         settings = DesktopSettingsPersistence.load()
+        rebuildEffectiveBindingsCache()
+        input.onIdleWake = { [weak self] in
+            self?.wakeFromIdle()
+        }
         input.onConnectionChange = { [weak self] info in
             guard let self else { return }
             let wasConnected = self.controllerInfo != nil
-            self.controllerInfo = info
+            if self.controllerInfo != info {
+                self.controllerInfo = info
+            }
             if info == nil {
                 self.releaseEverything()
             } else if !wasConnected {
+                self.isEngineIdle = false
+                self.lastActiveInputTime = ProcessInfo.processInfo.systemUptime
+                self.input.setIdleWake(armed: false, deadzone: self.settings.deadzone)
                 self.toast("\(info?.kind.rawValue ?? "Controller") verbunden · \(self.mode.rawValue)", symbol: "gamecontroller.fill")
             }
             self.retuneTimer()
+            self.onConnectionChanged?()
         }
         unlock.onStateChange = { [weak self] locked in
             guard let self else { return }
-            self.screenLocked = locked
+            if self.screenLocked != locked {
+                self.screenLocked = locked
+            }
             if locked { self.cancelRunningMacro() }
             self.releaseEverything()
             self.overlays.hide()
+            self.retuneTimer()
         }
         screenLocked = unlock.isScreenLocked
         // Controller already connected before launch: GamepadInputService picked it before our callback existed.
@@ -141,11 +159,18 @@ final class DesktopControlEngine {
 
     // MARK: - Lifecycle
 
+    func updateHIDButtons(_ buttons: Set<ControllerButton>) {
+        guard buttons != hidButtons else { return }
+        hidButtons = buttons
+        wakeFromIdle()
+    }
+
     func start() {
         guard timer == nil else { return }
         let t = DispatchSource.makeTimerSource(queue: .main)
-        timerIntervalMS = desiredIntervalMS
-        t.schedule(deadline: .now(), repeating: .milliseconds(timerIntervalMS), leeway: .milliseconds(timerIntervalMS > 8 ? 10 : 1))
+        let sched = desiredSchedule
+        currentTimerSchedule = sched
+        t.schedule(deadline: .now(), repeating: .milliseconds(sched.intervalMS), leeway: .milliseconds(sched.leewayMS))
         t.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -153,17 +178,52 @@ final class DesktopControlEngine {
         timer = t
     }
 
-    /// 120 Hz only while the controller actually drives the desktop – otherwise save energy.
-    private var timerIntervalMS = 8
-    private var desiredIntervalMS: Int {
-        if controllerInfo == nil { return 150 }
-        return mode == .desktop ? 8 : 50
+    /// Adaptive timer cadence: 120 Hz only while actively controlling the desktop, stepping down to 2 Hz in idle.
+    private var currentTimerSchedule = EngineTimerPolicy.Schedule(intervalMS: 8, leewayMS: 1)
+    private var desiredSchedule: EngineTimerPolicy.Schedule {
+        let runMode: EngineTimerPolicy.RunMode = switch mode {
+        case .desktop: .desktop
+        case .game: .game
+        case .off: .off
+        }
+        return EngineTimerPolicy.schedule(
+            controllerConnected: controllerInfo != nil || !hidButtons.isEmpty,
+            mode: runMode,
+            isIdle: isEngineIdle,
+            screenLocked: screenLocked
+        )
     }
 
     private func retuneTimer() {
-        guard let timer, desiredIntervalMS != timerIntervalMS else { return }
-        timerIntervalMS = desiredIntervalMS
-        timer.schedule(deadline: .now(), repeating: .milliseconds(timerIntervalMS), leeway: .milliseconds(timerIntervalMS > 8 ? 10 : 1))
+        let sched = desiredSchedule
+        guard let timer, sched != currentTimerSchedule else { return }
+        currentTimerSchedule = sched
+        timer.schedule(deadline: .now(), repeating: .milliseconds(sched.intervalMS), leeway: .milliseconds(sched.leewayMS))
+    }
+
+    private func wakeFromIdle() {
+        let now = ProcessInfo.processInfo.systemUptime
+        lastActiveInputTime = now
+        let wasIdle = isEngineIdle
+        isEngineIdle = false
+        input.setIdleWake(armed: false, deadzone: settings.deadzone)
+        retuneTimer()
+        if wasIdle {
+            tick()
+        }
+    }
+
+    private func rebuildEffectiveBindingsCache() {
+        var map: [ControllerButton: ButtonBinding] = [:]
+        map.reserveCapacity(ControllerButton.allCases.count)
+        for button in ControllerButton.allCases {
+            map[button] = settings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID)
+        }
+        cachedEffectiveBindings = map
+    }
+
+    private func effectiveBinding(for button: ControllerButton) -> ButtonBinding {
+        cachedEffectiveBindings[button] ?? settings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID)
     }
 
     func stop() {
@@ -197,7 +257,17 @@ final class DesktopControlEngine {
             || s.desktopOnlyBundleIDs != old.desktopOnlyBundleIDs
         let voiceServerShouldStop = (old.voiceFastMode && !s.voiceFastMode) || (old.voiceModelPath != s.voiceModelPath)
         let profilesChanged = s.appProfiles != old.appProfiles
+        let bindingsChanged = profilesChanged || s.bindings != old.bindings
+        let changedButtons = bindingsChanged
+            ? DesktopControlSettings.buttonsWithChangedBindings(from: old, to: s, frontmostBundleID: frontmostBundleID)
+            : []
         settings = s
+        if bindingsChanged {
+            rebuildEffectiveBindingsCache()
+        }
+        if isEngineIdle && s.deadzone != old.deadzone {
+            input.setIdleWake(armed: true, deadzone: s.deadzone)
+        }
         scheduleSave()
         if voiceServerShouldStop {
             voice.stopServer()
@@ -207,12 +277,12 @@ final class DesktopControlEngine {
             releaseEverything()
             overlays.hide()
         }
-        if profilesChanged {
-            releaseMomentaryForAppSwitch()
-            if overlays.model.screen == .cheatSheet {
-                overlays.model.bindings = settings.effectiveBindings(for: frontmostBundleID)
-                overlays.model.cheatSheetProfileName = activeAppProfile?.appName
-            }
+        if !changedButtons.isEmpty {
+            releaseForChangedBindings(changedButtons)
+        }
+        if profilesChanged && overlays.model.screen == .cheatSheet {
+            overlays.model.bindings = settings.effectiveBindings(for: frontmostBundleID)
+            overlays.model.cheatSheetProfileName = activeAppProfile?.appName
         }
         if modeSettingsChanged {
             recomputeMode()
@@ -276,12 +346,19 @@ final class DesktopControlEngine {
     private func frontmostChanged(name: String, bundleID: String, bundleURL: URL?, announce: Bool = true) {
         // Ignore ourselves so opening the dashboard doesn't flip modes
         if bundleID == Bundle.main.bundleIdentifier { return }
-        let didChangeApp = bundleID != frontmostBundleID
-        frontmostName = name
-        frontmostBundleID = bundleID
-        frontmostURL = bundleURL
-        if didChangeApp && announce {
-            releaseMomentaryForAppSwitch()
+        let oldBundleID = frontmostBundleID
+        let didChangeApp = bundleID != oldBundleID
+        if frontmostName != name { frontmostName = name }
+        if frontmostBundleID != bundleID { frontmostBundleID = bundleID }
+        if frontmostURL != bundleURL { frontmostURL = bundleURL }
+        if didChangeApp {
+            rebuildEffectiveBindingsCache()
+            if announce {
+                let changedButtons = settings.buttonsWithChangedBindings(from: oldBundleID, to: bundleID)
+                if !changedButtons.isEmpty {
+                    releaseForChangedBindings(changedButtons)
+                }
+            }
         }
         if let pending = pendingGameLaunch, ProcessInfo.processInfo.systemUptime < pending.until,
            let path = bundleURL?.standardizedFileURL.path, path == pending.path {
@@ -322,7 +399,9 @@ final class DesktopControlEngine {
             newMode = .desktop
             reason = frontmostName.isEmpty ? "" : "\(frontmostName) im Vordergrund"
         }
-        modeReason = reason
+        if modeReason != reason {
+            modeReason = reason
+        }
         guard newMode != mode else { return }
         mode = newMode
         if newMode != .desktop {
@@ -346,7 +425,7 @@ final class DesktopControlEngine {
         let dt = min(now - lastTick, 0.05)
         lastTick = now
 
-        if now - lastStatusPoll >= 0.8 {
+        if now - lastStatusPoll >= (controllerInfo == nil ? 2.0 : 0.8) {
             lastStatusPoll = now
             let trusted = InputSynthesizer.isTrusted
             if trusted != accessibilityGranted {
@@ -363,11 +442,44 @@ final class DesktopControlEngine {
                 synth.releaseHeldCommand()
             }
             previous = GamepadSnapshot()
+            if !isEngineIdle {
+                isEngineIdle = true
+                retuneTimer()
+            }
             return
         }
         snap.pressed.formUnion(hidButtons)
         if snap.pressed != livePressed { livePressed = snap.pressed }
         defer { previous = snap }
+
+        let hasLiveInput = EngineTimerPolicy.hasActiveInput(
+            pressedCount: snap.pressed.count,
+            leftStick: snap.leftStick,
+            rightStick: snap.rightStick,
+            l2: snap.l2,
+            r2: snap.r2,
+            hasTouch: snap.touch1 != nil || snap.touch2 != nil,
+            deadzone: settings.deadzone
+        )
+        let hasPendingRuntimeState = synth.isHoldingCommand
+            || !activeMomentary.isEmpty
+            || !repeatAction.isEmpty
+            || !pressStart.isEmpty
+            || !previous.pressed.isEmpty
+            || overlays.model.screen != .none
+            || voiceState != .idle
+        if hasLiveInput || hasPendingRuntimeState {
+            lastActiveInputTime = now
+            if isEngineIdle {
+                isEngineIdle = false
+                input.setIdleWake(armed: false, deadzone: settings.deadzone)
+                retuneTimer()
+            }
+        } else if !isEngineIdle && now - lastActiveInputTime >= EngineTimerPolicy.idleDelaySeconds {
+            isEngineIdle = true
+            input.setIdleWake(armed: true, deadzone: settings.deadzone)
+            retuneTimer()
+        }
 
         let justPressed = snap.pressed.subtracting(previous.pressed)
         let justReleased = previous.pressed.subtracting(snap.pressed)
@@ -541,7 +653,7 @@ final class DesktopControlEngine {
                 continue
             }
             guard !skipRelease.contains(button) else { continue }
-            let binding = settings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID)
+            let binding = effectiveBinding(for: button)
 
             if justPressed.contains(button) {
                 pressStart[button] = now
@@ -677,7 +789,10 @@ final class DesktopControlEngine {
     // MARK: Action execution
 
     func perform(_ action: DesktopAction) {
-        lastActionName = action.shortLabel
+        let label = action.shortLabel
+        if lastActionName != label {
+            lastActionName = label
+        }
         switch action {
         case .none, .precisionCursor, .turboCursor, .analogScrollUp, .analogScrollDown:
             return
@@ -934,7 +1049,7 @@ final class DesktopControlEngine {
         var precision = 0.0, turbo = 0.0
         if !layerHeld {
             for (button, value) in [(ControllerButton.l2, snap.l2), (.r2, snap.r2)] {
-                switch settings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID).tap {
+                switch effectiveBinding(for: button).tap {
                 case .precisionCursor: precision = max(precision, value)
                 case .turboCursor: turbo = max(turbo, value)
                 default: break
@@ -960,7 +1075,10 @@ final class DesktopControlEngine {
         // Scroll stick (or volume while L1 is held)
         let dz = StickMath.applyDeadzone(x: scrollStick.x, y: scrollStick.y, deadzone: max(settings.deadzone, 0.18))
         if layerHeld {
-            scroller.stop()
+            if lastScrollTarget.x != 0 || lastScrollTarget.y != 0 {
+                scroller.stop()
+                lastScrollTarget = (0, 0)
+            }
             if abs(dz.y) > 0.5 && now >= volumeRepeatAt {
                 synth.media(dz.y > 0 ? .volumeUp : .volumeDown)
                 volumeRepeatAt = now + 0.16
@@ -974,7 +1092,7 @@ final class DesktopControlEngine {
         var vx = -curved.x * settings.scrollSpeed
         for (button, value) in [(ControllerButton.l2, snap.l2), (.r2, snap.r2)] {
             let speed = StickMath.triggerScrollSpeed(value: value, maxSpeed: settings.triggerScrollSpeed)
-            switch settings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID).tap {
+            switch effectiveBinding(for: button).tap {
             case .analogScrollUp: vy += speed
             case .analogScrollDown: vy -= speed
             default: break
@@ -982,7 +1100,10 @@ final class DesktopControlEngine {
         }
         if settings.invertScrollY { vy = -vy }
         if settings.invertScrollX { vx = -vx }
-        scroller.setTarget(x: vx, y: vy)
+        if vx != 0 || vy != 0 || lastScrollTarget.x != 0 || lastScrollTarget.y != 0 {
+            scroller.setTarget(x: vx, y: vy)
+            lastScrollTarget = (vx, vy)
+        }
     }
 
     // MARK: Touchpad
@@ -1023,7 +1144,7 @@ final class DesktopControlEngine {
     private func handleAppSwitcherTimeout(snap: GamepadSnapshot, now: TimeInterval) {
         guard synth.isHoldingCommand else { return }
         let switcherButtonHeld = snap.pressed.contains { button in
-            let b = settings.effectiveBinding(for: button, frontmostBundleID: frontmostBundleID)
+            let b = effectiveBinding(for: button)
             return isSwitcher(b.tap) || isSwitcher(b.hold) || isSwitcher(b.layer)
         }
         if !switcherButtonHeld && now >= switcherDeadline {
@@ -1398,32 +1519,36 @@ final class DesktopControlEngine {
 
     // MARK: Helpers
 
-    /// Ends running momentary actions, auto-repeats, analog trigger scroll and pending holds cleanly
-    /// when switching foreground apps so changing per-app bindings never leaves a button stuck.
-    private func releaseMomentaryForAppSwitch() {
-        scroller.stop()
-        for button in Array(activeMomentary.keys) {
-            if let action = activeMomentary.removeValue(forKey: button) {
-                end(action, button: button)
+    /// Neutralizes held repeats, pending holds, and changed trigger scrolling only for buttons whose
+    /// effective binding actually changed across an app/profile switch. Already-active momentary actions
+    /// (e.g. dragging an inactive window with `leftClick`, or active Push-to-Talk) stay tracked in
+    /// `activeMomentary` so releasing the button cleanly ends the original action without firing the new binding.
+    private func releaseForChangedBindings(_ changedButtons: Set<ControllerButton>) {
+        guard !changedButtons.isEmpty else { return }
+        if changedButtons.contains(.l2) || changedButtons.contains(.r2) {
+            scroller.stop()
+            lastScrollTarget = (0, 0)
+        }
+        for button in changedButtons {
+            if repeatAction.removeValue(forKey: button) != nil {
+                nextRepeat[button] = nil
+                consumed.insert(button)
             }
-            consumed.insert(button)
+            if activeMomentary[button] == nil {
+                if pressStart.removeValue(forKey: button) != nil {
+                    consumed.insert(button)
+                }
+                holdFired.remove(button)
+            }
         }
-        touchClickWasTwoFinger = false
-        if !repeatAction.isEmpty {
-            consumed.formUnion(repeatAction.keys)
-            repeatAction.removeAll()
-            nextRepeat.removeAll()
+        if changedButtons.contains(desktopLayerButton) {
+            layerState.reset()
         }
-        if !pressStart.isEmpty {
-            consumed.formUnion(pressStart.keys)
-            pressStart.removeAll()
-        }
-        holdFired.removeAll()
-        layerState.reset()
     }
 
     private func releaseEverything() {
         scroller.stop()
+        lastScrollTarget = (0, 0)
         synth.releaseAllButtons()
         activeMomentary.removeAll()
         repeatAction.removeAll()
@@ -1460,9 +1585,10 @@ private extension InputSynthesizer {
 }
 
 
-/// Small rolling diagnostics log: ~/Library/Logs/DualSenseMac/diagnose.log (no audio, no transcripts beyond the last ones).
+/// Small rolling diagnostics log: ~/Library/Logs/DualSenseMac/diagnose.log (max 2 × 200 KB, non-blocking).
 enum DiagLog {
-    private static let lock = NSLock()
+    private static let queue = DispatchQueue(label: "de.dualsensemac.diaglog", qos: .utility)
+    private static let maxBytes = 200_000
 
     static let url: URL = {
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DualSenseMac", isDirectory: true)
@@ -1470,21 +1596,36 @@ enum DiagLog {
         return dir.appendingPathComponent("diagnose.log")
     }()
 
+    private static var backupURL: URL {
+        url.deletingLastPathComponent().appendingPathComponent("diagnose.log.1")
+    }
+
     static func write(_ line: String) {
-        lock.lock()
-        defer { lock.unlock() }
         let stamp = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withTime, .withColonSeparatorInTime])
         let entry = "\(stamp) \(line)\n"
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-           let size = attrs[.size] as? Int, size > 200_000 {
-            try? FileManager.default.removeItem(at: url)
+        queue.async {
+            writeSync(entry)
         }
+    }
+
+    private static func writeSync(_ entry: String) {
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        if !fm.fileExists(atPath: dir.path) {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        if let attrs = try? fm.attributesOfItem(atPath: url.path),
+           let size = attrs[.size] as? Int, size > maxBytes {
+            try? fm.removeItem(at: backupURL)
+            try? fm.moveItem(at: url, to: backupURL)
+        }
+        let data = Data(entry.utf8)
         if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(Data(entry.utf8))
-            try? handle.close()
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
         } else {
-            try? entry.write(to: url, atomically: true, encoding: .utf8)
+            try? data.write(to: url, options: .atomic)
         }
     }
 }

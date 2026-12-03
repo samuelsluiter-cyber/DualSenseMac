@@ -108,6 +108,7 @@ public final class AudioHapticsEngine: @unchecked Sendable {
     private var meterTimer: DispatchSourceTimer?
     private var lastError: String?
     private var currentCaptureDesc: String = "Inaktiv"
+    private var lastEmittedStatus: Status?
 
     public var onStatusChange: (@Sendable (Status) -> Void)?
 
@@ -517,8 +518,10 @@ public final class AudioHapticsEngine: @unchecked Sendable {
                 }
             }
 
-            self.peakLeft = max(localPeakL, self.peakLeft * 0.85)
-            self.peakRight = max(localPeakR, self.peakRight * 0.85)
+            let decayedL = max(localPeakL, self.peakLeft * 0.85)
+            let decayedR = max(localPeakR, self.peakRight * 0.85)
+            self.peakLeft = decayedL < 0.002 ? 0 : decayedL
+            self.peakRight = decayedR < 0.002 ? 0 : decayedR
         }
 
         guard status == noErr, let validOutID = outProcID else {
@@ -572,16 +575,21 @@ public final class AudioHapticsEngine: @unchecked Sendable {
     }
 
     private func emitStatusLocked() {
+        // Quantize levels to 0.005 steps so silent / imperceptible fluctuations never wake SwiftUI.
+        let quantizedL = (peakLeft * 200).rounded() / 200
+        let quantizedR = (peakRight * 200).rounded() / 200
         let status = Status(
             dualSenseAudioDeviceFound: dualSenseDeviceID != kAudioObjectUnknown,
             dualSenseDeviceName: dualSenseDeviceName,
             outputChannelCount: dualSenseChannelCount,
             isRunning: isStreaming,
             captureDescription: currentCaptureDesc,
-            leftLevel: peakLeft,
-            rightLevel: peakRight,
+            leftLevel: quantizedL,
+            rightLevel: quantizedR,
             lastError: lastError
         )
+        guard status != lastEmittedStatus else { return }
+        lastEmittedStatus = status
         onStatusChange?(status)
     }
 

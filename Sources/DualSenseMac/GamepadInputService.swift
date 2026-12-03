@@ -40,7 +40,10 @@ final class GamepadInputService {
 
     private(set) var controller: GCController?
     private var hapticEngine: CHHapticEngine?
+    private let idleWakeGate = IdleWakeGate()
     var onConnectionChange: ((ConnectedInfo?) -> Void)?
+    /// Fired once when the engine is in idle-sleep and real controller activity occurs.
+    var onIdleWake: (() -> Void)?
 
     init() {
         GCController.shouldMonitorBackgroundEvents = true
@@ -52,6 +55,10 @@ final class GamepadInputService {
         }
         GCController.startWirelessControllerDiscovery {}
         pickController()
+    }
+
+    func setIdleWake(armed: Bool, deadzone: Double) {
+        idleWakeGate.configure(armed: armed, deadzone: deadzone)
     }
 
     var info: ConnectedInfo? {
@@ -82,6 +89,7 @@ final class GamepadInputService {
             ?? all.first { Self.kind(of: $0) == .dualShock }
             ?? all.first
         if preferred !== controller {
+            controller?.extendedGamepad?.valueChangedHandler = nil
             controller = preferred
             hapticEngine?.stop()
             hapticEngine = nil
@@ -90,9 +98,47 @@ final class GamepadInputService {
                 pad.buttonHome?.preferredSystemGestureState = .disabled
                 pad.buttonOptions?.preferredSystemGestureState = .disabled
                 pad.buttonMenu.preferredSystemGestureState = .disabled
+                pad.valueChangedHandler = Self.makeWakeHandler(gate: idleWakeGate, service: self)
             }
         }
         onConnectionChange?(info)
+    }
+
+    /// Built outside `@MainActor` so `valueChangedHandler` never inherits MainActor isolation on non-main queues.
+    nonisolated private static func makeWakeHandler(
+        gate: IdleWakeGate,
+        service: GamepadInputService
+    ) -> GCExtendedGamepadValueChangedHandler {
+        { [weak service] gamepad, element in
+            guard let deadzone = gate.armedDeadzoneIfEnabled() else { return }
+            let active: Bool
+            if let button = element as? GCControllerButtonInput {
+                active = button.isPressed || button.value > 0.05
+            } else if let dpad = element as? GCControllerDirectionPad {
+                let x = Double(dpad.xAxis.value)
+                let y = Double(dpad.yAxis.value)
+                let isTouchpad: Bool
+                if let ds = gamepad as? GCDualSenseGamepad {
+                    isTouchpad = (dpad === ds.touchpadPrimary || dpad === ds.touchpadSecondary)
+                } else if let ds4 = gamepad as? GCDualShockGamepad {
+                    isTouchpad = (dpad === ds4.touchpadPrimary || dpad === ds4.touchpadSecondary)
+                } else {
+                    isTouchpad = false
+                }
+                if isTouchpad {
+                    active = x != 0 || y != 0
+                } else {
+                    let threshold = max(0.05, deadzone * 0.75)
+                    active = (x * x + y * y) > (threshold * threshold)
+                }
+            } else {
+                active = true
+            }
+            guard active, gate.consumeIfArmed() else { return }
+            Task { @MainActor in
+                service?.onIdleWake?()
+            }
+        }
     }
 
     // MARK: Sampling
@@ -174,5 +220,33 @@ final class GamepadInputService {
            let player = try? engine.makePlayer(with: pattern) {
             try? player.start(atTime: CHHapticTimeImmediate)
         }
+    }
+}
+
+/// Thread-safe one-shot gate used by `GCExtendedGamepad.valueChangedHandler` to wake the engine from idle sleep.
+private final class IdleWakeGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var armed = false
+    private var deadzone: Double = 0.12
+
+    func configure(armed: Bool, deadzone: Double) {
+        lock.lock()
+        self.armed = armed
+        self.deadzone = deadzone
+        lock.unlock()
+    }
+
+    func armedDeadzoneIfEnabled() -> Double? {
+        lock.lock()
+        defer { lock.unlock() }
+        return armed ? deadzone : nil
+    }
+
+    func consumeIfArmed() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard armed else { return false }
+        armed = false
+        return true
     }
 }
