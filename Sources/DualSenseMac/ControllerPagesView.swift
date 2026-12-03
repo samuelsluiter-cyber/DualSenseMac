@@ -327,18 +327,96 @@ struct HapticsAudioPageView: View {
             }
 
             Section {
-                Toggle("Haptisches Klick-Feedback", isOn: Binding(
+                Toggle("Haptisches Feedback aktiv", isOn: Binding(
                     get: { engine.settings.hapticFeedback },
                     set: { v in engine.update { $0.hapticFeedback = v } }
                 ))
+
+                SettingsSliderRow(
+                    title: "Intensität",
+                    value: Binding(
+                        get: { engine.settings.hapticIntensity },
+                        set: { v in engine.update { $0.hapticIntensity = HapticPattern.clampIntensity(v) } }
+                    ),
+                    range: HapticPattern.intensityRange,
+                    format: { "\(Int(($0 * 100).rounded()))%" }
+                )
+
+                Toggle("Bestätigen & Tab (Enter, L2+R2, L1+R1)", isOn: Binding(
+                    get: { engine.settings.hapticOnConfirm },
+                    set: { v in engine.update { $0.hapticOnConfirm = v } }
+                ))
+                .disabled(!engine.settings.hapticFeedback)
+
+                Toggle("Spracheingabe (Start, Stopp & Fehler)", isOn: Binding(
+                    get: { engine.settings.hapticOnVoice },
+                    set: { v in engine.update { $0.hapticOnVoice = v } }
+                ))
+                .disabled(!engine.settings.hapticFeedback)
+
+                Toggle("Bildschirmrand (Cursor-Kontakt)", isOn: Binding(
+                    get: { engine.settings.hapticOnEdges },
+                    set: { v in engine.update { $0.hapticOnEdges = v } }
+                ))
+                .disabled(!engine.settings.hapticFeedback)
+
+                Toggle("Niedriger Akkustand (unter 15 %)", isOn: Binding(
+                    get: { engine.settings.hapticOnBattery },
+                    set: { v in engine.update { $0.hapticOnBattery = v } }
+                ))
+                .disabled(!engine.settings.hapticFeedback)
+
                 Toggle("Moduswechsel mit Vibration & Einblendung", isOn: Binding(
                     get: { engine.settings.announceModeChanges },
                     set: { v in engine.update { $0.announceModeChanges = v } }
                 ))
+
+                HStack {
+                    Text("Muster zum Ausprobieren")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if !controller.anyControllerConnected {
+                        Text("Controller verbinden zum Testen")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                ForEach(HapticPattern.allCases) { pattern in
+                    HStack(spacing: 10) {
+                        Image(systemName: pattern.symbolName)
+                            .font(.callout)
+                            .foregroundStyle(PS.blue)
+                            .frame(width: 22, alignment: .center)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(pattern.displayName)
+                                    .font(.callout.weight(.medium))
+                                Text("\(pattern.totalDurationMS) ms")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Text(pattern.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Button {
+                            controller.previewHaptic(pattern)
+                        } label: {
+                            Label("Abspielen", systemImage: "play.fill")
+                        }
+                        .controlSize(.small)
+                        .disabled(!controller.anyControllerConnected)
+                    }
+                    .padding(.vertical, 2)
+                }
             } header: {
-                Text("Haptisches Feedback (Mac-Steuerung)")
+                Text("Rumble-Feedback")
             } footer: {
-                FormFooterText("Gibt beim Auslösen von Aktionen, Overlays und beim Wechsel zwischen Desktop- und Spielmodus eine kurze Vibration aus.")
+                FormFooterText("Steuert haptische Vibrationsmuster für die Mac-Steuerung. Im Spielmodus und bei aktivem Passthrough wird keine UI-Haptik an den Controller gesendet, und USB-Audio-Haptik (Kanal 3 & 4) wird nach jedem Muster wieder freigegeben.")
             }
         }
         .formStyle(.grouped)

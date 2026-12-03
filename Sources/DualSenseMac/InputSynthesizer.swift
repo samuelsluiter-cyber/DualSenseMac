@@ -66,18 +66,32 @@ final class InputSynthesizer {
     private var cursorRemainderX = 0.0
     private var cursorRemainderY = 0.0
 
-    func moveCursor(dx rawDX: Double, dy rawDY: Double) {
-        guard rawDX != 0 || rawDY != 0 else { return }
+    struct CursorMoveOutcome {
+        var moved: Bool = false
+        var dx: Double = 0
+        var dy: Double = 0
+        var clampedEdges: ScreenEdges = []
+    }
+
+    @discardableResult
+    func moveCursor(dx rawDX: Double, dy rawDY: Double) -> CursorMoveOutcome {
+        guard rawDX != 0 || rawDY != 0 else { return CursorMoveOutcome() }
         // Accumulate sub-point motion so slow / precision movement never stalls at 120 Hz.
         cursorRemainderX += rawDX
         cursorRemainderY += rawDY
         let dx = cursorRemainderX.rounded(.towardZero)
         let dy = cursorRemainderY.rounded(.towardZero)
-        guard dx != 0 || dy != 0 else { return }
+        guard dx != 0 || dy != 0 else { return CursorMoveOutcome() }
         cursorRemainderX -= dx
         cursorRemainderY -= dy
         let current = cursorLocation
-        let target = clampToDisplays(CGPoint(x: current.x + dx, y: current.y + dy))
+        let requested = CGPoint(x: current.x + dx, y: current.y + dy)
+        let target = clampToDisplays(requested)
+        var clampedEdges: ScreenEdges = []
+        if requested.x < target.x - 0.001 { clampedEdges.insert(.left) }
+        if requested.x > target.x + 0.001 { clampedEdges.insert(.right) }
+        if requested.y < target.y - 0.001 { clampedEdges.insert(.top) }
+        if requested.y > target.y + 0.001 { clampedEdges.insert(.bottom) }
         let type: CGEventType
         let button: CGMouseButton
         if leftDown {
@@ -89,11 +103,14 @@ final class InputSynthesizer {
         } else {
             type = .mouseMoved; button = .left
         }
-        guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: target, mouseButton: button) else { return }
+        guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: target, mouseButton: button) else {
+            return CursorMoveOutcome(moved: false, dx: dx, dy: dy, clampedEdges: clampedEdges)
+        }
         event.setIntegerValueField(.mouseEventDeltaX, value: Int64(dx.rounded()))
         event.setIntegerValueField(.mouseEventDeltaY, value: Int64(dy.rounded()))
         event.flags = heldModifierFlags
         event.post(tap: .cghidEventTap)
+        return CursorMoveOutcome(moved: true, dx: dx, dy: dy, clampedEdges: clampedEdges)
     }
 
     // MARK: Buttons

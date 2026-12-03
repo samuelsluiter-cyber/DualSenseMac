@@ -937,6 +937,16 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     /// Swap sticks: right stick = cursor, left = scroll.
     public var swapSticks: Bool
     public var hapticFeedback: Bool
+    /// Global haptic rumble intensity multiplier (0.3...1.5, default 1.0).
+    public var hapticIntensity: Double
+    /// Haptic feedback for Enter / Tab confirmation actions (`.confirm`, `.tab`).
+    public var hapticOnConfirm: Bool
+    /// Haptic feedback for speech input start, stop, and errors.
+    public var hapticOnVoice: Bool
+    /// Subtle `.edge` tick when the cursor reaches a display boundary.
+    public var hapticOnEdges: Bool
+    /// One-shot `.lowBattery` pulse when battery is available and below 15 %.
+    public var hapticOnBattery: Bool
     public var showHUD: Bool
     /// Automatically switch to game mode for apps in the "Games" category.
     public var autoGameModeForGameApps: Bool
@@ -989,6 +999,11 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         holdThreshold: Double = 0.45,
         swapSticks: Bool = false,
         hapticFeedback: Bool = true,
+        hapticIntensity: Double = HapticPattern.defaultIntensity,
+        hapticOnConfirm: Bool = true,
+        hapticOnVoice: Bool = true,
+        hapticOnEdges: Bool = true,
+        hapticOnBattery: Bool = true,
         showHUD: Bool = true,
         autoGameModeForGameApps: Bool = true,
         autoGameModeForWine: Bool = true,
@@ -1029,6 +1044,11 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.holdThreshold = holdThreshold
         self.swapSticks = swapSticks
         self.hapticFeedback = hapticFeedback
+        self.hapticIntensity = HapticPattern.clampIntensity(hapticIntensity)
+        self.hapticOnConfirm = hapticOnConfirm
+        self.hapticOnVoice = hapticOnVoice
+        self.hapticOnEdges = hapticOnEdges
+        self.hapticOnBattery = hapticOnBattery
         self.showHUD = showHUD
         self.autoGameModeForGameApps = autoGameModeForGameApps
         self.autoGameModeForWine = autoGameModeForWine
@@ -1074,6 +1094,12 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         holdThreshold = try c.decodeIfPresent(Double.self, forKey: .holdThreshold) ?? d.holdThreshold
         swapSticks = try c.decodeIfPresent(Bool.self, forKey: .swapSticks) ?? d.swapSticks
         hapticFeedback = try c.decodeIfPresent(Bool.self, forKey: .hapticFeedback) ?? d.hapticFeedback
+        let rawHapticIntensity = (try? c.decodeIfPresent(Double.self, forKey: .hapticIntensity)) ?? d.hapticIntensity
+        hapticIntensity = HapticPattern.clampIntensity(rawHapticIntensity)
+        hapticOnConfirm = try c.decodeIfPresent(Bool.self, forKey: .hapticOnConfirm) ?? d.hapticOnConfirm
+        hapticOnVoice = try c.decodeIfPresent(Bool.self, forKey: .hapticOnVoice) ?? d.hapticOnVoice
+        hapticOnEdges = try c.decodeIfPresent(Bool.self, forKey: .hapticOnEdges) ?? d.hapticOnEdges
+        hapticOnBattery = try c.decodeIfPresent(Bool.self, forKey: .hapticOnBattery) ?? d.hapticOnBattery
         showHUD = try c.decodeIfPresent(Bool.self, forKey: .showHUD) ?? d.showHUD
         autoGameModeForGameApps = try c.decodeIfPresent(Bool.self, forKey: .autoGameModeForGameApps) ?? d.autoGameModeForGameApps
         autoGameModeForWine = try c.decodeIfPresent(Bool.self, forKey: .autoGameModeForWine) ?? d.autoGameModeForWine
@@ -1269,6 +1295,26 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
             }
         }
         return changed
+    }
+
+    /// Evaluates master and per-category haptic toggles for a given pattern.
+    public func shouldPlayHaptic(_ pattern: HapticPattern, isVoiceContext: Bool = false) -> Bool {
+        guard hapticFeedback else { return false }
+        if isVoiceContext && !hapticOnVoice { return false }
+        switch pattern {
+        case .confirm, .tab:
+            return hapticOnConfirm
+        case .voiceStart, .voiceStop:
+            return hapticOnVoice
+        case .edge:
+            return hapticOnEdges
+        case .lowBattery:
+            return hapticOnBattery
+        case .modeSwitch:
+            return announceModeChanges
+        case .tick, .click, .macroDone, .error:
+            return true
+        }
     }
 }
 

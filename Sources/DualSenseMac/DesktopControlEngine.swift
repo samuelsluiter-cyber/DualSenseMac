@@ -85,8 +85,8 @@ final class DesktopControlEngine {
     private(set) var livePressed: Set<ControllerButton> = []
     private(set) var screenLocked = false
 
-    /// Haptic tick hook – AppController routes this to DualSense HID or GameController haptics.
-    var onHaptic: ((_ strong: Bool) -> Void)?
+    /// Haptic pattern hook – AppController routes this to HapticPlayer (DualSense HID or CoreHaptics).
+    var onHaptic: ((_ pattern: HapticPattern) -> Void)?
     var onOpenDashboard: (() -> Void)?
     var onNextProfile: (() -> Void)?
     var onModeChange: ((Mode) -> Void)?
@@ -120,6 +120,7 @@ final class DesktopControlEngine {
     private var keyboardWordTracker = KeyboardWordTracker()
     private var radialTriggerButton: ControllerButton?
     private var radialHapticAt: TimeInterval = 0
+    private var edgeHapticTracker = CursorEdgeHapticTracker()
     private var volumeRepeatAt: TimeInterval = 0
     /// Smooth trackpad-style scrolling on its own 120 Hz thread (stick + triggers).
     private let scroller = SmoothScroller()
@@ -478,7 +479,7 @@ final class DesktopControlEngine {
         onModeChange?(newMode)
         if settings.announceModeChanges && controllerInfo != nil {
             toast(newMode.rawValue, symbol: newMode.symbol)
-            haptic(strong: true)
+            haptic(.modeSwitch)
         }
     }
 
@@ -502,6 +503,10 @@ final class DesktopControlEngine {
                 }
             }
             unlock.syncWithSession()
+            if let freshInfo = input.info, freshInfo != controllerInfo {
+                controllerInfo = freshInfo
+                onConnectionChanged?()
+            }
         }
 
         guard var snap = input.snapshot() else {
@@ -574,7 +579,7 @@ final class DesktopControlEngine {
         if unlock.isScreenLocked {
             if accessibilityGranted {
                 _ = unlock.handle(pressed: justPressed, settings: settings, synth: synth) { [weak self] failed in
-                    self?.haptic(strong: failed)
+                    self?.haptic(failed ? .error : .click)
                 }
             }
             return
@@ -619,7 +624,7 @@ final class DesktopControlEngine {
         handleButtons(snap: snap, justPressed: justPressed, justReleased: justReleased, now: now)
         guard mode == .desktop, overlays.model.screen == .none else { return }
         handleSticks(snap: snap, now: now, dt: dt)
-        handleTouchpad(snap: snap)
+        handleTouchpad(snap: snap, now: now)
         handleAppSwitcherTimeout(snap: snap, now: now)
     }
 
@@ -645,7 +650,6 @@ final class DesktopControlEngine {
             default:
                 guard accessibilityGranted else { return }
                 perform(settings.gamePSTap)
-                haptic()
             }
         }
     }
@@ -707,7 +711,7 @@ final class DesktopControlEngine {
                 consumed.markConsumed(confirm ? .cross : .circle)
                 if cancel { synth.press(KeyCodes.escape) }
                 synth.releaseHeldCommand()
-                if confirm { haptic() }
+                if confirm { haptic(.click) }
                 // Stop any switcher auto-repeat and swallow the still-held switcher buttons
                 for (button, action) in repeatAction where isSwitcher(action) {
                     repeatAction[button] = nil
@@ -773,8 +777,8 @@ final class DesktopControlEngine {
                     holdFired.insert(button)
                     // isMomentaryStart: true so a held mouse-button action is released again on button-up
                     fire(binding.hold, button: button, now: now, isMomentaryStart: true)
-                    if binding.hold != .radialMenu {
-                        haptic(strong: true)
+                    if !actionHasDedicatedHaptic(binding.hold) {
+                        haptic(.click)
                     }
                 }
                 // Auto-repeat
@@ -845,11 +849,11 @@ final class DesktopControlEngine {
         switch action {
         case .voiceInput: voiceBegin(for: button)
         case .leftClick:
-            if !activeMomentary.values.contains(.leftClick) { synth.mouseButton(.left, down: true); haptic() }
+            if !activeMomentary.values.contains(.leftClick) { synth.mouseButton(.left, down: true); haptic(.click) }
         case .rightClick:
-            if !activeMomentary.values.contains(.rightClick) { synth.mouseButton(.right, down: true); haptic() }
+            if !activeMomentary.values.contains(.rightClick) { synth.mouseButton(.right, down: true); haptic(.click) }
         case .middleClick:
-            if !activeMomentary.values.contains(.middleClick) { synth.mouseButton(.center, down: true); haptic() }
+            if !activeMomentary.values.contains(.middleClick) { synth.mouseButton(.center, down: true); haptic(.click) }
         default: break
         }
     }
@@ -880,7 +884,7 @@ final class DesktopControlEngine {
         case .leftClick: synth.click(.left)
         case .rightClick: synth.click(.right)
         case .middleClick: synth.click(.center)
-        case .doubleClick: synth.doubleClick()
+        case .doubleClick: synth.doubleClick(); haptic(.click)
         case .keyCombo(let combo): synth.press(combo)
         case .media(let key):
             synth.media(key)
@@ -922,10 +926,10 @@ final class DesktopControlEngine {
         case .addressBar: synth.press(37, command: true)
         case .zoomIn: synth.press(30, command: true)
         case .zoomOut: synth.press(44, command: true)
-        case .enter: synth.press(KeyCodes.returnKey)
+        case .enter: synth.press(KeyCodes.returnKey); haptic(.confirm)
         case .escape: synth.press(KeyCodes.escape)
         case .backspace: synth.press(KeyCodes.delete)
-        case .tabKey: synth.press(KeyCodes.tab)
+        case .tabKey: synth.press(KeyCodes.tab); haptic(.tab)
         case .arrowUp: synth.press(KeyCodes.upArrow)
         case .arrowDown: synth.press(KeyCodes.downArrow)
         case .arrowLeft: synth.press(KeyCodes.leftArrow)
@@ -996,6 +1000,9 @@ final class DesktopControlEngine {
             if startDelay > 0 { try? await Task.sleep(for: .seconds(startDelay)) }
             guard let self, !Task.isCancelled, !self.unlock.isScreenLocked, self.mode == .desktop, self.accessibilityGranted else { return }
             await self.runSteps(macro.steps, depth: 0)
+            if !Task.isCancelled && !self.unlock.isScreenLocked && self.mode == .desktop && self.accessibilityGranted && self.macroRunToken == token {
+                self.haptic(.macroDone)
+            }
         }
     }
 
@@ -1153,7 +1160,8 @@ final class DesktopControlEngine {
             speedMultiplier: multiplier,
             rimTime: rimSince.map { now - $0 } ?? 0
         )
-        synth.moveCursor(dx: velocity.dx * dt, dy: velocity.dy * dt)
+        let moveOutcome = synth.moveCursor(dx: velocity.dx * dt, dy: velocity.dy * dt)
+        handleCursorEdgeHaptic(moveOutcome, now: now)
 
         // Scroll stick (or volume while L1 is held)
         let dz = StickMath.applyDeadzone(x: scrollStick.x, y: scrollStick.y, deadzone: max(settings.deadzone, 0.18))
@@ -1206,12 +1214,12 @@ final class DesktopControlEngine {
         scroller.stop()
         lastScrollTarget = (0, 0)
         synth.press(KeyCodes.returnKey)
-        haptic()
+        haptic(.confirm)
     }
 
     // MARK: Touchpad
 
-    private func handleTouchpad(snap: GamepadSnapshot) {
+    private func handleTouchpad(snap: GamepadSnapshot, now: TimeInterval) {
         guard let t1 = snap.touch1 else {
             lastTouch = nil
             touchWasTwoFinger = false
@@ -1238,7 +1246,8 @@ final class DesktopControlEngine {
             let speed = (dx * dx + dy * dy).squareRoot()
             let accel = 1.0 + min(speed * 30, 2.0)
             let scale = 620.0 * settings.touchpadSensitivity * accel
-            synth.moveCursor(dx: dx * scale, dy: -dy * scale)
+            let moveOutcome = synth.moveCursor(dx: dx * scale, dy: -dy * scale)
+            handleCursorEdgeHaptic(moveOutcome, now: now)
         }
     }
 
@@ -1294,7 +1303,7 @@ final class DesktopControlEngine {
             break
         }
         guard overlays.show(screen) else { return }
-        haptic()
+        haptic(.click)
     }
 
     private func openRadialMenu(triggerButton: ControllerButton?) {
@@ -1317,7 +1326,7 @@ final class DesktopControlEngine {
             return
         }
         radialTriggerButton = triggerButton
-        haptic(strong: true)
+        haptic(.click)
     }
 
     private func refreshCheatSheetModel() {
@@ -1332,6 +1341,7 @@ final class DesktopControlEngine {
         overlays.hide()
         radialTriggerButton = nil
         radialHapticAt = 0
+        edgeHapticTracker.reset()
         overlayNavRepeater.reset()
         resetKeyboardWord()
         repeatAction.removeAll()
@@ -1391,30 +1401,30 @@ final class DesktopControlEngine {
 
         switch model.screen {
         case .keyboard:
-            if !nav.isZero { model.moveKeyboard(dx: nav.dx, dy: nav.dy); haptic(light: true) }
+            if !nav.isZero { model.moveKeyboard(dx: nav.dx, dy: nav.dy); haptic(.tick) }
             if fresh.contains(.cross) { pressKeyboardKey(model.selectedKey) }
             if fresh.contains(.square) {
                 synth.press(KeyCodes.delete)
                 if keyboardWordTracker.backspace() { refreshKeyboardSuggestions() }
-                haptic(light: true)
+                haptic(.tick)
                 repeatAction[.square] = .backspace
                 nextRepeat[.square] = now + 0.4
             }
             if fresh.contains(.triangle) {
                 synth.press(KeyCodes.space)
                 resetKeyboardWord()
-                haptic(light: true)
+                haptic(.tick)
             }
             if fresh.contains(.r2) || fresh.contains(.options) {
                 synth.press(KeyCodes.returnKey)
                 resetKeyboardWord()
-                haptic(light: true)
+                haptic(.confirm)
             }
             if fresh.contains(.l1) { pressKeyboardKey(.shift) }
             if fresh.contains(.r1) {
                 model.kbSymbols.toggle()
                 model.kbCol = min(model.kbCol, model.keyboardRows[model.kbRow].count - 1)
-                haptic(light: true)
+                haptic(.tick)
             }
             if fresh.contains(.l2) {
                 if let suggestion = model.kbSuggestions.first,
@@ -1426,11 +1436,11 @@ final class DesktopControlEngine {
                     if model.kbShift && !model.kbCapsLock { model.kbShift = false }
                     overlays.model.kbCurrentWord = ""
                     overlays.model.kbSuggestions = []
-                    haptic()
+                    haptic(.click)
                 } else {
                     synth.press(KeyCodes.leftArrow)
                     resetKeyboardWord()
-                    haptic(light: true)
+                    haptic(.tick)
                 }
             }
             if fresh.contains(.l3) || fresh.contains(.mute) {
@@ -1451,7 +1461,7 @@ final class DesktopControlEngine {
             }
             if justReleased.contains(.square) { nextRepeat[.square] = nil; repeatAction[.square] = nil }
             // Keep mouse + scrolling available via touchpad and right stick
-            handleTouchpad(snap: snap)
+            handleTouchpad(snap: snap, now: now)
             let scrollStick = settings.swapSticks ? snap.leftStick : snap.rightStick
             let dz = StickMath.applyDeadzone(x: scrollStick.x, y: scrollStick.y, deadzone: 0.15)
             let sx = -dz.x * settings.scrollSpeed * dt * (settings.invertScrollX ? -1 : 1)
@@ -1459,7 +1469,7 @@ final class DesktopControlEngine {
             synth.scroll(dx: sx, dy: sy)
 
         case .quickMenu, .gameHub:
-            if !nav.isZero { model.moveGrid(dx: nav.dx, dy: nav.dy); haptic(light: true) }
+            if !nav.isZero { model.moveGrid(dx: nav.dx, dy: nav.dy); haptic(.tick) }
             if fresh.contains(.cross) {
                 let index = model.gridIndex
                 let isHub = model.screen == .gameHub
@@ -1541,7 +1551,7 @@ final class DesktopControlEngine {
             model.radialSelectedIndex = newIndex
             if newIndex != nil && now >= radialHapticAt {
                 radialHapticAt = now + 0.055
-                haptic(light: true)
+                haptic(.tick)
             }
         }
     }
@@ -1555,8 +1565,8 @@ final class DesktopControlEngine {
         let action = items[idx].action
         guard action != .none && action.isAllowedInRadial else { return }
         perform(action)
-        if overlays.model.screen == .none && mode == .desktop {
-            haptic()
+        if overlays.model.screen == .none && mode == .desktop && !actionHasDedicatedHaptic(action) {
+            haptic(.click)
         }
     }
 
@@ -1587,9 +1597,9 @@ final class DesktopControlEngine {
     private func pressKeyboardKey(_ key: OnScreenKeyboardLayout.Key?) {
         guard let key else { return }
         let model = overlays.model
-        haptic(light: true)
         switch key {
         case .character(let c):
+            haptic(.tick)
             let upper = (model.kbShift || model.kbCapsLock) && !model.kbSymbols
             let typed = upper ? c.uppercased() : c
             synth.type(text: typed)
@@ -1598,15 +1608,19 @@ final class DesktopControlEngine {
             keyboardWordTracker.append(typed)
             refreshKeyboardSuggestions()
         case .backspace:
+            haptic(.tick)
             synth.press(KeyCodes.delete)
             if keyboardWordTracker.backspace() { refreshKeyboardSuggestions() }
         case .space:
+            haptic(.tick)
             synth.press(KeyCodes.space)
             resetKeyboardWord()
         case .enter:
+            haptic(.confirm)
             synth.press(KeyCodes.returnKey)
             resetKeyboardWord()
         case .shift:
+            haptic(.tick)
             if model.kbCapsLock {
                 model.kbCapsLock = false; model.kbShift = false
             } else if model.kbShift {
@@ -1615,19 +1629,23 @@ final class DesktopControlEngine {
                 model.kbShift = true
             }
         case .symbols:
+            haptic(.tick)
             model.kbSymbols.toggle()
             model.kbCol = min(model.kbCol, model.keyboardRows[model.kbRow].count - 1)
         case .left:
+            haptic(.tick)
             synth.press(KeyCodes.leftArrow)
             resetKeyboardWord()
         case .right:
+            haptic(.tick)
             synth.press(KeyCodes.rightArrow)
             resetKeyboardWord()
         case .tab:
+            haptic(.tab)
             synth.press(KeyCodes.tab)
             resetKeyboardWord()
         case .dictation: closeOverlay(); perform(.voiceInput)
-        case .close: closeOverlay()
+        case .close: haptic(.tick); closeOverlay()
         }
     }
 
@@ -1656,12 +1674,13 @@ final class DesktopControlEngine {
                     try voice.startRecording(deviceUID: settings.voiceInputDeviceUID)
                     DiagLog.write("Aufnahme läuft")
                     voiceState = .recording
-                    haptic(strong: true)
+                    haptic(.voiceStart, isVoiceContext: true)
                     overlays.toast("Ich höre zu …  (loslassen oder nochmal drücken = fertig)", symbol: "mic.fill", duration: 120)
                 } catch {
                     voiceTrigger.reset()
                     DiagLog.write("Aufnahme-Start FEHLER: \(error.localizedDescription)")
                     voiceError = error.localizedDescription
+                    haptic(.error, isVoiceContext: true)
                     overlays.toast(error.localizedDescription, symbol: "mic.slash.fill", duration: 3.5)
                 }
             } else {
@@ -1682,7 +1701,7 @@ final class DesktopControlEngine {
                         }
                         DiagLog.write("Aufnahme läuft")
                         self.voiceState = .recording
-                        self.haptic(strong: true)
+                        self.haptic(.voiceStart, isVoiceContext: true)
                         self.overlays.toast("Ich höre zu …  (loslassen oder nochmal drücken = fertig)", symbol: "mic.fill", duration: 120)
                         if self.voicePendingStop {
                             self.voicePendingStop = false
@@ -1693,6 +1712,7 @@ final class DesktopControlEngine {
                         self.voiceTrigger.reset()
                         DiagLog.write("Aufnahme-Start FEHLER: \(error.localizedDescription)")
                         self.voiceError = error.localizedDescription
+                        self.haptic(.error, isVoiceContext: true)
                         self.overlays.toast(error.localizedDescription, symbol: "mic.slash.fill", duration: 3.5)
                     }
                 }
@@ -1722,7 +1742,7 @@ final class DesktopControlEngine {
         guard voice.state == .recording else { return }
         voiceTrigger.reset()
         voicePendingStop = false
-        haptic()
+        haptic(.voiceStop, isVoiceContext: true)
         overlays.toast("Transkribiere …", symbol: "waveform", duration: 60)
         voiceState = .transcribing
         let s = settings
@@ -1737,6 +1757,7 @@ final class DesktopControlEngine {
                 )
                 DiagLog.write("Transkript (Spitzenpegel \(String(format: "%.4f", self.voice.peakLevel))): „\(text)“ · tippe: \(typeResult && self.accessibilityGranted)")
                 guard !text.isEmpty else {
+                    self.haptic(.error, isVoiceContext: true)
                     self.overlays.toast("Nichts verstanden", symbol: "questionmark.bubble", duration: 1.6)
                     return
                 }
@@ -1765,6 +1786,7 @@ final class DesktopControlEngine {
             } catch {
                 DiagLog.write("Transkription FEHLER: \(error.localizedDescription)")
                 self.voiceError = error.localizedDescription
+                self.haptic(.error, isVoiceContext: true)
                 self.overlays.toast(error.localizedDescription, symbol: "exclamationmark.triangle.fill", duration: 3.5)
             }
         }
@@ -1789,6 +1811,7 @@ final class DesktopControlEngine {
                 }
                 DiagLog.write("Test: Aufnahme läuft")
                 self.voiceState = .recording
+                self.haptic(.voiceStart, isVoiceContext: true)
                 self.overlays.toast("Test: sprich jetzt (\(Int(seconds)) s) …", symbol: "mic.fill", duration: seconds)
                 try? await Task.sleep(for: .seconds(seconds))
                 if self.voiceSessionID == session && self.voice.state == .recording {
@@ -1798,6 +1821,7 @@ final class DesktopControlEngine {
                 self.voiceStarting = false
                 DiagLog.write("Test: Start FEHLER: \(error.localizedDescription)")
                 self.voiceError = error.localizedDescription
+                self.haptic(.error, isVoiceContext: true)
                 self.overlays.toast(error.localizedDescription, symbol: "mic.slash.fill", duration: 3.5)
             }
         }
@@ -1862,6 +1886,7 @@ final class DesktopControlEngine {
         layerState.reset()
         radialTriggerButton = nil
         radialHapticAt = 0
+        edgeHapticTracker.reset()
         overlayNavRepeater.reset()
         resetKeyboardWord()
         cancelVoiceRecording()
@@ -1872,13 +1897,27 @@ final class DesktopControlEngine {
         overlays.toast(text, symbol: symbol)
     }
 
-    private func haptic(strong: Bool = false, light: Bool = false) {
-        guard settings.hapticFeedback else { return }
-        if light {
-            onHaptic?(false)
-        } else {
-            onHaptic?(strong)
+    private func handleCursorEdgeHaptic(_ outcome: InputSynthesizer.CursorMoveOutcome, now: TimeInterval) {
+        guard outcome.moved else { return }
+        if edgeHapticTracker.recordMove(dx: outcome.dx, dy: outcome.dy, clampedEdges: outcome.clampedEdges, now: now) {
+            haptic(.edge)
         }
+    }
+
+    private func actionHasDedicatedHaptic(_ action: DesktopAction) -> Bool {
+        switch action {
+        case .enter, .tabKey, .voiceInput, .toggleGameMode, .radialMenu,
+             .onScreenKeyboard, .quickMenu, .gameHub, .cheatSheet, .doubleClick:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func haptic(_ pattern: HapticPattern, isVoiceContext: Bool = false) {
+        if mode == .game && pattern != .modeSwitch { return }
+        guard settings.shouldPlayHaptic(pattern, isVoiceContext: isVoiceContext) else { return }
+        onHaptic?(pattern)
     }
 }
 

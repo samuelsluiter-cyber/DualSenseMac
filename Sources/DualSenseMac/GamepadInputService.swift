@@ -40,6 +40,8 @@ final class GamepadInputService {
 
     private(set) var controller: GCController?
     private var hapticEngine: CHHapticEngine?
+    private var hapticEngineRunning = false
+    private var activeHapticPlayer: CHHapticPatternPlayer?
     private let idleWakeGate = IdleWakeGate()
     var onConnectionChange: ((ConnectedInfo?) -> Void)?
     /// Fired once when the engine is in idle-sleep and real controller activity occurs.
@@ -91,8 +93,11 @@ final class GamepadInputService {
         if preferred !== controller {
             controller?.extendedGamepad?.valueChangedHandler = nil
             controller = preferred
+            try? activeHapticPlayer?.stop(atTime: CHHapticTimeImmediate)
+            activeHapticPlayer = nil
             hapticEngine?.stop()
             hapticEngine = nil
+            hapticEngineRunning = false
             if let pad = preferred?.extendedGamepad {
                 // Keep the PS button for us instead of opening the system game overlay where macOS allows it.
                 pad.buttonHome?.preferredSystemGestureState = .disabled
@@ -201,24 +206,102 @@ final class GamepadInputService {
     }
 
     func playHapticTick(intensity: Float = 0.6, duration: TimeInterval = 0.035) {
-        guard let controller, let haptics = controller.haptics else { return }
-        if hapticEngine == nil {
-            hapticEngine = haptics.createEngine(withLocality: .default)
-            try? hapticEngine?.start()
+        let clamped = UInt8(min(255, max(0, Int((intensity * 255).rounded()))))
+        let ms = max(1, Int((duration * 1000).rounded()))
+        playHapticSteps([HapticStep(left: clamped / 2, right: clamped, durationMS: ms, pauseMS: 0)])
+    }
+
+    /// Plays a multi-step haptic pattern via CoreHaptics (for DualShock 4 / non-HID controllers).
+    /// Immediately cancels any previously playing pattern.
+    func playHapticSteps(_ steps: [HapticStep]) {
+        stopHaptics()
+        guard !steps.isEmpty, let engine = ensureHapticEngine() else { return }
+
+        var events: [CHHapticEvent] = []
+        events.reserveCapacity(steps.count)
+        var offset: TimeInterval = 0
+
+        for step in steps {
+            let duration = TimeInterval(max(0, step.durationMS)) / 1000.0
+            let pause = TimeInterval(max(0, step.pauseMS)) / 1000.0
+            if duration > 0 && (step.left > 0 || step.right > 0) {
+                let leftNorm = Float(step.left) / 255.0
+                let rightNorm = Float(step.right) / 255.0
+                let intensity = min(1.0, max(leftNorm, rightNorm))
+                let sum = leftNorm + rightNorm
+                let sharpness: Float = sum > 0 ? min(1.0, max(0.1, rightNorm / sum)) : 0.5
+                events.append(
+                    CHHapticEvent(
+                        eventType: .hapticContinuous,
+                        parameters: [
+                            CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                            CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+                        ],
+                        relativeTime: offset,
+                        duration: duration
+                    )
+                )
+            }
+            offset += duration + pause
         }
-        guard let engine = hapticEngine else { return }
-        let event = CHHapticEvent(
-            eventType: .hapticContinuous,
-            parameters: [
-                CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
-                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.8)
-            ],
-            relativeTime: 0,
-            duration: duration
-        )
-        if let pattern = try? CHHapticPattern(events: [event], parameters: []),
+
+        guard !events.isEmpty else { return }
+        if let pattern = try? CHHapticPattern(events: events, parameters: []),
            let player = try? engine.makePlayer(with: pattern) {
+            activeHapticPlayer = player
             try? player.start(atTime: CHHapticTimeImmediate)
+        }
+    }
+
+    func stopHaptics() {
+        try? activeHapticPlayer?.stop(atTime: CHHapticTimeImmediate)
+        activeHapticPlayer = nil
+    }
+
+    private func ensureHapticEngine() -> CHHapticEngine? {
+        guard let controller, let haptics = controller.haptics else { return nil }
+        if hapticEngine == nil {
+            let engine = haptics.createEngine(withLocality: .default)
+            engine?.stoppedHandler = Self.makeHapticStoppedHandler(service: self)
+            engine?.resetHandler = Self.makeHapticResetHandler(service: self)
+            hapticEngine = engine
+            hapticEngineRunning = false
+        }
+        guard let engine = hapticEngine else { return nil }
+        if !hapticEngineRunning {
+            do {
+                try engine.start()
+                hapticEngineRunning = true
+            } catch {
+                hapticEngineRunning = false
+                return nil
+            }
+        }
+        return engine
+    }
+
+    private func markHapticEngineStopped() {
+        hapticEngineRunning = false
+        activeHapticPlayer = nil
+    }
+
+    nonisolated private static func makeHapticStoppedHandler(
+        service: GamepadInputService
+    ) -> CHHapticEngine.StoppedHandler {
+        { [weak service] _ in
+            Task { @MainActor in
+                service?.markHapticEngineStopped()
+            }
+        }
+    }
+
+    nonisolated private static func makeHapticResetHandler(
+        service: GamepadInputService
+    ) -> CHHapticEngine.ResetHandler {
+        { [weak service] in
+            Task { @MainActor in
+                service?.markHapticEngineStopped()
+            }
         }
     }
 }

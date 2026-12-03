@@ -40,6 +40,8 @@ public final class DualSenseHIDManager: @unchecked Sendable {
     private var currentState = DualSenseOutputState()
     private var currentWineBehavior: WineBehavior = .keepAlive5Hz
     private var keepAliveTimer: DispatchSourceTimer?
+    private var rumbleGeneration: UInt64 = 0
+    private var pendingRumbleWorkItems: [DispatchWorkItem] = []
     private var reportsSent: UInt64 = 0
     private var lastError: String?
     private var lastTelemetry = DualSenseTelemetry()
@@ -68,6 +70,7 @@ public final class DualSenseHIDManager: @unchecked Sendable {
         ioQueue.sync {
             keepAliveTimer?.cancel()
             keepAliveTimer = nil
+            cancelPendingRumbleLocked()
 
             if let device = activeDevice {
                 if resetTriggers {
@@ -120,34 +123,90 @@ public final class DualSenseHIDManager: @unchecked Sendable {
         }
     }
 
-    /// Briefly pulses legacy rumble (for hardware test button), then restores current state.
-    public func pulseRumbleTest(left: UInt8 = 180, right: UInt8 = 180, duration: TimeInterval = 0.35) {
+    /// Plays a multi-step legacy rumble sequence non-blockingly on `ioQueue`.
+    /// Starting a new pattern cancels any currently running pattern; the final packet always
+    /// releases legacy rumble so USB audio haptics (channels 3 & 4) remain unblocked.
+    public func playRumblePattern(_ steps: [HapticStep]) {
+        let timeline = HapticTimelineBuilder.buildHIDTimeline(for: steps)
         ioQueue.async { [weak self] in
-            guard let self, let device = self.activeDevice else { return }
-            var testState = self.currentState
-            testState.legacyRumble = (left: left, right: right)
-            testState.releaseRumbleForAudioHaptics = false
-            self.sendReportLocked(state: testState, to: device, transport: self.activeTransport)
+            guard let self else { return }
+            self.cancelPendingRumbleLocked()
+            guard let device = self.activeDevice, !timeline.isEmpty else { return }
+            let generation = self.rumbleGeneration
 
-            self.ioQueue.asyncAfter(deadline: .now() + duration) { [weak self] in
-                guard let self, let dev = self.activeDevice else { return }
-                var restore = self.currentState
-                restore.legacyRumble = nil
-                restore.releaseRumbleForAudioHaptics = true
-                self.sendReportLocked(state: restore, to: dev, transport: self.activeTransport)
+            for (index, event) in timeline.enumerated() {
+                let isFinal = index == timeline.count - 1
+                if event.offsetMS == 0 {
+                    self.sendRumbleEventLocked(event.action, to: device)
+                } else {
+                    let item = DispatchWorkItem { [weak self] in
+                        guard let self, self.rumbleGeneration == generation, let dev = self.activeDevice else { return }
+                        self.sendRumbleEventLocked(event.action, to: dev)
+                        if isFinal {
+                            self.pendingRumbleWorkItems.removeAll()
+                        }
+                    }
+                    self.pendingRumbleWorkItems.append(item)
+                    self.ioQueue.asyncAfter(deadline: .now() + .milliseconds(event.offsetMS), execute: item)
+                }
             }
         }
+    }
+
+    /// Cancels any active rumble pattern and releases legacy rumble so USB audio haptics stay unblocked.
+    public func stopRumblePattern() {
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            let hadPending = !self.pendingRumbleWorkItems.isEmpty
+            self.cancelPendingRumbleLocked()
+            if hadPending, let device = self.activeDevice {
+                self.sendRumbleEventLocked(.releaseForAudioHaptics, to: device)
+            }
+        }
+    }
+
+    /// Briefly pulses legacy rumble (for hardware test button), then cleanly releases for audio haptics.
+    public func pulseRumbleTest(left: UInt8 = 180, right: UInt8 = 180, duration: TimeInterval = 0.35) {
+        let durationMS = max(1, Int((duration * 1000).rounded()))
+        playRumblePattern([HapticStep(left: left, right: right, durationMS: durationMS, pauseMS: 0)])
     }
 
     /// Sends a graceful rumble release packet so USB audio haptics (channels 3 & 4) are never blocked.
     public func prepareForAudioHaptics() {
         ioQueue.async { [weak self] in
-            guard let self, let device = self.activeDevice else { return }
+            guard let self else { return }
+            self.cancelPendingRumbleLocked()
+            guard let device = self.activeDevice else { return }
             var state = self.currentState
             state.legacyRumble = nil
             state.releaseRumbleForAudioHaptics = true
             self.sendReportLocked(state: state, to: device, transport: self.activeTransport)
         }
+    }
+
+    private func cancelPendingRumbleLocked() {
+        rumbleGeneration &+= 1
+        for item in pendingRumbleWorkItems {
+            item.cancel()
+        }
+        pendingRumbleWorkItems.removeAll()
+    }
+
+    private func sendRumbleEventLocked(_ action: HapticRumbleEvent.Action, to device: IOHIDDevice) {
+        var state = currentState
+        state.updateTriggers = false
+        state.updateLightbar = false
+        state.updatePlayerLEDs = false
+        state.updateMicLED = false
+        switch action {
+        case .rumble(let left, let right):
+            state.legacyRumble = (left: left, right: right)
+            state.releaseRumbleForAudioHaptics = false
+        case .releaseForAudioHaptics:
+            state.legacyRumble = nil
+            state.releaseRumbleForAudioHaptics = true
+        }
+        sendReportLocked(state: state, to: device, transport: activeTransport)
     }
 
     // MARK: - Private IOKit Setup
@@ -277,6 +336,7 @@ public final class DualSenseHIDManager: @unchecked Sendable {
             if let active = self.activeDevice, CFEqual(active, device) {
                 self.keepAliveTimer?.cancel()
                 self.keepAliveTimer = nil
+                self.cancelPendingRumbleLocked()
                 self.detachDeviceLocked(active)
                 self.activeDevice = nil
                 self.activeTransport = .unknown

@@ -34,6 +34,12 @@ public final class AppController {
 
     /// Full Mac control via DualSense / DualShock 4 (cursor, shortcuts, overlays, game mode).
     let desktop = DesktopControlEngine()
+    @ObservationIgnored private lazy var hapticPlayer = HapticPlayer(
+        hidManager: hidManager,
+        gamepadInput: desktop.input,
+        isHIDConnected: { [weak self] in self?.hidStatus.connected ?? false }
+    )
+    @ObservationIgnored private var lowBatteryTracker = LowBatteryHapticTracker()
     /// Set by the SwiftUI app so overlays can bring the dashboard window back.
     var openDashboardAction: (() -> Void)?
 
@@ -65,13 +71,18 @@ public final class AppController {
     }
 
     private func setupDesktopControl() {
-        desktop.onHaptic = { [weak self] strong in
+        desktop.onHaptic = { [weak self] pattern in
             guard let self else { return }
-            if self.hidStatus.connected && !self.globalPassthroughPaused {
-                // DualSense: short rumble tick through our own HID channel (keeps triggers intact)
-                self.hidManager.pulseRumbleTest(left: strong ? 140 : 0, right: strong ? 170 : 110, duration: strong ? 0.07 : 0.03)
+            guard !self.globalPassthroughPaused else { return }
+            if self.desktop.mode == .game && pattern != .modeSwitch { return }
+            self.hapticPlayer.play(pattern, intensity: self.desktop.settings.hapticIntensity)
+        }
+        desktop.onModeChange = { [weak self] newMode in
+            guard let self else { return }
+            if newMode == .game {
+                self.hapticPlayer.stop()
             } else {
-                self.desktop.input.playHapticTick(intensity: strong ? 1.0 : 0.55, duration: strong ? 0.07 : 0.035)
+                self.checkLowBatteryHaptic()
             }
         }
         desktop.onNextProfile = { [weak self] in
@@ -82,10 +93,13 @@ public final class AppController {
             self?.openDashboardAction?()
         }
         desktop.onConnectionChanged = { [weak self] in
-            self?.syncWineDetectorMonitoring()
+            guard let self else { return }
+            self.syncWineDetectorMonitoring()
+            self.checkLowBatteryHaptic()
         }
         desktop.input.setLightColor(activeProfile.lightbar)
         syncWineDetectorMonitoring()
+        checkLowBatteryHaptic()
     }
 
     public var activeProfileIndex: Int {
@@ -190,11 +204,18 @@ public final class AppController {
 
     public func toggleGlobalPassthrough() {
         globalPassthroughPaused.toggle()
+        if globalPassthroughPaused {
+            hapticPlayer.stop()
+        }
         pushCurrentStateToHardware()
     }
 
     public func testRumble() {
         hidManager.pulseRumbleTest(left: 190, right: 190, duration: 0.35)
+    }
+
+    public func previewHaptic(_ pattern: HapticPattern) {
+        hapticPlayer.play(pattern, intensity: desktop.settings.hapticIntensity)
     }
 
     public func testAudioHapticsPulse() {
@@ -265,6 +286,7 @@ public final class AppController {
         hidConsumerTask?.cancel()
         hidConsumerTask = nil
         desktop.stop()
+        hapticPlayer.stop()
         audioEngine.stop()
         udpBridge.stop()
         wineDetector.stop()
@@ -355,6 +377,32 @@ public final class AppController {
         if justConnected {
             audioEngine.refreshAudioDevices()
             pushCurrentStateToHardware()
+        }
+        checkLowBatteryHaptic()
+    }
+
+    private func checkLowBatteryHaptic() {
+        guard anyControllerConnected else {
+            lowBatteryTracker.reset()
+            return
+        }
+        let batteryPercent: Int?
+        let isCharging: Bool
+        if hidConnected && menuBarBatteryPercent > 0 {
+            batteryPercent = menuBarBatteryPercent
+            isCharging = hidIsCharging
+        } else if let info = desktop.controllerInfo, let pct = info.batteryPercent, pct > 0 {
+            batteryPercent = pct
+            isCharging = info.isCharging
+        } else {
+            batteryPercent = nil
+            isCharging = false
+        }
+        let allowAlert = desktop.mode != .game && !globalPassthroughPaused
+        if lowBatteryTracker.update(batteryPercent: batteryPercent, isCharging: isCharging, allowAlert: allowAlert) {
+            if desktop.settings.shouldPlayHaptic(.lowBattery) {
+                hapticPlayer.play(.lowBattery, intensity: desktop.settings.hapticIntensity)
+            }
         }
     }
 
