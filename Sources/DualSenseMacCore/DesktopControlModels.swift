@@ -218,6 +218,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
     // DualSenseMac features
     case onScreenKeyboard
     case quickMenu
+    case radialMenu
     case gameHub
     case toggleGameMode
     /// Console-style Home: from a game to the desktop (with mouse control) and back on the next press.
@@ -312,6 +313,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         case .selectAll: return "Alles auswählen (⌘A)"
         case .onScreenKeyboard: return "Bildschirmtastatur"
         case .quickMenu: return "Schnellmenü"
+        case .radialMenu: return "Radial-Menü (halten + Stick)"
         case .gameHub: return "Spiele-Hub"
         case .toggleGameMode: return "Spielmodus ⇄ Desktopmodus"
         case .gameHome: return "Home: Spiel ⇄ Schreibtisch"
@@ -342,6 +344,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         case .voiceInput: return "Spracheingabe"
         case .dictation: return "Apple-Diktat"
         case .quickMenu: return "Schnellmenü"
+        case .radialMenu: return "Radial-Menü"
         case .toggleGameMode: return "Spielmodus"
         case .gameHome: return "Home (Spiel ⇄ Mac)"
         case .keyCombo(let combo): return combo.displayString
@@ -372,6 +375,97 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         }
     }
 
+    /// Whether this action can be placed into a radial menu segment.
+    /// Momentary/analog actions (clicks, voice input, precision/turbo, analog scroll) and the radial menu itself are excluded.
+    public var isAllowedInRadial: Bool {
+        if isMomentary { return false }
+        switch self {
+        case .radialMenu:
+            return false
+        default:
+            return true
+        }
+    }
+
+    /// SF Symbol name representing this action in overlays and previews.
+    public var symbolName: String {
+        switch self {
+        case .none: return "minus.circle"
+        case .leftClick, .rightClick, .middleClick, .doubleClick: return "cursorarrow.click"
+        case .precisionCursor: return "scope"
+        case .turboCursor: return "hare.fill"
+        case .analogScrollUp: return "arrow.up.circle"
+        case .analogScrollDown: return "arrow.down.circle"
+        case .keyCombo: return "command"
+        case .media(let m):
+            switch m {
+            case .volumeUp: return "speaker.wave.3.fill"
+            case .volumeDown: return "speaker.wave.1.fill"
+            case .mute: return "speaker.slash.fill"
+            case .playPause: return "playpause.fill"
+            case .next: return "forward.end.fill"
+            case .previous: return "backward.end.fill"
+            case .brightnessUp: return "sun.max.fill"
+            case .brightnessDown: return "sun.min.fill"
+            }
+        case .appSwitcherNext: return "arrow.right.square"
+        case .appSwitcherPrevious: return "arrow.left.square"
+        case .missionControl: return "rectangle.3.group"
+        case .appExpose: return "macwindow.on.rectangle"
+        case .showDesktop: return "menubar.dock.rectangle"
+        case .spaceLeft: return "arrow.left.to.line"
+        case .spaceRight: return "arrow.right.to.line"
+        case .spotlight: return "magnifyingglass"
+        case .notificationCenter: return "bell.badge"
+        case .dictation: return "mic"
+        case .voiceInput: return "mic.fill"
+        case .screenshotTool: return "camera.viewfinder"
+        case .lockScreen: return "lock.fill"
+        case .fullscreen: return "arrow.up.left.and.arrow.down.right"
+        case .minimize: return "minus.square"
+        case .closeWindow: return "xmark.square"
+        case .quitApp: return "power"
+        case .browserBack: return "chevron.left"
+        case .browserForward: return "chevron.right"
+        case .tabNext: return "chevron.right.2"
+        case .tabPrevious: return "chevron.left.2"
+        case .newTab: return "plus.square"
+        case .closeTab: return "xmark.circle"
+        case .reopenTab: return "arrow.uturn.backward.square"
+        case .reload: return "arrow.clockwise"
+        case .addressBar: return "globe"
+        case .zoomIn: return "plus.magnifyingglass"
+        case .zoomOut: return "minus.magnifyingglass"
+        case .enter: return "return"
+        case .escape: return "escape"
+        case .backspace: return "delete.left"
+        case .tabKey: return "arrow.right.to.line.compact"
+        case .arrowUp: return "arrow.up"
+        case .arrowDown: return "arrow.down"
+        case .arrowLeft: return "arrow.left"
+        case .arrowRight: return "arrow.right"
+        case .pageUp: return "arrow.up.doc"
+        case .pageDown: return "arrow.down.doc"
+        case .copy: return "doc.on.doc"
+        case .paste: return "doc.on.clipboard"
+        case .cut: return "scissors"
+        case .undo: return "arrow.uturn.backward"
+        case .selectAll: return "selection.pin.in.out"
+        case .onScreenKeyboard: return "keyboard"
+        case .quickMenu: return "square.grid.2x2"
+        case .radialMenu: return "circle.hexagongrid"
+        case .gameHub: return "gamecontroller.fill"
+        case .toggleGameMode: return "gamecontroller"
+        case .gameHome: return "house.fill"
+        case .toggleDesktopControl: return "cursorarrow.motionlines"
+        case .cheatSheet: return "list.bullet.rectangle"
+        case .nextProfile: return "slider.horizontal.3"
+        case .openApp: return "app.badge"
+        case .openURL: return "safari"
+        case .macro: return "wand.and.stars"
+        }
+    }
+
     /// Actions that auto-repeat while the button is held (like a held keyboard key).
     public var autoRepeats: Bool {
         switch self {
@@ -398,7 +492,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll,
         .media(.volumeUp), .media(.volumeDown), .media(.mute), .media(.playPause),
         .media(.next), .media(.previous), .media(.brightnessUp), .media(.brightnessDown),
-        .onScreenKeyboard, .quickMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl,
+        .onScreenKeyboard, .quickMenu, .radialMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl,
         .cheatSheet, .nextProfile
     ]
 }
@@ -437,7 +531,7 @@ public struct ButtonBinding: Codable, Equatable, Identifiable, Sendable {
         ButtonBinding(.dpadUp, tap: .missionControl, layer: .fullscreen),
         ButtonBinding(.dpadDown, tap: .appExpose, layer: .minimize),
         ButtonBinding(.l3, tap: .voiceInput, layer: .media(.mute)),
-        ButtonBinding(.r3, tap: .middleClick, layer: .media(.playPause)),
+        ButtonBinding(.r3, tap: .middleClick, hold: .radialMenu, layer: .media(.playPause)),
         ButtonBinding(.options, tap: .spotlight, hold: .fullscreen, layer: .notificationCenter),
         ButtonBinding(.create, tap: .escape, hold: .screenshotTool, layer: .cheatSheet),
         ButtonBinding(.ps, tap: .showDesktop, hold: .toggleGameMode, layer: .quickMenu),
@@ -587,6 +681,92 @@ public struct QuickLaunchItem: Codable, Equatable, Identifiable, Sendable {
     ]
 }
 
+// MARK: - Radial menu
+
+/// One segment of the 8-way radial menu.
+public struct RadialItem: Codable, Equatable, Hashable, Sendable {
+    public var action: DesktopAction
+    /// Optional custom label; empty falls back to `action.shortLabel`.
+    public var label: String
+
+    public init(action: DesktopAction, label: String = "") {
+        self.action = action
+        self.label = label
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decoded = (try? c.decodeIfPresent(DesktopAction.self, forKey: .action)) ?? .none
+        self.action = decoded.isAllowedInRadial ? decoded : .none
+        self.label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
+    }
+
+    public var effectiveLabel: String {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? action.shortLabel : trimmed
+    }
+
+    public static let slotCount = 8
+
+    /// Default 8-slot clockwise layout starting at top (0°), using only built-in actions without app paths.
+    public static let defaults: [RadialItem] = [
+        RadialItem(action: .missionControl),
+        RadialItem(action: .spotlight),
+        RadialItem(action: .newTab),
+        RadialItem(action: .screenshotTool),
+        RadialItem(action: .media(.playPause)),
+        RadialItem(action: .onScreenKeyboard),
+        RadialItem(action: .gameHub),
+        RadialItem(action: .showDesktop)
+    ]
+}
+
+/// Pure stick-to-segment geometry for the radial menu (0° = top, clockwise).
+public enum RadialMenuMath {
+    public static let defaultDeadzone: Double = 0.5
+
+    public static let directionLabels: [String] = [
+        "↑ Oben",
+        "↗ Oben rechts",
+        "→ Rechts",
+        "↘ Unten rechts",
+        "↓ Unten",
+        "↙ Unten links",
+        "← Links",
+        "↖ Oben links"
+    ]
+
+    /// Converts a stick vector (x right-positive, y up-positive) into a clockwise angle in `[0, 360)` where `0°` is up.
+    public static func angleDegrees(x: Double, y: Double) -> Double {
+        var degrees = atan2(x, y) * 180.0 / .pi
+        if degrees < 0 { degrees += 360.0 }
+        return degrees
+    }
+
+    /// Maps a clockwise angle in degrees (`0°` = top) to a segment index in `0..<count`.
+    public static func segmentIndex(angleDegrees: Double, count: Int = RadialItem.slotCount) -> Int {
+        guard count > 0 else { return 0 }
+        let sector = 360.0 / Double(count)
+        var normalized = angleDegrees.truncatingRemainder(dividingBy: 360.0)
+        if normalized < 0 { normalized += 360.0 }
+        let shifted = (normalized + sector / 2.0).truncatingRemainder(dividingBy: 360.0)
+        return Int(shifted / sector) % count
+    }
+
+    /// Maps raw stick deflection `(x, y)` to a segment index, or `nil` inside the center deadzone.
+    public static func segmentIndex(
+        x: Double,
+        y: Double,
+        deadzone: Double = defaultDeadzone,
+        count: Int = RadialItem.slotCount
+    ) -> Int? {
+        guard count > 0 else { return nil }
+        let magnitude = (x * x + y * y).squareRoot()
+        guard magnitude >= deadzone else { return nil }
+        return segmentIndex(angleDegrees: angleDegrees(x: x, y: y), count: count)
+    }
+}
+
 // MARK: - Settings
 
 public struct DesktopControlSettings: Codable, Equatable, Sendable {
@@ -656,6 +836,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     public var voiceFastMode: Bool
     /// App-specific button binding overrides matched by frontmost bundle ID.
     public var appProfiles: [AppBindingProfile]
+    /// Exactly 8 clockwise items for the hold-and-flick radial menu (index 0 = top).
+    public var radialItems: [RadialItem]
 
     public init(
         enabled: Bool = true,
@@ -694,7 +876,8 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         macros: [Macro] = [],
         voiceCommandsEnabled: Bool = true,
         voiceFastMode: Bool = true,
-        appProfiles: [AppBindingProfile] = []
+        appProfiles: [AppBindingProfile] = [],
+        radialItems: [RadialItem] = RadialItem.defaults
     ) {
         self.enabled = enabled
         self.cursorSpeed = cursorSpeed
@@ -733,6 +916,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         self.voiceCommandsEnabled = voiceCommandsEnabled
         self.voiceFastMode = voiceFastMode
         self.appProfiles = appProfiles
+        self.radialItems = DesktopControlSettings.completeRadialItems(radialItems)
     }
 
     /// Tolerant decoding: missing keys fall back to defaults so future versions never wipe settings.
@@ -777,10 +961,12 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         voiceCommandsEnabled = try c.decodeIfPresent(Bool.self, forKey: .voiceCommandsEnabled) ?? d.voiceCommandsEnabled
         voiceFastMode = try c.decodeIfPresent(Bool.self, forKey: .voiceFastMode) ?? d.voiceFastMode
         appProfiles = try c.decodeIfPresent([AppBindingProfile].self, forKey: .appProfiles) ?? d.appProfiles
+        let decodedRadial = (try? c.decodeIfPresent([RadialItem].self, forKey: .radialItems)) ?? d.radialItems
+        radialItems = DesktopControlSettings.completeRadialItems(decodedRadial)
         migrate()
     }
 
-    public static let currentVersion = 4
+    public static let currentVersion = 5
 
     /// One-time upgrades of old settings files.
     private mutating func migrate() {
@@ -800,7 +986,29 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
             // v4: smooth trackpad scrolling – calmer default
             if triggerScrollSpeed > 700 { triggerScrollSpeed = 600 }
         }
+        if settingsVersion < 5 {
+            // v5: R3 hold defaults to radial menu – only apply if R3.hold was still unassigned (.none).
+            var r3 = binding(for: .r3)
+            if r3.hold == .none {
+                r3.hold = .radialMenu
+                setBinding(r3)
+            }
+        }
         settingsVersion = Self.currentVersion
+    }
+
+    /// Ensures there are always exactly 8 radial items (fills missing slots from defaults, sanitizes disallowed actions).
+    public static func completeRadialItems(_ items: [RadialItem]) -> [RadialItem] {
+        (0..<RadialItem.slotCount).map { index in
+            if index < items.count {
+                var item = items[index]
+                if !item.action.isAllowedInRadial {
+                    item.action = .none
+                }
+                return item
+            }
+            return RadialItem.defaults[index]
+        }
     }
 
     /// Ensures every button has exactly one binding (adds defaults for missing ones).
@@ -955,6 +1163,12 @@ public struct CheatSheetPresentation: Equatable, Sendable {
             .map(\.button.shortName)
         if !voiceButtons.isEmpty {
             hints.append("Spracheingabe (\(voiceButtons.joined(separator: " / "))): halten = Push-to-Talk, tippen = Start/Stopp")
+        }
+        let radialButtons = effective
+            .filter { $0.tap == .radialMenu || $0.hold == .radialMenu || $0.layer == .radialMenu }
+            .map(\.button.shortName)
+        if !radialButtons.isEmpty {
+            hints.append("Radial-Menü (\(radialButtons.joined(separator: " / "))): halten + rechter Stick (○ Abbruch)")
         }
 
         return CheatSheetPresentation(

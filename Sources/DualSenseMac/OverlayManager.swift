@@ -20,7 +20,7 @@ struct QuickMenuTile: Identifiable, Equatable {
 @Observable
 final class OverlayModel {
     enum Screen: Equatable {
-        case none, keyboard, quickMenu, gameHub, cheatSheet
+        case none, keyboard, quickMenu, gameHub, cheatSheet, radialMenu
     }
 
     var screen: Screen = .none
@@ -45,6 +45,10 @@ final class OverlayModel {
         settings: DesktopControlSettings(),
         frontmostBundleID: nil
     )
+
+    // Radial menu
+    var radialItems: [RadialItem] = RadialItem.defaults
+    var radialSelectedIndex: Int? = nil
 
     // HUD toast
     var toastText: String?
@@ -162,6 +166,7 @@ final class OverlayManager {
 
     func hide() {
         model.screen = .none
+        model.radialSelectedIndex = nil
         mainPanel?.orderOut(nil)
     }
 
@@ -243,6 +248,7 @@ struct OverlayRootView: View {
             case .quickMenu: QuickMenuView(model: model)
             case .gameHub: GameHubView(model: model)
             case .cheatSheet: CheatSheetView(model: model)
+            case .radialMenu: RadialMenuOverlayView(model: model)
             case .none: EmptyView()
             }
         }
@@ -505,5 +511,189 @@ struct CheatSheetView: View {
         .padding(22)
         .background(Color.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.12)))
+    }
+}
+
+// MARK: Radial menu
+
+struct RadialWedgeShape: Shape {
+    let startAngle: Angle
+    let endAngle: Angle
+    let innerRadius: CGFloat
+    let outerRadius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        var path = Path()
+        path.addArc(center: center, radius: outerRadius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
+        path.addArc(center: center, radius: innerRadius, startAngle: endAngle, endAngle: startAngle, clockwise: true)
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Reusable 8-segment radial wheel used for both the live HUD overlay and the compact Settings preview.
+struct RadialWheelView: View {
+    let items: [RadialItem]
+    let selectedIndex: Int?
+    let diameter: CGFloat
+    var isPreview: Bool = false
+
+    private var slots: [RadialItem] {
+        DesktopControlSettings.completeRadialItems(items)
+    }
+
+    var body: some View {
+        let outerRadius = diameter / 2 - (isPreview ? 4 : 8)
+        let innerRadius = diameter * (isPreview ? 0.16 : 0.165)
+        let labelRadius = (innerRadius + outerRadius) / 2
+        let sector = 360.0 / Double(RadialItem.slotCount)
+        let gap = isPreview ? 1.5 : 1.7
+
+        ZStack {
+            Circle()
+                .fill(isPreview ? Color.black.opacity(0.72) : Color.black.opacity(0.86))
+                .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: isPreview ? 1 : 1.5))
+
+            ForEach(0..<RadialItem.slotCount, id: \.self) { index in
+                let item = slots[index]
+                let isSelected = selectedIndex == index
+                let isEmpty = item.action == .none
+                let centerDeg = Double(index) * sector - 90.0
+                let wedge = RadialWedgeShape(
+                    startAngle: .degrees(centerDeg - sector / 2 + gap),
+                    endAngle: .degrees(centerDeg + sector / 2 - gap),
+                    innerRadius: innerRadius,
+                    outerRadius: outerRadius
+                )
+                let rad = centerDeg * .pi / 180.0
+                let dx = cos(rad) * labelRadius
+                let dy = sin(rad) * labelRadius
+
+                wedge
+                    .fill(segmentFill(selected: isSelected, empty: isEmpty))
+                    .overlay(
+                        wedge.stroke(
+                            isSelected ? Color.white.opacity(isEmpty ? 0.22 : 0.55) : Color.white.opacity(0.08),
+                            lineWidth: isSelected ? (isPreview ? 1.2 : 1.8) : 0.75
+                        )
+                    )
+
+                segmentLabel(item: item, selected: isSelected, empty: isEmpty)
+                    .offset(x: dx, y: dy)
+            }
+
+            centerHub(innerRadius: innerRadius)
+        }
+        .frame(width: diameter, height: diameter)
+        .animation(.easeOut(duration: 0.08), value: selectedIndex)
+    }
+
+    private func segmentFill(selected: Bool, empty: Bool) -> Color {
+        if selected {
+            return empty ? Color.white.opacity(0.12) : overlayAccent.opacity(0.92)
+        }
+        return empty ? Color.white.opacity(0.03) : Color.white.opacity(0.09)
+    }
+
+    @ViewBuilder
+    private func segmentLabel(item: RadialItem, selected: Bool, empty: Bool) -> some View {
+        VStack(spacing: isPreview ? 2 : 4) {
+            if case .openApp(let path) = item.action {
+                Image(nsImage: IconCache.icon(for: path))
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: isPreview ? 15 : 26, height: isPreview ? 15 : 26)
+            } else {
+                Image(systemName: item.action.symbolName)
+                    .font(.system(size: isPreview ? 12 : 21, weight: .semibold))
+                    .foregroundStyle(empty ? .white.opacity(0.32) : .white)
+            }
+            if !empty {
+                Text(item.effectiveLabel)
+                    .font(.system(size: isPreview ? 8.5 : 12, weight: selected ? .bold : .medium))
+                    .foregroundStyle(selected ? .white : .white.opacity(0.9))
+                    .lineLimit(isPreview ? 1 : 2)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: isPreview ? 48 : 88)
+            } else if !isPreview {
+                Text("–")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.3))
+            }
+        }
+        .scaleEffect(selected && !empty ? 1.08 : 1.0)
+    }
+
+    @ViewBuilder
+    private func centerHub(innerRadius: CGFloat) -> some View {
+        let hubDiameter = max(24, innerRadius * 2 - (isPreview ? 6 : 10))
+        let activeItem: RadialItem? = {
+            guard let idx = selectedIndex, slots.indices.contains(idx) else { return nil }
+            let item = slots[idx]
+            return item.action == .none ? nil : item
+        }()
+
+        ZStack {
+            Circle()
+                .fill(Color.black.opacity(0.92))
+                .overlay(
+                    Circle().strokeBorder(
+                        activeItem != nil ? overlayAccent.opacity(0.85) : Color.white.opacity(0.18),
+                        lineWidth: isPreview ? 1.2 : 1.8
+                    )
+                )
+            if isPreview {
+                if let activeItem {
+                    Image(systemName: activeItem.action.symbolName)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                } else {
+                    Text("R3")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            } else if let activeItem {
+                VStack(spacing: 4) {
+                    Text(activeItem.effectiveLabel)
+                        .font(.callout.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                    Text("Loslassen")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(overlayAccent)
+                }
+                .padding(.horizontal, 10)
+            } else {
+                VStack(spacing: 3) {
+                    Text("Radial-Menü")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.9))
+                    Text("Stick wählen")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.6))
+                    Text("○ Abbruch")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 8)
+            }
+        }
+        .frame(width: hubDiameter, height: hubDiameter)
+    }
+}
+
+struct RadialMenuOverlayView: View {
+    let model: OverlayModel
+
+    var body: some View {
+        RadialWheelView(
+            items: model.radialItems,
+            selectedIndex: model.radialSelectedIndex,
+            diameter: 420,
+            isPreview: false
+        )
     }
 }

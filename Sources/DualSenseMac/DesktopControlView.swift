@@ -27,9 +27,17 @@ struct DesktopControlView: View {
     let engine: DesktopControlEngine
     @AppStorage("desktopControlSection") private var selectedSection: ControlSection = .control
     @State private var editingCombo: EditingCombo?
+    @State private var editingRadialCombo: RadialComboEdit?
     @State private var editingStepCombo: StepComboEdit?
     @State private var expandedMacro: UUID?
     @State private var expandedAppProfile: UUID?
+    @State private var hoveredRadialSlot: Int?
+
+    struct RadialComboEdit: Identifiable {
+        let slotIndex: Int
+        var combo: KeyCombo
+        var id: Int { slotIndex }
+    }
 
     struct StepComboEdit: Identifiable {
         let macroID: UUID
@@ -80,6 +88,7 @@ struct DesktopControlView: View {
                         }
                     case .mapping:
                         mappingCard
+                        radialMenuCard
                         appProfilesCard
                     case .voice:
                         voiceCard
@@ -100,6 +109,12 @@ struct DesktopControlView: View {
             KeyComboEditor(combo: item.combo) { result in
                 if let result { apply(.keyCombo(result), to: item.button, slot: item.slot, profileID: item.profileID) }
                 editingCombo = nil
+            }
+        }
+        .sheet(item: $editingRadialCombo) { item in
+            KeyComboEditor(combo: item.combo) { result in
+                if let result { applyRadialAction(.keyCombo(result), to: item.slotIndex) }
+                editingRadialCombo = nil
             }
         }
         .sheet(item: $editingStepCombo) { item in
@@ -368,9 +383,16 @@ struct DesktopControlView: View {
             ("Browser", [.browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab, .reload, .addressBar, .zoomIn, .zoomOut]),
             ("Tasten", [.enter, .escape, .backspace, .tabKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll]),
             ("Medien", pick { if case .media = $0 { return true } else { return false } }),
-            ("DualSenseMac", [.onScreenKeyboard, .quickMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl, .cheatSheet, .nextProfile]),
+            ("DualSenseMac", [.onScreenKeyboard, .quickMenu, .radialMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl, .cheatSheet, .nextProfile]),
             ("Makros", engine.settings.macros.map { DesktopAction.macro(id: $0.id, name: $0.name) })
         ].filter { !$0.1.isEmpty }
+    }
+
+    private var radialMenuSections: [(String, [DesktopAction])] {
+        menuSections.compactMap { title, actions in
+            let allowed = actions.filter(\.isAllowedInRadial)
+            return allowed.isEmpty ? nil : (title, allowed)
+        }
     }
 
     private func apply(_ action: DesktopAction, to button: ControllerButton, slot: EditingCombo.Slot, profileID: UUID? = nil) {
@@ -402,6 +424,134 @@ struct DesktopControlView: View {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         if panel.runModal() == .OK, let url = panel.url {
             apply(.openApp(path: url.path), to: button, slot: slot, profileID: profileID)
+        }
+    }
+
+    // MARK: Radial menu
+
+    private var radialMenuCard: some View {
+        let items = DesktopControlSettings.completeRadialItems(engine.settings.radialItems)
+        let triggerButtons = engine.settings.bindings
+            .filter { $0.tap == .radialMenu || $0.hold == .radialMenu || $0.layer == .radialMenu }
+            .map(\.button.shortName)
+        let triggerHint = triggerButtons.isEmpty
+            ? "Lege „Radial-Menü (halten + Stick)“ oben auf eine Taste"
+            : "\(triggerButtons.joined(separator: " / ")) gedrückt halten + rechter Stick · Loslassen führt aus · Mitte / ○ bricht ab"
+
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Radial-Menü", systemImage: "circle.hexagongrid").font(.headline)
+                    Spacer()
+                    Button("Standard wiederherstellen") {
+                        engine.update { $0.radialItems = RadialItem.defaults }
+                    }
+                }
+                Text(triggerHint)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(alignment: .center, spacing: 20) {
+                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                        GridRow {
+                            Text("Richtung")
+                            Text("Aktion")
+                            Text("Eigenes Label (optional)")
+                        }
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+
+                        ForEach(0..<RadialItem.slotCount, id: \.self) { index in
+                            let item = items[index]
+                            GridRow {
+                                Text(RadialMenuMath.directionLabels[index])
+                                    .font(.callout)
+                                    .frame(width: 112, alignment: .leading)
+                                radialActionPicker(slot: index, current: item.action)
+                                TextField(
+                                    item.action == .none ? "–" : item.action.shortLabel,
+                                    text: Binding(
+                                        get: { item.label },
+                                        set: { newValue in
+                                            engine.update { settings in
+                                                var updated = DesktopControlSettings.completeRadialItems(settings.radialItems)
+                                                updated[index].label = newValue
+                                                settings.radialItems = updated
+                                            }
+                                        }
+                                    )
+                                )
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 150)
+                            }
+                            .onHover { hovering in
+                                if hovering {
+                                    hoveredRadialSlot = index
+                                } else if hoveredRadialSlot == index {
+                                    hoveredRadialSlot = nil
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    VStack(spacing: 6) {
+                        RadialWheelView(
+                            items: items,
+                            selectedIndex: hoveredRadialSlot,
+                            diameter: 224,
+                            isPreview: true
+                        )
+                        Text("Vorschau (0° = oben)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func radialActionPicker(slot index: Int, current: DesktopAction) -> some View {
+        Menu {
+            ForEach(radialMenuSections, id: \.0) { section in
+                Section(section.0) {
+                    ForEach(section.1) { action in
+                        Button(action.displayName) { applyRadialAction(action, to: index) }
+                    }
+                }
+            }
+            Divider()
+            Button("Eigene Tastenkombination…") {
+                var start = KeyCombo(0, command: true)
+                if case .keyCombo(let c) = current { start = c }
+                editingRadialCombo = RadialComboEdit(slotIndex: index, combo: start)
+            }
+            Button("App öffnen…") { pickAppForRadialSlot(index) }
+        } label: {
+            Text(current == .none ? "–" : current.displayName)
+                .lineLimit(1)
+        }
+        .frame(width: 215)
+    }
+
+    private func applyRadialAction(_ action: DesktopAction, to index: Int) {
+        guard action.isAllowedInRadial else { return }
+        engine.update { settings in
+            var updated = DesktopControlSettings.completeRadialItems(settings.radialItems)
+            guard updated.indices.contains(index) else { return }
+            updated[index].action = action
+            settings.radialItems = updated
+        }
+    }
+
+    private func pickAppForRadialSlot(_ index: Int) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        if panel.runModal() == .OK, let url = panel.url {
+            applyRadialAction(.openApp(path: url.path), to: index)
         }
     }
 

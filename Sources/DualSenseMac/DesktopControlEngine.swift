@@ -94,6 +94,7 @@ final class DesktopControlEngine {
     private var touchWasTwoFinger = false
     private var touchClickWasTwoFinger = false
     private var overlayStickRepeatAt: TimeInterval = 0
+    private var radialTriggerButton: ControllerButton?
     private var volumeRepeatAt: TimeInterval = 0
     /// Smooth trackpad-style scrolling on its own 120 Hz thread (stick + triggers).
     private let scroller = SmoothScroller()
@@ -283,6 +284,9 @@ final class DesktopControlEngine {
         let cheatSheetChanged = bindingsChanged || s.macros != old.macros || s.swapSticks != old.swapSticks
         if cheatSheetChanged && overlays.model.screen == .cheatSheet {
             refreshCheatSheetModel()
+        }
+        if (s.radialItems != old.radialItems || s.macros != old.macros) && overlays.model.screen == .radialMenu {
+            overlays.model.radialItems = DesktopControlSettings.completeRadialItems(s.radialItems)
         }
         if modeSettingsChanged {
             recomputeMode()
@@ -547,6 +551,7 @@ final class DesktopControlEngine {
         }
 
         handleButtons(snap: snap, justPressed: justPressed, justReleased: justReleased, now: now)
+        guard overlays.model.screen == .none else { return }
         handleSticks(snap: snap, now: now, dt: dt)
         handleTouchpad(snap: snap)
         handleAppSwitcherTimeout(snap: snap, now: now)
@@ -701,7 +706,9 @@ final class DesktopControlEngine {
                     holdFired.insert(button)
                     // isMomentaryStart: true so a held mouse-button action is released again on button-up
                     fire(binding.hold, button: button, now: now, isMomentaryStart: true)
-                    haptic(strong: true)
+                    if binding.hold != .radialMenu {
+                        haptic(strong: true)
+                    }
                 }
                 // Auto-repeat
                 if let action = repeatAction[button], let at = nextRepeat[button], now >= at {
@@ -749,6 +756,10 @@ final class DesktopControlEngine {
     /// Fires an action. Momentary actions (mouse buttons) go down here and up on release.
     private func fire(_ action: DesktopAction, button: ControllerButton, now: TimeInterval, isMomentaryStart: Bool) {
         guard action != .none else { return }
+        if action == .radialMenu {
+            openRadialMenu(triggerButton: isMomentaryStart ? button : nil)
+            return
+        }
         if action.isMomentary {
             if action == .precisionCursor || action == .turboCursor
                 || action == .analogScrollUp || action == .analogScrollDown { return } // analog, handled in sticks
@@ -861,6 +872,7 @@ final class DesktopControlEngine {
         case .selectAll: synth.press(0, command: true)
         case .onScreenKeyboard: openOverlay(.keyboard)
         case .quickMenu: openOverlay(.quickMenu)
+        case .radialMenu: openRadialMenu(triggerButton: nil)
         case .gameHub: openOverlay(.gameHub)
         case .cheatSheet: openOverlay(.cheatSheet)
         case .toggleGameMode: toggleGameMode()
@@ -1187,11 +1199,25 @@ final class DesktopControlEngine {
             }
         case .cheatSheet:
             refreshCheatSheetModel()
+        case .radialMenu:
+            model.radialItems = DesktopControlSettings.completeRadialItems(settings.radialItems)
+            model.radialSelectedIndex = nil
         case .none:
             break
         }
         overlays.show(screen)
         haptic()
+    }
+
+    private func openRadialMenu(triggerButton: ControllerButton?) {
+        releaseEverything()
+        overlayStickRepeatAt = 0
+        radialTriggerButton = triggerButton
+        let model = overlays.model
+        model.radialItems = DesktopControlSettings.completeRadialItems(settings.radialItems)
+        model.radialSelectedIndex = nil
+        overlays.show(.radialMenu)
+        haptic(strong: true)
     }
 
     private func refreshCheatSheetModel() {
@@ -1204,6 +1230,7 @@ final class DesktopControlEngine {
 
     private func closeOverlay() {
         overlays.hide()
+        radialTriggerButton = nil
         overlayStickRepeatAt = 0
         repeatAction.removeAll()
         nextRepeat.removeAll()
@@ -1233,6 +1260,11 @@ final class DesktopControlEngine {
     private func handleOverlay(snap: GamepadSnapshot, justPressed: Set<ControllerButton>, justReleased: Set<ControllerButton>, now: TimeInterval, dt: Double) {
         let model = overlays.model
         let fresh = justPressed.subtracting(consumed)
+
+        if model.screen == .radialMenu {
+            handleRadialMenu(snap: snap, fresh: fresh)
+            return
+        }
 
         // Navigation: D-pad presses + left stick flicks with repeat
         var nav = (dx: 0, dy: 0)
@@ -1315,8 +1347,59 @@ final class DesktopControlEngine {
         case .cheatSheet:
             if !fresh.isEmpty { closeOverlay() }
 
+        case .radialMenu:
+            break
+
         case .none:
             break
+        }
+    }
+
+    private func handleRadialMenu(snap: GamepadSnapshot, fresh: Set<ControllerButton>) {
+        let model = overlays.model
+
+        // Escape path: ○ cancels without executing any segment.
+        if fresh.contains(.circle) {
+            closeOverlay()
+            return
+        }
+
+        if let trigger = radialTriggerButton {
+            if !snap.pressed.contains(trigger) {
+                confirmRadialSelection()
+                return
+            }
+        } else {
+            if fresh.contains(.cross) {
+                confirmRadialSelection()
+                return
+            }
+            if fresh.contains(.ps) {
+                closeOverlay()
+                return
+            }
+        }
+
+        let newIndex = RadialMenuMath.segmentIndex(x: snap.rightStick.x, y: snap.rightStick.y)
+        if newIndex != model.radialSelectedIndex {
+            model.radialSelectedIndex = newIndex
+            if newIndex != nil {
+                haptic(light: true)
+            }
+        }
+    }
+
+    private func confirmRadialSelection() {
+        let selected = overlays.model.radialSelectedIndex
+        closeOverlay()
+        guard let idx = selected else { return }
+        let items = DesktopControlSettings.completeRadialItems(settings.radialItems)
+        guard items.indices.contains(idx) else { return }
+        let action = items[idx].action
+        guard action != .none && action.isAllowedInRadial else { return }
+        perform(action)
+        if overlays.model.screen == .none {
+            haptic()
         }
     }
 
@@ -1569,6 +1652,7 @@ final class DesktopControlEngine {
         pressStart.removeAll()
         holdFired.removeAll()
         layerState.reset()
+        radialTriggerButton = nil
         cancelVoiceRecording()
     }
 

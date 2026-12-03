@@ -95,6 +95,11 @@ public extension DesktopControlSettings {
             }
         }
         gamePSTap = fix(gamePSTap)
+        radialItems = radialItems.map { item in
+            var item = item
+            item.action = fix(item.action)
+            return item
+        }
         for i in macros.indices {
             macros[i].steps = macros[i].steps.compactMap { step in
                 if case .action(let a) = step {
