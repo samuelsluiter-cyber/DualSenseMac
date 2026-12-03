@@ -15,6 +15,7 @@ final class SmoothScroller: @unchecked Sendable {
     // Shared (lock)
     private var target: (x: Double, y: Double) = (0, 0)
     private var targetTime: TimeInterval = 0
+    private var stopGeneration: UInt64 = 0
 
     // Queue-only state
     private var timer: DispatchSourceTimer?
@@ -23,20 +24,49 @@ final class SmoothScroller: @unchecked Sendable {
     private var lastTime: TimeInterval = 0
     private var inGesture = false
     private var idleTicks = 0
+    private var lastObservedStopGeneration: UInt64 = 0
+
+    deinit {
+        timer?.cancel()
+        timer = nil
+    }
 
     /// Target scroll velocity in points per second (+y = content moves down / scroll up, like the wheel).
+    /// Setting `(0, 0)` coasts smoothly to a stop; call `stop()` to halt immediately (mode switch, overlay, lock).
     func setTarget(x: Double, y: Double) {
         lock.lock()
         target = (x, y)
         targetTime = ProcessInfo.processInfo.systemUptime
         lock.unlock()
         if x != 0 || y != 0 {
-            queue.async { self.ensureRunning() }
+            queue.async { [weak self] in self?.ensureRunning() }
         }
     }
 
+    /// Halts scrolling immediately (no 450 ms coasting into games, overlays, or lock screen) and closes any active scroll gesture.
     func stop() {
-        setTarget(x: 0, y: 0)
+        lock.lock()
+        target = (0, 0)
+        targetTime = 0
+        stopGeneration &+= 1
+        let gen = stopGeneration
+        lock.unlock()
+        queue.async { [weak self] in
+            self?.haltImmediatelyOnQueue(generation: gen)
+        }
+    }
+
+    private func haltImmediatelyOnQueue(generation: UInt64) {
+        lastObservedStopGeneration = generation
+        velocity = (0, 0)
+        remainder = (0, 0)
+        idleTicks = 0
+        if inGesture {
+            post(dx: 0, dy: 0, phase: .ended)
+            inGesture = false
+        }
+        timer?.cancel()
+        timer = nil
     }
 
     private func ensureRunning() {
@@ -56,9 +86,15 @@ final class SmoothScroller: @unchecked Sendable {
         lastTime = now
 
         lock.lock()
+        let currentStopGen = stopGeneration
         // Watchdog: no fresh target for 100 ms (mode switch, controller gone) → roll out to a stop
         let goal = now - targetTime > 0.1 ? (x: 0.0, y: 0.0) : target
         lock.unlock()
+
+        if currentStopGen != lastObservedStopGeneration {
+            haltImmediatelyOnQueue(generation: currentStopGen)
+            return
+        }
 
         // Light easing: smooths the stepwise trigger/stick readings without feeling laggy
         let speedingUp = abs(goal.y) > abs(velocity.y) || abs(goal.x) > abs(velocity.x)
@@ -90,20 +126,23 @@ final class SmoothScroller: @unchecked Sendable {
     }
 
     private func post(dx: Double, dy: Double, phase: CGScrollPhase) {
+        guard dx.isFinite, dy.isFinite else { return }
         remainder.x += dx
         remainder.y += dy
         let ix = remainder.x.rounded(.towardZero)
         let iy = remainder.y.rounded(.towardZero)
         remainder.x -= ix
         remainder.y -= iy
+        let clampedX = Int32(clamping: Int(max(-100_000, min(100_000, ix))))
+        let clampedY = Int32(clamping: Int(max(-100_000, min(100_000, iy))))
         guard let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2,
-                                  wheel1: Int32(iy), wheel2: Int32(ix), wheel3: 0) else { return }
+                                  wheel1: clampedY, wheel2: clampedX, wheel3: 0) else { return }
         event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(iy))
-        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(ix))
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(clampedY))
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(clampedX))
         // Exact sub-pixel motion (16.16 fixed point) – what precise-scrolling apps read
-        event.setIntegerValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Int64(dy * 65536))
-        event.setIntegerValueField(.scrollWheelEventFixedPtDeltaAxis2, value: Int64(dx * 65536))
+        event.setIntegerValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Int64((dy * 65536).rounded()))
+        event.setIntegerValueField(.scrollWheelEventFixedPtDeltaAxis2, value: Int64((dx * 65536).rounded()))
         event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
         event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: 0)
         event.post(tap: .cghidEventTap)

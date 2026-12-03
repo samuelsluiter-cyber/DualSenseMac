@@ -34,6 +34,9 @@ public final class AppController {
     private var udpOverrideState: DualSenseOutputState?
     private var lastMatchedGameKey: String = ""
     private var saveWorkItem: DispatchWorkItem?
+    private var hidStreamContinuation: AsyncStream<DualSenseHIDManager.DeviceStatus>.Continuation?
+    private var hidConsumerTask: Task<Void, Never>?
+    private var hasShutDown = false
 
     public init() {
         self.store = ProfilePersistence.load()
@@ -241,6 +244,14 @@ public final class AppController {
     }
 
     public func shutdownCleanly() {
+        guard !hasShutDown else { return }
+        hasShutDown = true
+        saveWorkItem?.cancel()
+        saveWorkItem = nil
+        hidStreamContinuation?.finish()
+        hidStreamContinuation = nil
+        hidConsumerTask?.cancel()
+        hidConsumerTask = nil
         desktop.stop()
         audioEngine.stop()
         udpBridge.stop()
@@ -252,21 +263,18 @@ public final class AppController {
     // MARK: - Internal Wiring
 
     private func setupCallbacks() {
-        hidManager.onStatusChange = { [weak self] status in
-            Task { @MainActor in
-                guard let self else { return }
-                let justConnected = !self.hidStatus.connected && status.connected
-                self.hidStatus = status
-                // Raw HID buttons the system overlay can't intercept (PS, mute)
-                var hidButtons: Set<ControllerButton> = []
-                if status.connected && status.telemetry.psPressed { hidButtons.insert(.ps) }
-                if status.connected && status.telemetry.mutePressed { hidButtons.insert(.mute) }
-                self.desktop.hidButtons = hidButtons
-                if justConnected {
-                    self.audioEngine.refreshAudioDevices()
-                    self.pushCurrentStateToHardware()
-                }
+        // Strictly FIFO delivery from HID ioQueue to MainActor so a quick PS/mute release can never be
+        // overtaken by an earlier press Task and stick the button down.
+        let (hidStream, hidContinuation) = AsyncStream.makeStream(of: DualSenseHIDManager.DeviceStatus.self)
+        hidStreamContinuation = hidContinuation
+        hidConsumerTask = Task { @MainActor [weak self] in
+            for await status in hidStream {
+                guard let self else { break }
+                self.applyHIDStatus(status)
             }
+        }
+        hidManager.onStatusChange = { status in
+            hidContinuation.yield(status)
         }
 
         audioEngine.onStatusChange = { [weak self] status in
@@ -294,6 +302,20 @@ public final class AppController {
             Task { @MainActor in
                 self?.applyUDPActions(actions)
             }
+        }
+    }
+
+    private func applyHIDStatus(_ status: DualSenseHIDManager.DeviceStatus) {
+        let justConnected = !hidStatus.connected && status.connected
+        hidStatus = status
+        // Raw HID buttons the system overlay can't intercept (PS, mute)
+        var hidButtons: Set<ControllerButton> = []
+        if status.connected && status.telemetry.psPressed { hidButtons.insert(.ps) }
+        if status.connected && status.telemetry.mutePressed { hidButtons.insert(.mute) }
+        desktop.hidButtons = hidButtons
+        if justConnected {
+            audioEngine.refreshAudioDevices()
+            pushCurrentStateToHardware()
         }
     }
 

@@ -112,11 +112,25 @@ public enum VoiceCommand: Equatable, Sendable {
 }
 
 public enum VoiceCommandParser {
-    /// Lowercased, punctuation stripped, whitespace collapsed, polite filler removed.
+    /// Lowercased, punctuation stripped (preserving internal dots in domains/versions like `spiegel.de` or `6.0`),
+    /// whitespace collapsed, polite filler removed.
     public static func normalize(_ text: String) -> String {
-        var s = text.lowercased()
+        let lower = text.lowercased()
         let drop = CharacterSet.punctuationCharacters.union(.symbols).subtracting(CharacterSet(charactersIn: "+-"))
-        s = String(String.UnicodeScalarView(s.unicodeScalars.map { drop.contains($0) ? " " : $0 }))
+        let scalars = Array(lower.unicodeScalars)
+        var cleaned: [UnicodeScalar] = []
+        cleaned.reserveCapacity(scalars.count)
+        for i in scalars.indices {
+            let sc = scalars[i]
+            if sc == "." {
+                let prevIsAlnum = i > 0 && CharacterSet.alphanumerics.contains(scalars[i - 1])
+                let nextIsAlnum = i + 1 < scalars.count && CharacterSet.alphanumerics.contains(scalars[i + 1])
+                cleaned.append((prevIsAlnum && nextIsAlnum) ? sc : " ")
+            } else {
+                cleaned.append(drop.contains(sc) ? " " : sc)
+            }
+        }
+        let s = String(String.UnicodeScalarView(cleaned))
         var words = s.split(whereSeparator: \.isWhitespace).map(String.init)
         while let first = words.first, ["bitte", "hey", "ok", "okay", "computer", "mac", "äh", "ähm"].contains(first) { words.removeFirst() }
         while let last = words.last, ["bitte", "danke"].contains(last) { words.removeLast() }
@@ -233,10 +247,19 @@ public enum VoiceCommandParser {
         let n = normalize(name)
         if let known = websites[n] { return URL(string: known) }
         let domain = n.replacingOccurrences(of: " punkt ", with: ".").replacingOccurrences(of: " ", with: "")
-        if domain.contains("."), !domain.hasPrefix("."), !domain.hasSuffix(".") {
-            return URL(string: "https://\(domain)")
+        guard domain.contains("."), !domain.hasPrefix("."), !domain.hasSuffix("."), !domain.contains("..") else {
+            return nil
         }
-        return nil
+        let labels = domain.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2,
+              labels.allSatisfy({ !$0.isEmpty }),
+              let tld = labels.last, tld.count >= 2, tld.allSatisfy(\.isLetter) else {
+            return nil
+        }
+        guard let url = URL(string: "https://\(domain)"), let host = url.host, host.contains(".") else {
+            return nil
+        }
+        return url
     }
 
     public static func searchURL(for query: String) -> URL? {

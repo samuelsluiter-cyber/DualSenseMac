@@ -461,10 +461,7 @@ struct DesktopControlView: View {
                 Spacer()
                 Button(role: .destructive) {
                     if expandedMacro == macro.id { expandedMacro = nil }
-                    engine.update { s in
-                        s.macros.removeAll { $0.id == macro.id }
-                        s.syncMacroReferences()
-                    }
+                    engine.deleteMacro(id: macro.id)
                 } label: { Label("Löschen", systemImage: "trash") }
             }
             ForEach(Array(macro.steps.enumerated()), id: \.offset) { index, step in

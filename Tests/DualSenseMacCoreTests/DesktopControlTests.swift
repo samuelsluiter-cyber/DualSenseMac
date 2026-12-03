@@ -211,4 +211,36 @@ struct DesktopControlTests {
         #expect(normLoud.gain == 1.0)
         #expect(normLoud.pcm == loud)
     }
+
+    @Test("L1-Ebene: gleichzeitiges Drücken von L1 + ✕ im selben Tick löst keinen L1-Tap aus")
+    func layerSimultaneousPressOrder() {
+        // L1 must be processed before face buttons like .cross/.circle/.square/.triangle
+        #expect(ControllerButton.orderedForInput.first == desktopLayerButton)
+        #expect(Set(ControllerButton.orderedForInput) == Set(ControllerButton.allCases))
+        #expect(ControllerButton.orderedForInput.count == ControllerButton.allCases.count)
+
+        // Simulate same-tick press of L1 + cross using orderedForInput
+        var layer = LayerButtonState()
+        let simultaneous: Set<ControllerButton> = [.l1, .cross]
+        for button in ControllerButton.orderedForInput where simultaneous.contains(button) {
+            if button == desktopLayerButton {
+                layer.onPress(at: 10.0)
+            } else {
+                layer.markUsedAsModifier()
+            }
+        }
+        #expect(layer.usedAsModifier == true)
+        let firedAfterChord = layer.onRelease(at: 10.12)
+        #expect(firedAfterChord == false) // L1 tap must NOT fire after L1+cross chord
+
+        // Standalone quick tap of L1 (< 0.6 s) DOES fire
+        layer.onPress(at: 20.0)
+        let firedOnTap = layer.onRelease(at: 20.15)
+        #expect(firedOnTap == true)
+
+        // Standalone long hold of L1 (>= 0.6 s) does NOT fire
+        layer.onPress(at: 30.0)
+        let firedOnHold = layer.onRelease(at: 30.7)
+        #expect(firedOnHold == false)
+    }
 }

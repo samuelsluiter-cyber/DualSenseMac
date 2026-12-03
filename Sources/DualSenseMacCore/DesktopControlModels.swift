@@ -434,6 +434,46 @@ public struct ButtonBinding: Codable, Equatable, Identifiable, Sendable {
 /// The button that acts as the "Shift layer" modifier. Tapped alone it fires its own tap action.
 public let desktopLayerButton: ControllerButton = .l1
 
+public extension ControllerButton {
+    /// Processing order that handles `desktopLayerButton` before all other buttons so a simultaneous
+    /// press of e.g. `L1 + ✕` in the same tick never resets `layerUsed` after `✕` already set it.
+    static let orderedForInput: [ControllerButton] =
+        [desktopLayerButton] + ControllerButton.allCases.filter { $0 != desktopLayerButton }
+}
+
+/// Tracks press/modifier state of `desktopLayerButton` (L1) so simultaneous chords never fire L1's tap action.
+public struct LayerButtonState: Equatable, Sendable {
+    public static let tapMaxDuration: TimeInterval = 0.6
+    public private(set) var pressStart: TimeInterval?
+    public private(set) var usedAsModifier = false
+
+    public init() {}
+
+    public mutating func onPress(at now: TimeInterval) {
+        pressStart = now
+        usedAsModifier = false
+    }
+
+    public mutating func markUsedAsModifier() {
+        usedAsModifier = true
+    }
+
+    /// Returns `true` when releasing the layer button should fire its standalone tap action.
+    public mutating func onRelease(at now: TimeInterval) -> Bool {
+        defer {
+            pressStart = nil
+            usedAsModifier = false
+        }
+        guard !usedAsModifier, let start = pressStart else { return false }
+        return now - start < Self.tapMaxDuration
+    }
+
+    public mutating func reset() {
+        pressStart = nil
+        usedAsModifier = false
+    }
+}
+
 // MARK: - Quick launch
 
 public struct QuickLaunchItem: Codable, Equatable, Identifiable, Sendable {
