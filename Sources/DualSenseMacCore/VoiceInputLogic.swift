@@ -642,6 +642,21 @@ public struct WhisperServerActivityTracker: Equatable, Sendable {
     }
 }
 
+/// Pure retry guard for `whisper-server` startup so an explicit stop/model-switch never triggers a port-retry respawn.
+public enum WhisperServerStartupPolicy {
+    public static func shouldRetryAfterExit(
+        attempt: Int,
+        maxAttempts: Int,
+        startedAtGeneration: UInt64,
+        currentGeneration: UInt64,
+        modelReadable: Bool
+    ) -> Bool {
+        startedAtGeneration == currentGeneration
+            && attempt < maxAttempts
+            && modelReadable
+    }
+}
+
 /// Strictly scoped cleanup policy for temporary WAV recordings created by DualSenseMac (`dsm-voice-*.wav`, `dsm-selftest-*.wav`).
 public enum TempAudioCleanupPolicy {
     public static let defaultMaxAge: TimeInterval = 3600

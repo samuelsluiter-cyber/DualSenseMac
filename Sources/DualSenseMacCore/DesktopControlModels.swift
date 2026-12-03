@@ -583,6 +583,54 @@ public struct LayerButtonState: Equatable, Sendable {
     }
 }
 
+/// Tracks controller buttons whose current physical hold has already been handled or cancelled
+/// (e.g. chords, layer presses, mode switches, overlay transitions) so their release doesn't fire a tap,
+/// while guaranteeing already-released buttons can never linger and swallow the next press.
+public struct ButtonConsumedTracker: Equatable, Sendable {
+    public private(set) var buttons: Set<ControllerButton> = []
+
+    public init() {}
+
+    public func contains(_ button: ControllerButton) -> Bool {
+        buttons.contains(button)
+    }
+
+    public mutating func markConsumed(_ button: ControllerButton) {
+        buttons.insert(button)
+    }
+
+    public mutating func markConsumed(_ set: Set<ControllerButton>) {
+        buttons.formUnion(set)
+    }
+
+    public mutating func remove(_ button: ControllerButton) {
+        buttons.remove(button)
+    }
+
+    /// Marks only currently physically held buttons as consumed (never already-released ones).
+    public mutating func consumeCurrentlyHeld(_ currentlyPressed: Set<ControllerButton>) {
+        buttons.formUnion(currentlyPressed)
+    }
+
+    public mutating func clearAll() {
+        buttons.removeAll()
+    }
+
+    /// Reconciles consumed state at the start of a tick:
+    /// - Returns the subset of `justReleased` buttons whose release must be skipped.
+    /// - Clears those buttons and drops any stale buttons that are no longer physically pressed.
+    public mutating func beginTick(
+        currentPressed: Set<ControllerButton>,
+        previousPressed: Set<ControllerButton>
+    ) -> Set<ControllerButton> {
+        let justReleased = previousPressed.subtracting(currentPressed)
+        let skipped = justReleased.intersection(buttons)
+        buttons.subtract(skipped)
+        buttons.formIntersection(currentPressed)
+        return skipped
+    }
+}
+
 // MARK: - Per-app button binding profiles
 
 /// App-specific overrides for button bindings. Only stores buttons that differ from the global bindings.

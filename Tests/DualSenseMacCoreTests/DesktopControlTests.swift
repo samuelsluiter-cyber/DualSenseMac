@@ -867,4 +867,149 @@ struct DesktopControlTests {
         let wrappedUp = OnScreenKeyboardLayout.move(from: .init(row: 0, col: 0), dx: 0, dy: -1, symbols: false)
         #expect(wrappedUp == .init(row: bottomRow, col: 0))
     }
+
+    @Test("ButtonConsumedTracker: Release-getriggerter Moduswechsel (PS Home) verschluckt nie den nächsten Druck")
+    func buttonConsumedTrackerLifecycle() {
+        var tracker = ButtonConsumedTracker()
+
+        // Szenario 1: PS-Kurz-Tap im Spiel → Loslassen löst goHomeFromGame + releaseEverything aus.
+        // currentPressed ist auf dem Release-Tick bereits leer; PS darf NICHT in consumed landen.
+        tracker.consumeCurrentlyHeld([])
+        #expect(!tracker.contains(.ps))
+        let skippedNextPress = tracker.beginTick(currentPressed: [.ps], previousPressed: [])
+        #expect(skippedNextPress.isEmpty)
+        #expect(!tracker.contains(.ps))
+
+        // Szenario 2: PS-Hold (noch gedrückt) → Moduswechsel konsumiert gehaltenes PS bis zum Loslassen.
+        tracker.consumeCurrentlyHeld([.ps])
+        #expect(tracker.contains(.ps))
+        // Während PS weiter gehalten wird, bleibt es konsumiert
+        #expect(tracker.beginTick(currentPressed: [.ps], previousPressed: [.ps]).isEmpty)
+        #expect(tracker.contains(.ps))
+        // Beim Loslassen wird der Release übersprungen und PS sofort wieder freigegeben
+        let skippedRelease = tracker.beginTick(currentPressed: [], previousPressed: [.ps])
+        #expect(skippedRelease == [.ps])
+        #expect(!tracker.contains(.ps))
+
+        // Szenario 3: Verwaiste Einträge (z. B. nach Disconnect/Race) werden beim nächsten Tick bereinigt,
+        // damit der folgende Druck niemals geschluckt wird.
+        tracker.markConsumed(.cross)
+        let staleSkipped = tracker.beginTick(currentPressed: [], previousPressed: [])
+        #expect(staleSkipped.isEmpty)
+        #expect(!tracker.contains(.cross))
+
+        // Szenario 4: Overlay über D-Pad geöffnet → gehaltenes D-Pad bleibt konsumiert,
+        // sodass `pressed.subtracting(consumed.buttons)` keine ungewollte Navigation auslöst.
+        tracker.consumeCurrentlyHeld([.dpadDown])
+        let activeDpad = Set<ControllerButton>([.dpadDown]).subtracting(tracker.buttons)
+        #expect(activeDpad.isEmpty)
+        tracker.clearAll()
+        #expect(tracker.buttons.isEmpty)
+    }
+
+    @Test("Settings-Migration v1 → aktuell in einem Schritt: altes JSON lädt komplett mit allen neuen Defaults")
+    func fullSettingsMigrationV1ToCurrent() throws {
+        // Realistisches altes v1-JSON von vor allen Migrationen (kein settingsVersion, triggerScrollSpeed,
+        // gamePSTap, macros, voiceCommandsEnabled, voiceFastMode, appProfiles, radialItems, mute-Binding).
+        let legacyV1JSON = """
+        {
+          "enabled": true,
+          "cursorSpeed": 1800,
+          "curveExponent": 2.2,
+          "deadzone": 0.14,
+          "rimAcceleration": 0.5,
+          "scrollSpeed": 800,
+          "scrollCurve": 2.0,
+          "unlockEnabled": false,
+          "unlockSequence": ["dpadUp", "dpadUp", "dpadDown", "dpadDown", "cross"],
+          "voiceLanguage": "de",
+          "voiceModelPath": "",
+          "voicePressEnter": true,
+          "voiceInputDeviceUID": "AKG-USB-MIC-UID",
+          "invertScrollY": true,
+          "invertScrollX": false,
+          "touchpadSensitivity": 1.25,
+          "precisionFactor": 0.25,
+          "turboFactor": 2.5,
+          "holdThreshold": 0.45,
+          "swapSticks": false,
+          "hapticFeedback": true,
+          "showHUD": true,
+          "autoGameModeForGameApps": true,
+          "autoGameModeForWine": true,
+          "gameModeBundleIDs": ["com.example.mygame"],
+          "desktopOnlyBundleIDs": ["com.google.Chrome"],
+          "bindings": [
+            {"button":"cross","tap":{"leftClick":{}},"hold":{"none":{}},"layer":{"enter":{}}},
+            {"button":"circle","tap":{"browserBack":{}},"hold":{"none":{}},"layer":{"closeTab":{}}},
+            {"button":"square","tap":{"rightClick":{}},"hold":{"none":{}},"layer":{"newTab":{}}},
+            {"button":"triangle","tap":{"onScreenKeyboard":{}},"hold":{"none":{}},"layer":{"reload":{}}},
+            {"button":"l1","tap":{"tabPrevious":{}},"hold":{"none":{}},"layer":{"none":{}}},
+            {"button":"r1","tap":{"tabNext":{}},"hold":{"none":{}},"layer":{"browserForward":{}}},
+            {"button":"l2","tap":{"precisionCursor":{}},"hold":{"none":{}},"layer":{"zoomOut":{}}},
+            {"button":"r2","tap":{"turboCursor":{}},"hold":{"none":{}},"layer":{"zoomIn":{}}},
+            {"button":"dpadLeft","tap":{"appSwitcherPrevious":{}},"hold":{"none":{}},"layer":{"spaceLeft":{}}},
+            {"button":"dpadRight","tap":{"appSwitcherNext":{}},"hold":{"none":{}},"layer":{"spaceRight":{}}},
+            {"button":"dpadUp","tap":{"missionControl":{}},"hold":{"none":{}},"layer":{"fullscreen":{}}},
+            {"button":"dpadDown","tap":{"appExpose":{}},"hold":{"none":{}},"layer":{"minimize":{}}},
+            {"button":"l3","tap":{"voiceInput":{}},"hold":{"none":{}},"layer":{"media":{"_0":"mute"}}},
+            {"button":"r3","tap":{"middleClick":{}},"hold":{"none":{}},"layer":{"media":{"_0":"playPause"}}},
+            {"button":"options","tap":{"spotlight":{}},"hold":{"fullscreen":{}},"layer":{"notificationCenter":{}}},
+            {"button":"create","tap":{"escape":{}},"hold":{"screenshotTool":{}},"layer":{"cheatSheet":{}}},
+            {"button":"ps","tap":{"showDesktop":{}},"hold":{"toggleGameMode":{}},"layer":{"quickMenu":{}}},
+            {"button":"touchpadClick","tap":{"leftClick":{}},"hold":{"none":{}},"layer":{"rightClick":{}}}
+          ]
+        }
+        """
+
+        let migrated = try JSONDecoder().decode(DesktopControlSettings.self, from: Data(legacyV1JSON.utf8))
+
+        // Landet in einem Schritt auf aktueller Version
+        #expect(migrated.settingsVersion == DesktopControlSettings.currentVersion)
+
+        // Migration v2 (L2/R2 analoges Scrollen) + v5 (R3.hold Radial-Menü) + fehlende Mute-Taste ergänzt
+        #expect(migrated.bindings.count == ControllerButton.allCases.count)
+        #expect(migrated.binding(for: .l2).tap == .analogScrollUp)
+        #expect(migrated.binding(for: .r2).tap == .analogScrollDown)
+        #expect(migrated.binding(for: .r3).tap == .middleClick)
+        #expect(migrated.binding(for: .r3).hold == .radialMenu)
+        #expect(migrated.binding(for: .mute).tap == .voiceInput)
+
+        // Alle neuen Defaults sauber gesetzt
+        #expect(migrated.triggerScrollSpeed == 600)
+        #expect(migrated.gamePSTap == .gameHome)
+        #expect(migrated.macros.isEmpty)
+        #expect(migrated.voiceCommandsEnabled == true)
+        #expect(migrated.voiceFastMode == true)
+        #expect(migrated.appProfiles.isEmpty)
+        #expect(migrated.radialItems == RadialItem.defaults)
+        #expect(migrated.radialItems.count == RadialItem.slotCount)
+
+        // Eigene Nutzereinstellungen vollständig erhalten
+        #expect(migrated.cursorSpeed == 1800)
+        #expect(migrated.voicePressEnter == true)
+        #expect(migrated.voiceInputDeviceUID == "AKG-USB-MIC-UID")
+        #expect(migrated.invertScrollY == true)
+        #expect(migrated.gameModeBundleIDs == ["com.example.mygame"])
+        #expect(migrated.desktopOnlyBundleIDs == ["com.google.Chrome"])
+        #expect(migrated.binding(for: .ps).tap == .showDesktop)
+        #expect(migrated.binding(for: .l3).tap == .voiceInput)
+
+        // v2-Datei mit zu schnellem Trigger-Scrollen (2400) landet über v3→v4→v5 in einem Schritt auf 600
+        let legacyV2JSON = """
+        {
+          "settingsVersion": 2,
+          "triggerScrollSpeed": 2400,
+          "bindings": [
+            {"button":"l2","tap":{"copy":{}},"hold":{"none":{}},"layer":{"zoomOut":{}}},
+            {"button":"r3","tap":{"middleClick":{}},"hold":{"none":{}},"layer":{"none":{}}}
+          ]
+        }
+        """
+        let migratedV2 = try JSONDecoder().decode(DesktopControlSettings.self, from: Data(legacyV2JSON.utf8))
+        #expect(migratedV2.settingsVersion == DesktopControlSettings.currentVersion)
+        #expect(migratedV2.triggerScrollSpeed == 600)
+        #expect(migratedV2.binding(for: .l2).tap == .copy) // eigene Belegung bleibt
+        #expect(migratedV2.binding(for: .r3).hold == .radialMenu)
+    }
 }

@@ -906,16 +906,22 @@ private actor WhisperServerManager {
         modelPath: String,
         vadModelPath: String?
     ) async throws -> UInt16 {
+        let startGeneration = processBox.currentStopGeneration
         var lastError: Error = ServerError.portAllocationFailed
         for attempt in 1...Self.maxPortAttempts {
-            try Task.checkCancellation()
-            stopRunningProcess(reason: attempt == 1 ? "Neustart" : "Port-Kollision Retry \(attempt)")
+            guard !Task.isCancelled, processBox.currentStopGeneration == startGeneration else {
+                throw CancellationError()
+            }
+            stopRunningProcess(reason: attempt == 1 ? "Neustart" : "Port-Kollision Retry \(attempt)", bumpStopGeneration: false)
 
             guard VoiceInputService.isReadableNonEmptyFile(modelPath) else {
                 throw VoiceInputService.VoiceError.noModel
             }
             guard let port = LocalPortFinder.findFreeLoopbackPort() else {
                 throw ServerError.portAllocationFailed
+            }
+            guard !Task.isCancelled, processBox.currentStopGeneration == startGeneration else {
+                throw CancellationError()
             }
 
             let process = Process()
@@ -941,7 +947,10 @@ private actor WhisperServerManager {
                 serverPath: serverPath,
                 startedAt: Date().timeIntervalSince1970
             )
-            processBox.set(process, record: record)
+            guard processBox.set(process, record: record, expectedGeneration: startGeneration) else {
+                runningConfig = nil
+                throw CancellationError()
+            }
             activity.invalidateIdleTimers()
             runningConfig = RunningConfig(serverPath: serverPath, modelPath: modelPath, vadModelPath: vadModelPath, port: port)
 
@@ -949,8 +958,8 @@ private actor WhisperServerManager {
             let deadline = ContinuousClock.now + .seconds(25)
             var exitedCode: Int32?
             while ContinuousClock.now < deadline {
-                if Task.isCancelled {
-                    stopRunningProcess(reason: "Start abgebrochen")
+                if Task.isCancelled || processBox.currentStopGeneration != startGeneration {
+                    stopRunningProcess(reason: "Start abgebrochen", bumpStopGeneration: false)
                     throw CancellationError()
                 }
                 if !process.isRunning {
@@ -963,6 +972,10 @@ private actor WhisperServerManager {
                 if let (_, resp) = try? await session.data(for: req),
                    let http = resp as? HTTPURLResponse,
                    http.statusCode == 200 {
+                    if processBox.currentStopGeneration != startGeneration {
+                        stopRunningProcess(reason: "Start abgebrochen", bumpStopGeneration: false)
+                        throw CancellationError()
+                    }
                     DiagLog.write("whisper-server gestartet auf 127.0.0.1:\(port) (PID \(record.pid)) · Modell: \((modelPath as NSString).lastPathComponent)")
                     return port
                 }
@@ -970,17 +983,26 @@ private actor WhisperServerManager {
             }
 
             if let code = exitedCode {
-                stopRunningProcess(reason: "vorzeitig beendet (Code \(code))")
+                stopRunningProcess(reason: "vorzeitig beendet (Code \(code))", bumpStopGeneration: false)
+                if processBox.currentStopGeneration != startGeneration {
+                    throw CancellationError()
+                }
                 lastError = ServerError.exitedDuringStartup(code)
-                // Only retry on another ephemeral port if the model is still readable (likely port-bind TOCTOU).
-                if attempt < Self.maxPortAttempts && VoiceInputService.isReadableNonEmptyFile(modelPath) {
+                // Only retry on another ephemeral port if not explicitly stopped and the model is still readable.
+                if WhisperServerStartupPolicy.shouldRetryAfterExit(
+                    attempt: attempt,
+                    maxAttempts: Self.maxPortAttempts,
+                    startedAtGeneration: startGeneration,
+                    currentGeneration: processBox.currentStopGeneration,
+                    modelReadable: VoiceInputService.isReadableNonEmptyFile(modelPath)
+                ) {
                     DiagLog.write("whisper-server Startversuch \(attempt) auf Port \(port) fehlgeschlagen (Code \(code)) → neuer Port")
                     continue
                 }
                 throw lastError
             }
 
-            stopRunningProcess(reason: "Start-Timeout")
+            stopRunningProcess(reason: "Start-Timeout", bumpStopGeneration: false)
             throw ServerError.startupTimeout
         }
         throw lastError
@@ -1000,11 +1022,11 @@ private actor WhisperServerManager {
         stopRunningProcess(reason: reason)
     }
 
-    private func stopRunningProcess(reason: String) {
+    private func stopRunningProcess(reason: String, bumpStopGeneration: Bool = true) {
         idleTask?.cancel()
         idleTask = nil
         activity.invalidateIdleTimers()
-        let hadProcess = processBox.terminateIfRunning()
+        let hadProcess = processBox.terminateIfRunning(bumpStopGeneration: bumpStopGeneration)
         if hadProcess {
             DiagLog.write("whisper-server beendet (\(reason))")
         }
@@ -1017,6 +1039,7 @@ private final class LockedProcessBox: @unchecked Sendable {
     private let pidFileURL: URL
     private var process: Process?
     private var trackedPID: Int32 = 0
+    private var stopGeneration: UInt64 = 0
 
     init(pidFileURL: URL) {
         self.pidFileURL = pidFileURL
@@ -1027,8 +1050,21 @@ private final class LockedProcessBox: @unchecked Sendable {
         return process?.isRunning ?? false
     }
 
-    func set(_ newProcess: Process, record: WhisperServerPIDRecord) {
+    var currentStopGeneration: UInt64 {
+        lock.lock(); defer { lock.unlock() }
+        return stopGeneration
+    }
+
+    @discardableResult
+    func set(_ newProcess: Process, record: WhisperServerPIDRecord, expectedGeneration: UInt64) -> Bool {
         lock.lock()
+        guard stopGeneration == expectedGeneration else {
+            lock.unlock()
+            if newProcess.isRunning {
+                newProcess.terminate()
+            }
+            return false
+        }
         let old = process
         process = newProcess
         trackedPID = record.pid
@@ -1037,6 +1073,7 @@ private final class LockedProcessBox: @unchecked Sendable {
         if let old, old.isRunning {
             old.terminate()
         }
+        return true
     }
 
     func clearIfMatches(_ finished: Process) {
@@ -1054,8 +1091,11 @@ private final class LockedProcessBox: @unchecked Sendable {
     }
 
     @discardableResult
-    func terminateIfRunning() -> Bool {
+    func terminateIfRunning(bumpStopGeneration: Bool = true) -> Bool {
         lock.lock()
+        if bumpStopGeneration {
+            stopGeneration &+= 1
+        }
         let current = process
         let hadPID = trackedPID > 0
         process = nil

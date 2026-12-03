@@ -187,14 +187,13 @@ final class OverlayManager {
             toastPanel = makePanel(ToastView(model: model))
         }
         guard let panel = toastPanel, let frame = activeScreen?.visibleFrame else { return }
-        let placeToast = {
-            panel.contentView?.layoutSubtreeIfNeeded()
-            let size = panel.contentView?.fittingSize ?? NSSize(width: 300, height: 60)
-            panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 40, width: size.width, height: size.height), display: true)
-        }
-        placeToast()
+        let currentToastID = model.toastID
+        placeToast(panel, in: frame)
         panel.orderFrontRegardless()
-        DispatchQueue.main.async(execute: placeToast)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.model.toastID == currentToastID, self.model.toastText != nil else { return }
+            self.placeToast(panel, in: frame)
+        }
 
         toastWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
@@ -210,6 +209,12 @@ final class OverlayManager {
         toastWorkItem = nil
         toastPanel?.orderOut(nil)
         model.toastText = nil
+    }
+
+    private func placeToast(_ panel: NSPanel, in frame: NSRect) {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let size = panel.contentView?.fittingSize ?? NSSize(width: 300, height: 60)
+        panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 40, width: size.width, height: size.height), display: true)
     }
 }
 

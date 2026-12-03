@@ -22,7 +22,10 @@ public final class UDPModBridge: @unchecked Sendable {
     }
 
     private let queue = DispatchQueue(label: "de.dualsensemac.udp", qos: .userInteractive)
+    private static let maxActiveConnections = 16
     private var listener: NWListener?
+    private var activeConnections: [ObjectIdentifier: NWConnection] = [:]
+    private var connectionOrder: [ObjectIdentifier] = []
     private var currentPort: UInt16 = 6969
     private var packetCount: UInt64 = 0
     private var lastPacketTime: Date?
@@ -99,30 +102,59 @@ public final class UDPModBridge: @unchecked Sendable {
 
     /// Sends a local test DSX UDP packet to verify the Wine/Mod bridge end-to-end.
     public func sendSelfTestPacket() {
-        let port = currentPort
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else { return }
-        let conn = NWConnection(host: "127.0.0.1", port: nwPort, using: .udp)
-        conn.start(queue: queue)
-        let payload = """
-        {"instructions":[{"type":1,"parameters":[0,2,16,2,6,7]},{"type":2,"parameters":[0,0,220,255]}]}
-        """
-        conn.send(content: Data(payload.utf8), completion: .contentProcessed { _ in
-            conn.cancel()
-        })
+        queue.async { [weak self] in
+            guard let self, let nwPort = NWEndpoint.Port(rawValue: self.currentPort) else { return }
+            let conn = NWConnection(host: "127.0.0.1", port: nwPort, using: .udp)
+            conn.start(queue: self.queue)
+            let payload = """
+            {"instructions":[{"type":1,"parameters":[0,2,16,2,6,7]},{"type":2,"parameters":[0,0,220,255]}]}
+            """
+            conn.send(content: Data(payload.utf8), completion: .contentProcessed { _ in
+                conn.cancel()
+            })
+        }
     }
 
     private func stopLocked() {
         listener?.cancel()
         listener = nil
         isListening = false
+        for connection in activeConnections.values {
+            connection.cancel()
+        }
+        activeConnections.removeAll()
+        connectionOrder.removeAll()
     }
 
     private func handleConnection(_ connection: NWConnection) {
+        let id = ObjectIdentifier(connection)
+        activeConnections[id] = connection
+        connectionOrder.append(id)
+        while connectionOrder.count > Self.maxActiveConnections {
+            let oldestID = connectionOrder.removeFirst()
+            if let oldest = activeConnections.removeValue(forKey: oldestID) {
+                oldest.cancel()
+            }
+        }
+        connection.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .cancelled, .failed:
+                self.removeConnectionLocked(id: id)
+            default:
+                break
+            }
+        }
         connection.start(queue: queue)
-        receiveNext(on: connection)
+        receiveNext(on: connection, id: id)
     }
 
-    private func receiveNext(on connection: NWConnection) {
+    private func removeConnectionLocked(id: ObjectIdentifier) {
+        activeConnections.removeValue(forKey: id)
+        connectionOrder.removeAll { $0 == id }
+    }
+
+    private func receiveNext(on connection: NWConnection, id: ObjectIdentifier) {
         connection.receiveMessage { [weak self] data, _, _, error in
             guard let self else { return }
             if let data, !data.isEmpty {
@@ -138,9 +170,10 @@ public final class UDPModBridge: @unchecked Sendable {
                     self.emitStatusLocked()
                 }
             }
-            if error == nil && self.isListening {
-                self.receiveNext(on: connection)
+            if error == nil && self.isListening && self.activeConnections[id] != nil {
+                self.receiveNext(on: connection, id: id)
             } else {
+                self.removeConnectionLocked(id: id)
                 connection.cancel()
             }
         }
