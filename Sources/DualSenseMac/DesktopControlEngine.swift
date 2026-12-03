@@ -95,6 +95,7 @@ final class DesktopControlEngine {
     private var touchClickWasTwoFinger = false
     private var overlayStickRepeatAt: TimeInterval = 0
     private var radialTriggerButton: ControllerButton?
+    private var radialHapticAt: TimeInterval = 0
     private var volumeRepeatAt: TimeInterval = 0
     /// Smooth trackpad-style scrolling on its own 120 Hz thread (stick + triggers).
     private let scroller = SmoothScroller()
@@ -119,6 +120,9 @@ final class DesktopControlEngine {
             }
             if info == nil {
                 self.releaseEverything()
+                if wasConnected {
+                    self.overlays.hide()
+                }
             } else if !wasConnected {
                 self.isEngineIdle = false
                 self.lastActiveInputTime = ProcessInfo.processInfo.systemUptime
@@ -437,7 +441,10 @@ final class DesktopControlEngine {
             let trusted = InputSynthesizer.isTrusted
             if trusted != accessibilityGranted {
                 accessibilityGranted = trusted
-                if !trusted { releaseEverything() }
+                if !trusted {
+                    releaseEverything()
+                    overlays.hide()
+                }
             }
             unlock.syncWithSession()
         }
@@ -447,6 +454,10 @@ final class DesktopControlEngine {
                 releaseEverything()
             } else if synth.isHoldingCommand && now >= switcherDeadline {
                 synth.releaseHeldCommand()
+            }
+            if overlays.model.screen == .radialMenu {
+                overlays.hide()
+                radialTriggerButton = nil
             }
             previous = GamepadSnapshot()
             if !isEngineIdle {
@@ -551,7 +562,7 @@ final class DesktopControlEngine {
         }
 
         handleButtons(snap: snap, justPressed: justPressed, justReleased: justReleased, now: now)
-        guard overlays.model.screen == .none else { return }
+        guard mode == .desktop, overlays.model.screen == .none else { return }
         handleSticks(snap: snap, now: now, dt: dt)
         handleTouchpad(snap: snap)
         handleAppSwitcherTimeout(snap: snap, now: now)
@@ -740,7 +751,7 @@ final class DesktopControlEngine {
                     continue
                 }
 
-                if binding.hold != .none && binding.tap != .voiceInput && !holdFired.contains(button) {
+                if binding.hold != .none && binding.tap != .voiceInput && !holdFired.contains(button) && pressStart[button] != nil {
                     if handledPSReturn(button) { continue }
                     fire(binding.tap, button: button, now: now, isMomentaryStart: false)
                     if binding.tap.isMomentary && binding.tap != .voiceInput { end(binding.tap, button: button) }
@@ -1205,18 +1216,25 @@ final class DesktopControlEngine {
         case .none:
             break
         }
-        overlays.show(screen)
+        guard overlays.show(screen) else { return }
         haptic()
     }
 
     private func openRadialMenu(triggerButton: ControllerButton?) {
+        guard mode == .desktop, !unlock.isScreenLocked, accessibilityGranted,
+              controllerInfo != nil || !hidButtons.isEmpty else { return }
         releaseEverything()
         overlayStickRepeatAt = 0
-        radialTriggerButton = triggerButton
+        radialHapticAt = 0
         let model = overlays.model
         model.radialItems = DesktopControlSettings.completeRadialItems(settings.radialItems)
         model.radialSelectedIndex = nil
-        overlays.show(.radialMenu)
+        model.radialHoldMode = triggerButton != nil
+        guard overlays.show(.radialMenu) else {
+            radialTriggerButton = nil
+            return
+        }
+        radialTriggerButton = triggerButton
         haptic(strong: true)
     }
 
@@ -1231,6 +1249,7 @@ final class DesktopControlEngine {
     private func closeOverlay() {
         overlays.hide()
         radialTriggerButton = nil
+        radialHapticAt = 0
         overlayStickRepeatAt = 0
         repeatAction.removeAll()
         nextRepeat.removeAll()
@@ -1262,7 +1281,7 @@ final class DesktopControlEngine {
         let fresh = justPressed.subtracting(consumed)
 
         if model.screen == .radialMenu {
-            handleRadialMenu(snap: snap, fresh: fresh)
+            handleRadialMenu(snap: snap, fresh: fresh, now: now)
             return
         }
 
@@ -1355,7 +1374,7 @@ final class DesktopControlEngine {
         }
     }
 
-    private func handleRadialMenu(snap: GamepadSnapshot, fresh: Set<ControllerButton>) {
+    private func handleRadialMenu(snap: GamepadSnapshot, fresh: Set<ControllerButton>, now: TimeInterval) {
         let model = overlays.model
 
         // Escape path: ○ cancels without executing any segment.
@@ -1380,10 +1399,20 @@ final class DesktopControlEngine {
             }
         }
 
-        let newIndex = RadialMenuMath.segmentIndex(x: snap.rightStick.x, y: snap.rightStick.y)
+        let radialStick = RadialMenuMath.selectionStick(
+            left: snap.leftStick,
+            right: snap.rightStick,
+            swapSticks: settings.swapSticks
+        )
+        let newIndex = RadialMenuMath.nextSegmentIndex(
+            x: radialStick.x,
+            y: radialStick.y,
+            currentIndex: model.radialSelectedIndex
+        )
         if newIndex != model.radialSelectedIndex {
             model.radialSelectedIndex = newIndex
-            if newIndex != nil {
+            if newIndex != nil && now >= radialHapticAt {
+                radialHapticAt = now + 0.055
                 haptic(light: true)
             }
         }
@@ -1398,7 +1427,7 @@ final class DesktopControlEngine {
         let action = items[idx].action
         guard action != .none && action.isAllowedInRadial else { return }
         perform(action)
-        if overlays.model.screen == .none {
+        if overlays.model.screen == .none && mode == .desktop {
             haptic()
         }
     }
@@ -1653,6 +1682,7 @@ final class DesktopControlEngine {
         holdFired.removeAll()
         layerState.reset()
         radialTriggerButton = nil
+        radialHapticAt = 0
         cancelVoiceRecording()
     }
 

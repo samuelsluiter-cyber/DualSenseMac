@@ -49,6 +49,7 @@ final class OverlayModel {
     // Radial menu
     var radialItems: [RadialItem] = RadialItem.defaults
     var radialSelectedIndex: Int? = nil
+    var radialHoldMode: Bool = true
 
     // HUD toast
     var toastText: String?
@@ -131,12 +132,20 @@ final class OverlayManager {
         return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens.first
     }
 
-    func show(_ screen: OverlayModel.Screen) {
+    @discardableResult
+    func show(_ screen: OverlayModel.Screen) -> Bool {
+        guard let visible = activeScreen?.visibleFrame else {
+            hide()
+            return false
+        }
         model.screen = screen
         if mainPanel == nil {
             mainPanel = makePanel(OverlayRootView(model: model))
         }
-        guard let panel = mainPanel, let visible = activeScreen?.visibleFrame else { return }
+        guard let panel = mainPanel else {
+            hide()
+            return false
+        }
         placeMain(panel, screen: screen, in: visible)
         panel.orderFrontRegardless()
         // SwiftUI applies @Observable changes on the next pass – re-measure once it has committed.
@@ -144,6 +153,7 @@ final class OverlayManager {
             guard let self, self.model.screen == screen else { return }
             self.placeMain(panel, screen: screen, in: visible)
         }
+        return true
     }
 
     private func placeMain(_ panel: NSPanel, screen: OverlayModel.Screen, in frame: NSRect) {
@@ -538,6 +548,7 @@ struct RadialWheelView: View {
     let selectedIndex: Int?
     let diameter: CGFloat
     var isPreview: Bool = false
+    var isHoldMode: Bool = true
 
     private var slots: [RadialItem] {
         DesktopControlSettings.completeRadialItems(items)
@@ -660,7 +671,7 @@ struct RadialWheelView: View {
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
-                    Text("Loslassen")
+                    Text(isHoldMode ? "Loslassen" : "✕ Ausführen")
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(overlayAccent)
                 }
@@ -670,7 +681,7 @@ struct RadialWheelView: View {
                     Text("Radial-Menü")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.white.opacity(0.9))
-                    Text("Stick wählen")
+                    Text(isHoldMode ? "Stick wählen" : "Stick + ✕")
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.6))
                     Text("○ Abbruch")
@@ -693,7 +704,8 @@ struct RadialMenuOverlayView: View {
             items: model.radialItems,
             selectedIndex: model.radialSelectedIndex,
             diameter: 420,
-            isPreview: false
+            isPreview: false,
+            isHoldMode: model.radialHoldMode
         )
     }
 }
