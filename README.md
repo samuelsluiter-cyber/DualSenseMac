@@ -22,13 +22,13 @@ Die Belegung ist unter **Mac-Steuerung → Belegung** frei anpassbar (inkl. eige
 | **□ Quadrat** | Rechtsklick | – | Neuer Tab (`⌘T`) |
 | **△ Dreieck** | Bildschirmtastatur (QWERTZ, Umlaute, Emoji) | – | Neu laden (`⌘R`) |
 | **L1** | Vorheriger Tab (`⌃⇧⇥`) | Ebenen-Taste (`L1 + Taste`) | – |
-| **R1** | Nächster Tab (`⌃⇥`) | – | Vorwärts (`⌘→`) |
+| **R1** | Nächster Tab (`⌃⇥`) | – | Tab (`⇥`) |
 | **L2** | Scrollen ↑ (analog, Druck = Tempo) | – | Zoom − (`⌘−`) |
 | **R2** | Scrollen ↓ (analog, Druck = Tempo) | – | Zoom + (`⌘+`) |
 | **← / →** | App-Umschalter ← / → (`⌘⇧⇥` / `⌘⇥`, `✕` bestätigt) | – | Space links / rechts (`⌃←` / `⌃→`) |
 | **↑ / ↓** | Mission Control / App-Exposé | – | Vollbild (`⌃⌘F`) / Minimieren (`⌘M`) |
 | **L3** | Spracheingabe (Whisper, lokal) | – | Ton aus/an |
-| **R3** | Mittelklick (Link in neuem Tab) | Radial-Menü (halten + Stick) | Play / Pause |
+| **R3** | Radial-Menü (bleibt offen) | Mittelklick (Link in neuem Tab) | Play / Pause |
 | **Options** | Spotlight (`⌘␣`) | Vollbild an/aus (`⌃⌘F`) | Mitteilungszentrale |
 | **Create / Share** | Escape ⎋ | Bildschirmfoto-Werkzeug (`⌘⇧5`) | Belegung einblenden |
 | **PS** | Schreibtisch zeigen | Spielmodus ⇄ Desktopmodus | Schnellmenü |
@@ -37,8 +37,8 @@ Die Belegung ist unter **Mac-Steuerung → Belegung** frei anpassbar (inkl. eige
 
 ### Kern-Features der Mac-Steuerung
 
-* **Analoges L2/R2-Scrollen & sanftes Scrollen**: L2 (hoch) und R2 (runter) scrollen stufenlos per Druckstärke – sanft zum Lesen, voll gedrückt zum schnellen Durchblättern (trackpad-artig über eigenen 120-Hz-Scroll-Thread). Beide gleichzeitig drücken = **Enter**. Optional lassen sich auch Präzisions- und Turbo-Cursor zuweisen.
-* **Radial-Menü (Kreismenü)**: **R3 gedrückt halten** öffnet mittig ein 8-teiliges Kreismenü; mit dem **rechten Stick** wählst du ein Segment (haptisches Feedback beim Wechsel) und führst es beim Loslassen aus – Loslassen in der Mitte oder **○** bricht ab. Alle 8 Slots inkl. Makros und eigener Labels sind unter **Mac-Steuerung → Belegung** mit Live-Vorschau anpassbar.
+* **Analoges L2/R2-Scrollen & sanftes Scrollen**: L2 (hoch) und R2 (runter) scrollen stufenlos per Druckstärke – sanft zum Lesen, voll gedrückt zum schnellen Durchblättern (trackpad-artig über eigenen 120-Hz-Scroll-Thread). Beide gleichzeitig drücken = **Enter**; **L1 + R1** = **Tab**. Optional lassen sich auch Präzisions- und Turbo-Cursor zuweisen.
+* **Radial-Menü (Kreismenü)**: **R3 drücken** öffnet mittig ein 8-teiliges Kreismenü, das offen bleibt: mit dem **rechten Stick** zeigst du auf ein Segment (haptisches Feedback beim Wechsel), **✕** oder nochmal **R3** führt es aus, **○** schließt. Hältst du die Taste, führt Stick + Loslassen sofort aus. Alle 8 Slots inkl. Makros und eigener Labels sind unter **Mac-Steuerung → Belegung** mit Live-Vorschau anpassbar.
 * **Lokale Spracheingabe (Whisper) inkl. Schnellmodus**:
   * **Mikrofon-Taste (DualSense)** oder **L3**: halten = Push-to-Talk (ab 0,4 s loslassen beendet die Aufnahme), kurz tippen = Aufnahme starten/stoppen.
   * Läuft komplett lokal über `whisper.cpp` (kein Apple-Diktat, keine Cloud); Mikrofon frei wählbar, automatische Pegel-Normalisierung, Stille-/Rauschfilter und Halluzinationsfilter. Der Text wird direkt an der Cursor-Position eingefügt.

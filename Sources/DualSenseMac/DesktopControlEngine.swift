@@ -1507,11 +1507,17 @@ final class DesktopControlEngine {
 
         if let trigger = radialTriggerButton {
             if !snap.pressed.contains(trigger) {
-                confirmRadialSelection()
+                if model.radialSelectedIndex != nil {
+                    confirmRadialSelection()
+                } else {
+                    // Released without pointing anywhere → menu stays open until you pick (✕ / R3) or cancel (○)
+                    radialTriggerButton = nil
+                    model.radialHoldMode = false
+                }
                 return
             }
         } else {
-            if fresh.contains(.cross) {
+            if fresh.contains(.cross) || fresh.contains(.r3) {
                 confirmRadialSelection()
                 return
             }

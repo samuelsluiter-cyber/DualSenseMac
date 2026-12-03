@@ -338,7 +338,7 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
         case .selectAll: return "Alles auswählen (⌘A)"
         case .onScreenKeyboard: return "Bildschirmtastatur"
         case .quickMenu: return "Schnellmenü"
-        case .radialMenu: return "Radial-Menü (halten + Stick)"
+        case .radialMenu: return "Radial-Menü (Stick wählt)"
         case .gameHub: return "Spiele-Hub"
         case .toggleGameMode: return "Spielmodus ⇄ Desktopmodus"
         case .gameHome: return "Home: Spiel ⇄ Schreibtisch"
@@ -548,7 +548,7 @@ public struct ButtonBinding: Codable, Equatable, Identifiable, Sendable {
         ButtonBinding(.square, tap: .rightClick, layer: .newTab),
         ButtonBinding(.triangle, tap: .onScreenKeyboard, layer: .reload),
         ButtonBinding(.l1, tap: .tabPrevious, layer: .none),
-        ButtonBinding(.r1, tap: .tabNext, layer: .browserForward),
+        ButtonBinding(.r1, tap: .tabNext, layer: .tabKey),
         ButtonBinding(.l2, tap: .analogScrollUp, layer: .zoomOut),
         ButtonBinding(.r2, tap: .analogScrollDown, layer: .zoomIn),
         ButtonBinding(.dpadLeft, tap: .appSwitcherPrevious, layer: .spaceLeft),
@@ -556,7 +556,7 @@ public struct ButtonBinding: Codable, Equatable, Identifiable, Sendable {
         ButtonBinding(.dpadUp, tap: .missionControl, layer: .fullscreen),
         ButtonBinding(.dpadDown, tap: .appExpose, layer: .minimize),
         ButtonBinding(.l3, tap: .voiceInput, layer: .media(.mute)),
-        ButtonBinding(.r3, tap: .middleClick, hold: .radialMenu, layer: .media(.playPause)),
+        ButtonBinding(.r3, tap: .radialMenu, hold: .middleClick, layer: .media(.playPause)),
         ButtonBinding(.options, tap: .spotlight, hold: .fullscreen, layer: .notificationCenter),
         ButtonBinding(.create, tap: .escape, hold: .screenshotTool, layer: .cheatSheet),
         ButtonBinding(.ps, tap: .showDesktop, hold: .toggleGameMode, layer: .quickMenu),
@@ -1093,7 +1093,7 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
         migrate()
     }
 
-    public static let currentVersion = 5
+    public static let currentVersion = 6
 
     /// One-time upgrades of old settings files.
     private mutating func migrate() {
@@ -1119,6 +1119,21 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
             if r3.hold == .none {
                 r3.hold = .radialMenu
                 setBinding(r3)
+            }
+        }
+        if settingsVersion < 6 {
+            // v6: R3 tap opens the radial menu (stays open until you pick), hold = middle click;
+            // L1 + R1 = Tab (pairs with L2 + R2 = Enter). Only untouched defaults are changed.
+            var r3 = binding(for: .r3)
+            if r3.tap == .middleClick && r3.hold == .radialMenu {
+                r3.tap = .radialMenu
+                r3.hold = .middleClick
+                setBinding(r3)
+            }
+            var r1 = binding(for: .r1)
+            if r1.layer == .browserForward {
+                r1.layer = .tabKey
+                setBinding(r1)
             }
         }
         settingsVersion = Self.currentVersion
@@ -1342,7 +1357,7 @@ public struct CheatSheetPresentation: Equatable, Sendable {
             .filter { $0.tap == .radialMenu || $0.hold == .radialMenu || $0.layer == .radialMenu }
             .map(\.button.shortName)
         if !radialButtons.isEmpty {
-            hints.append("Radial-Menü (\(radialButtons.joined(separator: " / "))): halten + \(volumeStick) (○ Abbruch)")
+            hints.append("Radial-Menü (\(radialButtons.joined(separator: " / "))): \(volumeStick) zeigt, ✕ / R3 führt aus (○ Abbruch)")
         }
 
         return CheatSheetPresentation(

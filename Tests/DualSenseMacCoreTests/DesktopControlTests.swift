@@ -518,9 +518,9 @@ struct DesktopControlTests {
         let swapped = CheatSheetPresentation.build(settings: settings, frontmostBundleID: nil)
         #expect(swapped.sticksSummary == "Rechts: Maus · Links: Scrollen")
         #expect(swapped.comboSummary.contains("linker Stick"))
-        #expect(swapped.triggerAndVoiceSummary?.contains("Radial-Menü (R3): halten + linker Stick") == true)
-        #expect(global.rows.first(where: { $0.button == .r3 })?.holdLabel == "Radial-Menü")
-        #expect(global.triggerAndVoiceSummary?.contains("Radial-Menü (R3): halten + rechter Stick") == true)
+        #expect(swapped.triggerAndVoiceSummary?.contains("Radial-Menü (R3): linker Stick zeigt") == true)
+        #expect(global.rows.first(where: { $0.button == .r3 })?.tapLabel == "Radial-Menü")
+        #expect(global.triggerAndVoiceSummary?.contains("Radial-Menü (R3): rechter Stick zeigt") == true)
     }
 
     @Test("RadialMenuMath: Totzone ~0,5 und Winkel→Segment (0° = oben, im Uhrzeigersinn)")
@@ -584,25 +584,26 @@ struct DesktopControlTests {
                 Issue.record("Standard-Radial-Eintrag darf keinen App-Pfad enthalten")
             }
         }
-        #expect(DesktopAction.radialMenu.displayName == "Radial-Menü (halten + Stick)")
+        #expect(DesktopAction.radialMenu.displayName == "Radial-Menü (Stick wählt)")
     }
 
     @Test("Radial-Menü: Migration v5 setzt R3.hold nur wenn es noch .none war")
     func radialMigrationV5() throws {
         // Standard-Defaults: R3 tap = middleClick, hold = radialMenu
         let defaults = DesktopControlSettings()
-        #expect(defaults.settingsVersion == 5)
-        #expect(defaults.binding(for: .r3).tap == .middleClick)
-        #expect(defaults.binding(for: .r3).hold == .radialMenu)
+        #expect(defaults.settingsVersion == DesktopControlSettings.currentVersion)
+        #expect(defaults.binding(for: .r3).tap == .radialMenu)
+        #expect(defaults.binding(for: .r3).hold == .middleClick)
 
         // 1) Alte v4-Datei mit R3.hold == .none → wird auf .radialMenu migriert
         var legacyV4 = DesktopControlSettings()
         legacyV4.settingsVersion = 4
         legacyV4.setBinding(ButtonBinding(.r3, tap: .middleClick, hold: .none, layer: .media(.playPause)))
         let migrated = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(legacyV4))
-        #expect(migrated.settingsVersion == 5)
-        #expect(migrated.binding(for: .r3).tap == .middleClick)
-        #expect(migrated.binding(for: .r3).hold == .radialMenu)
+        #expect(migrated.settingsVersion == DesktopControlSettings.currentVersion)
+        // v5 setzt hold = Radial-Menü, v6 tauscht dann auf Tap = Radial-Menü / Hold = Mittelklick
+        #expect(migrated.binding(for: .r3).tap == .radialMenu)
+        #expect(migrated.binding(for: .r3).hold == .middleClick)
         #expect(migrated.binding(for: .r3).layer == .media(.playPause))
 
         // 2) Alte v4-Datei mit eigenem R3.hold (z. B. .fullscreen) → bleibt unberührt
@@ -610,7 +611,7 @@ struct DesktopControlTests {
         customV4.settingsVersion = 4
         customV4.setBinding(ButtonBinding(.r3, tap: .middleClick, hold: .fullscreen, layer: .media(.playPause)))
         let keptCustom = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(customV4))
-        #expect(keptCustom.settingsVersion == 5)
+        #expect(keptCustom.settingsVersion == DesktopControlSettings.currentVersion)
         #expect(keptCustom.binding(for: .r3).hold == .fullscreen)
 
         // 3) Bereits v5-Datei mit bewusst leerem R3.hold = .none → bleibt .none
@@ -723,8 +724,8 @@ struct DesktopControlTests {
     @Test("R3 Standardbelegung: Tap (Mittelklick) startet nicht beim Drücken, Hold (Radial-Menü) bleibt erlaubt")
     func r3DefaultTapVsHoldPolicy() {
         let r3 = DesktopControlSettings().binding(for: .r3)
-        #expect(r3.tap == .middleClick)
-        #expect(r3.hold == .radialMenu)
+        #expect(r3.tap == .radialMenu)
+        #expect(r3.hold == .middleClick)
         #expect(!VoicePushToTalkPolicy.shouldStartImmediatelyOnPress(binding: r3))
         #expect(VoicePushToTalkPolicy.shouldTriggerHold(binding: r3, hasActiveMomentary: false))
     }
@@ -971,8 +972,9 @@ struct DesktopControlTests {
         #expect(migrated.bindings.count == ControllerButton.allCases.count)
         #expect(migrated.binding(for: .l2).tap == .analogScrollUp)
         #expect(migrated.binding(for: .r2).tap == .analogScrollDown)
-        #expect(migrated.binding(for: .r3).tap == .middleClick)
-        #expect(migrated.binding(for: .r3).hold == .radialMenu)
+        #expect(migrated.binding(for: .r3).tap == .radialMenu)
+        #expect(migrated.binding(for: .r3).hold == .middleClick)
+        #expect(migrated.binding(for: .r1).layer == .tabKey)
         #expect(migrated.binding(for: .mute).tap == .voiceInput)
 
         // Alle neuen Defaults sauber gesetzt
@@ -1010,7 +1012,7 @@ struct DesktopControlTests {
         #expect(migratedV2.settingsVersion == DesktopControlSettings.currentVersion)
         #expect(migratedV2.triggerScrollSpeed == 600)
         #expect(migratedV2.binding(for: .l2).tap == .copy) // eigene Belegung bleibt
-        #expect(migratedV2.binding(for: .r3).hold == .radialMenu)
+        #expect(migratedV2.binding(for: .r3).tap == .radialMenu)
     }
 
     @Test("ActionTrigger-Ermittlung liest aktuelle Belegungen für Overlays statt harter Codes")
@@ -1018,7 +1020,7 @@ struct DesktopControlTests {
         var settings = DesktopControlSettings()
 
         // Standardbelegungen der 4 Overlays
-        #expect(settings.triggers(for: .radialMenu) == [.init(button: .r3, kind: .hold)])
+        #expect(settings.triggers(for: .radialMenu) == [.init(button: .r3, kind: .tap)])
         #expect(settings.triggers(for: .quickMenu) == [.init(button: .ps, kind: .layer)])
         #expect(settings.triggers(for: .onScreenKeyboard) == [.init(button: .triangle, kind: .tap)])
         #expect(settings.triggers(for: .gameHub).isEmpty)
@@ -1079,4 +1081,24 @@ struct DesktopControlTests {
     // Cheat sheet mentions the chord with default L2/R2 scrolling
     let sheet = CheatSheetPresentation.build(settings: DesktopControlSettings(), frontmostBundleID: nil)
     #expect(String(describing: sheet).contains("L2 + R2 zusammen: Enter"))
+}
+
+
+@Test func migrationV6SwapsR3AndSetsTabChordOnlyForUntouchedDefaults() throws {
+    var v5 = DesktopControlSettings()
+    v5.settingsVersion = 5
+    v5.setBinding(ButtonBinding(.r3, tap: .middleClick, hold: .radialMenu, layer: .media(.playPause)))
+    v5.setBinding(ButtonBinding(.r1, tap: .tabNext, layer: .browserForward))
+    let m = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(v5))
+    #expect(m.binding(for: .r3).tap == .radialMenu)
+    #expect(m.binding(for: .r3).hold == .middleClick)
+    #expect(m.binding(for: .r1).layer == .tabKey)
+    // Eigene Belegungen bleiben unberührt
+    var custom = DesktopControlSettings()
+    custom.settingsVersion = 5
+    custom.setBinding(ButtonBinding(.r3, tap: .copy, hold: .radialMenu, layer: .none))
+    custom.setBinding(ButtonBinding(.r1, tap: .tabNext, layer: .reload))
+    let k = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(custom))
+    #expect(k.binding(for: .r3).tap == .copy)
+    #expect(k.binding(for: .r1).layer == .reload)
 }

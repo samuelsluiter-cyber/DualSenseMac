@@ -1067,6 +1067,10 @@ struct RadialWheelView: View {
                     } else {
                         HStack(spacing: 4) {
                             ButtonGlyph(button: .cross, size: .compact)
+                            Text("/")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.65))
+                            ButtonGlyph(button: .r3, size: .compact)
                             Text("Ausführen")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(PS.cross)

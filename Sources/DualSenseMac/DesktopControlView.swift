@@ -788,8 +788,8 @@ struct QuickAccessPageView: View {
             }
         }
         let triggerHint = triggerNames.isEmpty
-            ? "Lege „Radial-Menü (halten + Stick)“ unter Tastenbelegung auf eine Taste."
-            : "\(triggerNames.joined(separator: " / ")) + \(radialStickLabel) · Loslassen führt aus · Mitte / ○ bricht ab"
+            ? "Lege „Radial-Menü (Stick wählt)“ unter Tastenbelegung auf eine Taste."
+            : "\(triggerNames.joined(separator: " / ")) öffnet · \(radialStickLabel) zeigt · ✕ oder R3 führt aus · ○ schließt. Gehalten: Stick + Loslassen führt sofort aus."
 
         return SettingsGroup(
             header: "Radial-Menü",
