@@ -9,8 +9,7 @@ struct TriggersLightPageView: View {
 
     var body: some View {
         SettingsPage(
-            title: NavigationRoute.triggersLight.title,
-            subtitle: NavigationRoute.triggersLight.subtitle,
+            route: .triggersLight,
             maxWidth: 760
         ) {
             Picker("Profil", selection: Binding(
@@ -193,6 +192,8 @@ struct HapticsAudioPageView: View {
 
     var body: some View {
         Form {
+            FormPageHeader(route: .hapticsAudio)
+
             Section {
                 Picker("Controller-Profil", selection: Binding(
                     get: { controller.store.activeProfileID },
@@ -213,13 +214,20 @@ struct HapticsAudioPageView: View {
                 ))
 
                 LabeledContent("USB-Audiogerät") {
-                    Label(
-                        controller.audioStatus.dualSenseAudioDeviceFound
-                            ? "\(controller.audioStatus.dualSenseDeviceName) (\(controller.audioStatus.outputChannelCount) Kanäle)"
-                            : "Kein 4-Kanal DualSense USB-Audiogerät (USB-C Kabel nötig)",
-                        systemImage: controller.audioStatus.dualSenseAudioDeviceFound ? "checkmark.circle.fill" : "cable.connector"
-                    )
-                    .foregroundStyle(controller.audioStatus.dualSenseAudioDeviceFound ? .green : .orange)
+                    let found = controller.audioStatus.dualSenseAudioDeviceFound
+                    let deviceText = found
+                        ? "\(controller.audioStatus.dualSenseDeviceName) (\(controller.audioStatus.outputChannelCount) Kanäle)"
+                        : "Kein 4-Kanal DualSense USB-Audiogerät (USB-C Kabel nötig)"
+                    HStack(spacing: 5) {
+                        Image(systemName: found ? "checkmark.circle.fill" : "cable.connector")
+                            .foregroundStyle(found ? .green : .orange)
+                        Text(deviceText)
+                            .font(.callout)
+                            .foregroundStyle(found ? Color.secondary : Color.orange)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .help(deviceText)
                 }
 
                 if !controller.audioStatus.captureDescription.isEmpty {
@@ -252,7 +260,7 @@ struct HapticsAudioPageView: View {
             } header: {
                 Text("Audio-to-Haptics")
             } footer: {
-                Text("Wandelt Spielsound live in echtes DualSense Haptic Feedback um – komplett ohne BlackHole. Beim ersten Aktivieren fragt macOS einmalig nach der Berechtigung „Systemaudioaufnahme“. Deine normalen Kopfhörer/Boxen bleiben komplett unverändert.")
+                FormFooterText("Wandelt Spielsound live in echtes DualSense Haptic Feedback um – komplett ohne BlackHole. Beim ersten Aktivieren fragt macOS einmalig nach der Berechtigung „Systemaudioaufnahme“. Deine normalen Kopfhörer/Boxen bleiben komplett unverändert.")
             }
 
             Section {
@@ -315,7 +323,7 @@ struct HapticsAudioPageView: View {
             } header: {
                 Text("Haptisches Feedback (Mac-Steuerung)")
             } footer: {
-                Text("Gibt beim Auslösen von Aktionen, Overlays und beim Wechsel zwischen Desktop- und Spielmodus eine kurze Vibration aus.")
+                FormFooterText("Gibt beim Auslösen von Aktionen, Overlays und beim Wechsel zwischen Desktop- und Spielmodus eine kurze Vibration aus.")
             }
         }
         .formStyle(.grouped)
@@ -359,6 +367,8 @@ struct GameModePageView: View {
 
     var body: some View {
         Form {
+            FormPageHeader(route: .gameMode)
+
             Section {
                 LabeledContent("Aktueller Modus") {
                     HStack(spacing: 10) {
@@ -391,7 +401,7 @@ struct GameModePageView: View {
             } header: {
                 Text("Spielmodus & Passthrough")
             } footer: {
-                Text("Im Spielmodus gehört der Controller komplett dem Spiel. PS-Taste lang drücken oder Create + Options wechselt jederzeit zurück. Passthrough pausiert Custom-Trigger temporär für Spiele mit nativem DualSense-Support.")
+                FormFooterText("Im Spielmodus gehört der Controller komplett dem Spiel. PS-Taste lang drücken oder Create + Options wechselt jederzeit zurück. Passthrough pausiert Custom-Trigger temporär für Spiele mit nativem DualSense-Support.")
             }
 
             Section {
@@ -576,6 +586,7 @@ struct GameModePageView: View {
                     Text("Noch keine Regeln – dieses Profil wird manuell gewählt.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ForEach(controller.activeProfile.matchRules) { rule in
                         HStack {
@@ -607,6 +618,7 @@ struct GameModePageView: View {
             Text(emptyText)
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             ForEach(ids, id: \.self) { id in
                 HStack {
@@ -630,6 +642,8 @@ struct WineModsPageView: View {
 
     var body: some View {
         Form {
+            FormPageHeader(route: .wineMods)
+
             Section {
                 Picker("Controller-Profil", selection: Binding(
                     get: { controller.store.activeProfileID },
@@ -653,13 +667,20 @@ struct WineModsPageView: View {
                     }
                 }
 
-                Label("Non-Exclusive HID: DualSenseMac blockiert niemals deine Eingaben in Wine, Whisky oder Steam.", systemImage: "checkmark.shield.fill")
-                    .font(.callout)
-                    .foregroundStyle(.green)
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.shield.fill")
+                        .foregroundStyle(.green)
+                    Text("Non-Exclusive HID: DualSenseMac blockiert niemals deine Eingaben in Wine, Whisky oder Steam.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } header: {
                 Text("Wine / Whisky HID-Kompatibilität")
             } footer: {
-                Text(controller.activeProfile.wineBehavior.description)
+                FormFooterText(controller.activeProfile.wineBehavior.description)
             }
 
             Section {
@@ -748,7 +769,7 @@ struct WineModsPageView: View {
             } header: {
                 Text("DSX / DualSenseY UDP-Bridge (für NexusMods in Wine)")
             } footer: {
-                Text("Windows-Mods in Wine senden Telemetrie an 127.0.0.1:\(controller.store.udpPort) – DualSenseMac führt sie direkt am Mac aus.")
+                FormFooterText("Windows-Mods in Wine senden Telemetrie an 127.0.0.1:\(controller.store.udpPort) – DualSenseMac führt sie direkt am Mac aus.")
             }
 
             Section {
@@ -756,19 +777,29 @@ struct WineModsPageView: View {
                     Text("Keine Whisky/CrossOver Bottles gefunden.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ForEach(controller.wineSnapshot.whiskyBottles) { bottle in
                         HStack {
                             Image(systemName: "wineglass").foregroundStyle(.purple)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(bottle.name).font(.callout.bold())
-                                Text(bottle.path.path).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                Text(bottle.path.path)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .help(bottle.path.path)
                             }
                             Spacer()
                             if bottle.hasDSXPortFile {
-                                Label("DSX Port-Datei OK", systemImage: "checkmark.circle.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(.green)
+                                HStack(spacing: 4) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                    Text("DSX Port-Datei OK")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             } else {
                                 Button("DSX Port-Datei anlegen") {
                                     controller.installDSXPortFile(in: bottle)

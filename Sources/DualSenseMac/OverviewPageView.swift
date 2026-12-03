@@ -10,10 +10,7 @@ struct OverviewPageView: View {
     private var engine: DesktopControlEngine { controller.desktop }
 
     var body: some View {
-        SettingsPage(
-            title: NavigationRoute.overview.title,
-            subtitle: NavigationRoute.overview.subtitle
-        ) {
+        SettingsPage(route: .overview) {
             heroCard
 
             if !engine.accessibilityGranted {

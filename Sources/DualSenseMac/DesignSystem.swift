@@ -53,9 +53,30 @@ enum PS {
         case .general: return .gray
         }
     }
+    static func batterySymbol(percent: Int?, isCharging: Bool) -> String {
+        if isCharging {
+            return "battery.100percent.bolt"
+        }
+        guard let percent else { return "battery.0percent" }
+        switch percent {
+        case 88...: return "battery.100percent"
+        case 63..<88: return "battery.75percent"
+        case 38..<63: return "battery.50percent"
+        case 13..<38: return "battery.25percent"
+        default: return "battery.0percent"
+        }
+    }
+
+    static func batteryTint(percent: Int?, isCharging: Bool) -> Color {
+        if isCharging { return .green }
+        guard let percent else { return .secondary }
+        if percent <= 20 { return .red }
+        if percent <= 40 { return .orange }
+        return .green
+    }
 }
 
-// MARK: - Sidebar Icon Tile (macOS System Settings Style)
+// MARK: - Sidebar & Page Icon Tile (macOS System Settings Style)
 
 struct IconTile: View {
     let systemName: String
@@ -63,15 +84,20 @@ struct IconTile: View {
     var size: CGFloat = 20
     var cornerRadius: CGFloat = 5
 
+    private var symbolScale: CGFloat {
+        size >= 40 ? 0.48 : 0.56
+    }
+
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(color.gradient)
             Image(systemName: systemName)
-                .font(.system(size: size * 0.56, weight: .semibold))
+                .font(.system(size: size * symbolScale, weight: .semibold))
                 .foregroundStyle(.white)
         }
         .frame(width: size, height: size)
+        .shadow(color: size >= 40 ? color.opacity(0.26) : .clear, radius: size >= 40 ? 6 : 0, y: size >= 40 ? 2 : 0)
         .accessibilityHidden(true)
     }
 }
@@ -203,24 +229,155 @@ struct ButtonGlyph: View {
     }
 }
 
+// MARK: - Unified Page Header (macOS System Settings Style)
+
+struct PageHeaderView<Accessory: View>: View {
+    let route: NavigationRoute
+    var iconSize: CGFloat = 56
+    @ViewBuilder var accessory: () -> Accessory
+
+    init(
+        route: NavigationRoute,
+        iconSize: CGFloat = 56,
+        @ViewBuilder accessory: @escaping () -> Accessory
+    ) {
+        self.route = route
+        self.iconSize = iconSize
+        self.accessory = accessory
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            IconTile(
+                systemName: route.symbolName,
+                color: PS.routeColor(for: route),
+                size: iconSize,
+                cornerRadius: 14
+            )
+            VStack(alignment: .leading, spacing: 3) {
+                Text(route.title)
+                    .font(.title2.bold())
+                    .foregroundStyle(.primary)
+                Text(route.subtitle)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            accessory()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension PageHeaderView where Accessory == EmptyView {
+    init(route: NavigationRoute, iconSize: CGFloat = 56) {
+        self.init(route: route, iconSize: iconSize, accessory: { EmptyView() })
+    }
+}
+
+/// Borderless top header section for `Form(.grouped)` pages matching macOS System Settings.
+struct FormPageHeader: View {
+    let route: NavigationRoute
+
+    var body: some View {
+        Section {
+            EmptyView()
+        } header: {
+            PageHeaderView(route: route)
+                .textCase(nil)
+                .padding(.top, 2)
+                .padding(.bottom, 6)
+        }
+    }
+}
+
+/// Left-aligned muted footnote for `Form(.grouped)` section footers.
+struct FormFooterText: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 2)
+    }
+}
+
+/// Compact wrapping flow layout for command chips and tags.
+struct FlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 6
+    var verticalSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var totalWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX > 0 && currentX + size.width > maxWidth {
+                currentX = 0
+                currentY += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            totalWidth = max(totalWidth, currentX + size.width)
+            rowHeight = max(rowHeight, size.height)
+            currentX += size.width + horizontalSpacing
+        }
+
+        let resolvedWidth = maxWidth.isFinite ? maxWidth : totalWidth
+        return CGSize(width: resolvedWidth, height: currentY + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX > bounds.minX && currentX + size.width > bounds.maxX + 0.5 {
+                currentX = bounds.minX
+                currentY += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            subview.place(
+                at: CGPoint(x: currentX, y: currentY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(size)
+            )
+            rowHeight = max(rowHeight, size.height)
+            currentX += size.width + horizontalSpacing
+        }
+    }
+}
+
 // MARK: - Settings Page Container
 
 struct SettingsPage<HeaderAccessory: View, Content: View>: View {
-    let title: String
-    var subtitle: String? = nil
+    let route: NavigationRoute
     var maxWidth: CGFloat = 720
     @ViewBuilder var headerAccessory: () -> HeaderAccessory
     @ViewBuilder var content: () -> Content
 
     init(
-        title: String,
-        subtitle: String? = nil,
+        route: NavigationRoute,
         maxWidth: CGFloat = 720,
         @ViewBuilder headerAccessory: @escaping () -> HeaderAccessory,
         @ViewBuilder content: @escaping () -> Content
     ) {
-        self.title = title
-        self.subtitle = subtitle
+        self.route = route
         self.maxWidth = maxWidth
         self.headerAccessory = headerAccessory
         self.content = content
@@ -229,20 +386,8 @@ struct SettingsPage<HeaderAccessory: View, Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(title)
-                            .font(.title2.weight(.semibold))
-                        if let subtitle, !subtitle.isEmpty {
-                            Text(subtitle)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    headerAccessory()
-                }
-                .padding(.bottom, 2)
+                PageHeaderView(route: route, accessory: headerAccessory)
+                    .padding(.bottom, 2)
 
                 content()
             }
@@ -256,12 +401,11 @@ struct SettingsPage<HeaderAccessory: View, Content: View>: View {
 
 extension SettingsPage where HeaderAccessory == EmptyView {
     init(
-        title: String,
-        subtitle: String? = nil,
+        route: NavigationRoute,
         maxWidth: CGFloat = 720,
         @ViewBuilder content: @escaping () -> Content
     ) {
-        self.init(title: title, subtitle: subtitle, maxWidth: maxWidth, headerAccessory: { EmptyView() }, content: content)
+        self.init(route: route, maxWidth: maxWidth, headerAccessory: { EmptyView() }, content: content)
     }
 }
 
@@ -323,9 +467,11 @@ struct SettingsGroup<HeaderAccessory: View, Content: View>: View {
 
             if let footer, !footer.isEmpty {
                 Text(footer)
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 4)
                     .padding(.top, 2)
             }

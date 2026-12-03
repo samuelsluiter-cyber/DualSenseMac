@@ -124,15 +124,47 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
         if args.contains("--radial-preview") {
-            // Shows the radial menu overlay for 6 s without a controller (visual check), then quits.
+            // Shows an overlay for 6 s without a controller (visual check), then quits.
+            // Supported values: radial (default), cheat, kbd, quick, toast
+            let settings = DesktopSettingsPersistence.load()
             let manager = OverlayManager()
-            manager.model.radialItems = DesktopControlSettings.completeRadialItems(DesktopSettingsPersistence.load().radialItems)
+            manager.model.radialItems = DesktopControlSettings.completeRadialItems(settings.radialItems)
             manager.model.radialSelectedIndex = 2
             manager.model.radialHoldMode = true
             let which = args.firstIndex(of: "--radial-preview").flatMap { args.count > $0 + 1 ? args[$0 + 1] : nil } ?? "radial"
-            let target: OverlayModel.Screen = which == "cheat" ? .cheatSheet : which == "kbd" ? .keyboard : .radialMenu
-            let ok = manager.show(target)
-            DiagLog.write("radial-preview: show=\(ok)")
+            switch which {
+            case "toast":
+                manager.toast("Spielmodus aktiviert", symbol: "gamecontroller.fill", duration: 6.0)
+                DiagLog.write("radial-preview: toast")
+            case "quick":
+                manager.model.quickTiles = [
+                    QuickMenuTile(id: "hub", title: "Spiele-Hub", symbol: "square.grid.3x3.fill", kind: .action(.gameHub)),
+                    QuickMenuTile(id: "kbd", title: "Tastatur", symbol: "keyboard", kind: .action(.onScreenKeyboard)),
+                    QuickMenuTile(id: "mc", title: "Mission Control", symbol: "rectangle.3.group", kind: .action(.missionControl)),
+                    QuickMenuTile(id: "game", title: "Spielmodus", symbol: "gamecontroller.fill", kind: .action(.toggleGameMode)),
+                    QuickMenuTile(id: "dict", title: "Spracheingabe", symbol: "mic.fill", kind: .action(.voiceInput)),
+                    QuickMenuTile(id: "play", title: "Play / Pause", symbol: "playpause.fill", kind: .action(.media(.playPause))),
+                    QuickMenuTile(id: "mute", title: "Ton aus/an", symbol: "speaker.slash.fill", kind: .action(.media(.mute))),
+                    QuickMenuTile(id: "shot", title: "Bildschirmfoto", symbol: "camera.viewfinder", kind: .action(.screenshotTool)),
+                    QuickMenuTile(id: "map", title: "Belegung", symbol: "list.bullet.rectangle", kind: .action(.cheatSheet)),
+                    QuickMenuTile(id: "dash", title: "DualSenseMac", symbol: "slider.horizontal.3", kind: .openDashboard)
+                ]
+                manager.model.gridIndex = 1
+                let ok = manager.show(.quickMenu)
+                DiagLog.write("radial-preview: quick show=\(ok)")
+            case "cheat":
+                manager.model.cheatSheet = CheatSheetPresentation.build(settings: settings, frontmostBundleID: nil)
+                let ok = manager.show(.cheatSheet)
+                DiagLog.write("radial-preview: cheat show=\(ok)")
+            case "kbd":
+                manager.model.kbCurrentWord = "Hall"
+                manager.model.kbSuggestions = ["Hallo", "Halle", "Halten"]
+                let ok = manager.show(.keyboard)
+                DiagLog.write("radial-preview: kbd show=\(ok)")
+            default:
+                let ok = manager.show(.radialMenu)
+                DiagLog.write("radial-preview: radial show=\(ok)")
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) { _ = manager; NSApp.terminate(nil) }
             return
         }

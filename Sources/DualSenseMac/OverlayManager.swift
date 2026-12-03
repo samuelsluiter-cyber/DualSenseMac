@@ -101,6 +101,7 @@ final class OverlayManager {
     private var mainPanel: NSPanel?
     private var mainHost: NSHostingController<OverlayRootView>?
     private var toastPanel: NSPanel?
+    private var toastHost: NSHostingController<ToastView>?
     private var toastWorkItem: DispatchWorkItem?
 
     private func makePanel<Content: View>(_ content: Content) -> NSPanel {
@@ -166,7 +167,7 @@ final class OverlayManager {
             size = panel.contentView?.fittingSize ?? .zero
         }
         if size.width < 40 || size.height < 40 {
-            size = screen == .radialMenu ? NSSize(width: 444, height: 444) : NSSize(width: 800, height: 400)
+            size = screen == .radialMenu ? NSSize(width: 468, height: 468) : NSSize(width: 820, height: 420)
         }
         size.width = min(size.width, frame.width)
         size.height = min(size.height, frame.height)
@@ -198,7 +199,10 @@ final class OverlayManager {
         model.toastSymbol = symbol
         model.toastID = UUID()
         if toastPanel == nil {
+            let host = NSHostingController(rootView: ToastView(model: model))
+            toastHost = host
             toastPanel = makePanel(ToastView(model: model))
+            toastPanel?.contentViewController = host
         }
         guard let panel = toastPanel, let frame = activeScreen?.visibleFrame else { return }
         let currentToastID = model.toastID
@@ -226,15 +230,84 @@ final class OverlayManager {
     }
 
     private func placeToast(_ panel: NSPanel, in frame: NSRect) {
-        panel.contentView?.layoutSubtreeIfNeeded()
-        let size = panel.contentView?.fittingSize ?? NSSize(width: 300, height: 60)
-        panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 40, width: size.width, height: size.height), display: true)
+        var size = toastHost?.sizeThatFits(in: NSSize(width: min(frame.width - 40, 720), height: 140)) ?? .zero
+        if size.width < 40 || size.height < 30 {
+            panel.contentView?.layoutSubtreeIfNeeded()
+            size = panel.contentView?.fittingSize ?? .zero
+        }
+        if size.width < 40 || size.height < 30 {
+            size = NSSize(width: 280, height: 76)
+        }
+        size.width = min(size.width, frame.width)
+        size.height = min(size.height, frame.height)
+        panel.setFrame(
+            NSRect(
+                x: frame.midX - size.width / 2,
+                y: frame.minY + 32,
+                width: size.width,
+                height: size.height
+            ),
+            display: true
+        )
     }
 }
 
-// MARK: - Views
+// MARK: - Shared PS5 Overlay Style
 
-private let overlayAccent = Color(red: 0.0, green: 0.44, blue: 1.0)
+private enum PSOverlay {
+    static let cornerRadius: CGFloat = 24
+    static let borderColor = Color.white.opacity(0.08)
+    static let surfaceTint = Color.black.opacity(0.75)
+    static let focusScale: CGFloat = 1.04
+    static let focusAnimation: Animation = .spring(response: 0.22, dampingFraction: 0.78)
+    static let focusGlowColor = PS.blue.opacity(0.55)
+}
+
+private struct PSOverlaySurface<S: InsettableShape>: View {
+    let shape: S
+
+    var body: some View {
+        ZStack {
+            shape.fill(.ultraThinMaterial)
+            shape.fill(PSOverlay.surfaceTint)
+        }
+        .overlay(shape.strokeBorder(PSOverlay.borderColor, lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 20, y: 10)
+    }
+}
+
+private struct ButtonHintItem: View {
+    let buttons: [ControllerButton]
+    let label: String
+
+    init(_ button: ControllerButton, _ label: String) {
+        self.buttons = [button]
+        self.label = label
+    }
+
+    init(_ buttons: [ControllerButton], _ label: String) {
+        self.buttons = buttons
+        self.label = label
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(Array(buttons.enumerated()), id: \.offset) { idx, btn in
+                if idx > 0 {
+                    Text("/")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.4))
+                }
+                ButtonGlyph(button: btn, size: .compact)
+            }
+            Text(label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.75))
+                .lineLimit(1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
 
 /// App icons are expensive to fetch; grids re-render on every selection step.
 @MainActor
@@ -248,23 +321,31 @@ enum IconCache {
     }
 }
 
+// MARK: - Toast / HUD
+
 struct ToastView: View {
     let model: OverlayModel
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: model.toastSymbol)
-                .font(.title2)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(PS.blue)
             Text(model.toastText ?? "")
-                .font(.title3.weight(.semibold))
+                .font(.system(.callout, design: .rounded).weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
-        .background(.black.opacity(0.78), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.15)))
-        .padding(10)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
+        .background(PSOverlaySurface(shape: Capsule()))
+        .fixedSize()
+        .environment(\.colorScheme, .dark)
+        .padding(18)
     }
 }
+
+// MARK: - Overlay Root & Card
 
 struct OverlayRootView: View {
     let model: OverlayModel
@@ -281,27 +362,62 @@ struct OverlayRootView: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        .padding(12)
+        .padding(24)
     }
 }
 
-private struct OverlayCard<Content: View>: View {
+private struct OverlayCard<HeaderTrailing: View, Footer: View, Content: View>: View {
     let title: String
-    let hint: String
-    @ViewBuilder let content: Content
+    var symbol: String? = nil
+    let width: CGFloat
+    @ViewBuilder var headerTrailing: () -> HeaderTrailing
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var footer: () -> Footer
+
+    init(
+        title: String,
+        symbol: String? = nil,
+        width: CGFloat,
+        @ViewBuilder headerTrailing: @escaping () -> HeaderTrailing,
+        @ViewBuilder content: @escaping () -> Content,
+        @ViewBuilder footer: @escaping () -> Footer
+    ) {
+        self.title = title
+        self.symbol = symbol
+        self.width = width
+        self.headerTrailing = headerTrailing
+        self.content = content
+        self.footer = footer
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(title).font(.title2.weight(.bold))
-                Spacer()
-                Text(hint).font(.callout).foregroundStyle(.secondary)
+            HStack(alignment: .center, spacing: 10) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(PS.blue)
+                }
+                Text(title)
+                    .font(.system(.title2, design: .rounded).weight(.bold))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 12)
+                headerTrailing()
             }
-            content
+
+            content()
+
+            if Footer.self != EmptyView.self {
+                Divider()
+                    .overlay(Color.white.opacity(0.08))
+                    .padding(.top, 2)
+                footer()
+            }
         }
         .foregroundStyle(.white)
         .padding(22)
-        .background(Color.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.12)))
+        .frame(width: width, alignment: .leading)
+        .background(PSOverlaySurface(shape: RoundedRectangle(cornerRadius: PSOverlay.cornerRadius, style: .continuous)))
     }
 }
 
@@ -320,8 +436,21 @@ struct KeyboardOverlayView: View {
     var body: some View {
         OverlayCard(
             title: "Tastatur",
-            hint: modeHint
+            symbol: "keyboard",
+            width: 900
         ) {
+            Text(modeHint)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.white.opacity(0.72))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    (model.kbSymbols || model.kbShift || model.kbCapsLock)
+                        ? PS.blue.opacity(0.28)
+                        : Color.white.opacity(0.07),
+                    in: Capsule()
+                )
+        } content: {
             VStack(spacing: 10) {
                 suggestionBar
 
@@ -334,20 +463,22 @@ struct KeyboardOverlayView: View {
                         }
                     }
                 }
-
-                Divider()
-                    .overlay(Color.white.opacity(0.12))
-                    .padding(.top, 2)
-
-                Text("✕ Taste · □ Löschen · △ Leertaste · L1 ⇧ · R1 Symbole · L2 Vorschlag/← · R2 Return · L3/🎤 Sprache · ◯ schließen")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
+        } footer: {
+            HStack(spacing: 10) {
+                ButtonHintItem(.cross, "Taste")
+                ButtonHintItem(.square, "Löschen")
+                ButtonHintItem(.triangle, "Leer")
+                ButtonHintItem(.l1, "⇧")
+                ButtonHintItem(.r1, "Symbole")
+                ButtonHintItem(.l2, "Vorschlag")
+                ButtonHintItem(.r2, "Return")
+                ButtonHintItem([.l3, .mute], "Sprache")
+                ButtonHintItem(.circle, "Schließen")
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
         }
-        .frame(width: 900)
     }
 
     @ViewBuilder
@@ -371,19 +502,25 @@ struct KeyboardOverlayView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             } else {
-                Text("Wortvorschläge erscheinen beim Tippen (L2 übernimmt den ersten Vorschlag)")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.38))
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text("Wortvorschläge erscheinen beim Tippen ·")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.45))
+                    ButtonGlyph(button: .l2, size: .compact)
+                    Text("übernimmt den ersten Vorschlag")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                .lineLimit(1)
                 Spacer(minLength: 0)
             }
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38, alignment: .leading)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
         )
     }
 
@@ -391,12 +528,7 @@ struct KeyboardOverlayView: View {
     private func suggestionPill(_ word: String, isPrimary: Bool) -> some View {
         HStack(spacing: 6) {
             if isPrimary {
-                Text("L2")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(overlayAccent, in: Capsule())
+                ButtonGlyph(button: .l2, size: .compact)
             }
             Text(word)
                 .font(.callout.weight(isPrimary ? .semibold : .medium))
@@ -406,11 +538,11 @@ struct KeyboardOverlayView: View {
         .padding(.horizontal, isPrimary ? 10 : 12)
         .padding(.vertical, 5)
         .background(
-            isPrimary ? overlayAccent.opacity(0.24) : Color.white.opacity(0.08),
+            isPrimary ? PS.blue.opacity(0.28) : Color.white.opacity(0.08),
             in: Capsule()
         )
         .overlay(
-            Capsule().strokeBorder(isPrimary ? overlayAccent.opacity(0.85) : Color.white.opacity(0.14))
+            Capsule().strokeBorder(isPrimary ? PS.blue.opacity(0.85) : Color.white.opacity(0.12), lineWidth: 1)
         )
     }
 
@@ -437,21 +569,30 @@ struct KeyboardOverlayView: View {
         let (text, isSymbol) = label(for: key)
         let wide = key == .space
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(selected ? overlayAccent : Color.white.opacity(0.1))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(selected ? AnyShapeStyle(PS.blue.gradient) : AnyShapeStyle(Color.white.opacity(0.08)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(selected ? Color.white.opacity(0.35) : Color.white.opacity(0.08), lineWidth: 1)
+                )
+                .shadow(color: selected ? PSOverlay.focusGlowColor : .clear, radius: selected ? 10 : 0)
             if isSymbol {
-                Image(systemName: text).font(.title3)
+                Image(systemName: text)
+                    .font(.system(size: 18, weight: selected ? .semibold : .medium))
             } else {
-                Text(text).font(.title3.weight(.medium))
+                Text(text)
+                    .font(.system(size: 18, weight: selected ? .bold : .medium, design: .rounded))
             }
         }
+        .foregroundStyle(.white)
         .frame(width: wide ? 230 : 66, height: 54)
-        .scaleEffect(selected ? 1.08 : 1)
-        .animation(.easeOut(duration: 0.08), value: selected)
+        .scaleEffect(selected ? PSOverlay.focusScale : 1.0)
+        .zIndex(selected ? 1 : 0)
+        .animation(PSOverlay.focusAnimation, value: selected)
     }
 }
 
-// MARK: Grid (quick menu & game hub)
+// MARK: Grid (Quick Menu & Game Hub — PS5 Control Center Style)
 
 private struct GridTile: View {
     let title: String
@@ -460,37 +601,75 @@ private struct GridTile: View {
     let selected: Bool
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Group {
                 if let icon {
-                    Image(nsImage: icon).resizable().interpolation(.high)
+                    Image(nsImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 } else {
-                    Image(systemName: symbol).font(.system(size: 34)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Image(systemName: symbol)
+                        .font(.system(size: 32, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .frame(width: 64, height: 64)
+            .frame(width: 56, height: 56)
+
             Text(title)
-                .font(.callout.weight(.medium))
+                .font(.system(.callout, design: .rounded).weight(selected ? .semibold : .medium))
+                .foregroundStyle(.white)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .frame(height: 36, alignment: .top)
+                .padding(.horizontal, 6)
         }
-        .frame(width: 132, height: 132)
+        .frame(width: 132, height: 128)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(selected ? overlayAccent.opacity(0.9) : Color.white.opacity(0.07))
+                .fill(selected ? AnyShapeStyle(PS.blue.gradient) : AnyShapeStyle(Color.white.opacity(0.07)))
         )
-        .scaleEffect(selected ? 1.06 : 1)
-        .animation(.easeOut(duration: 0.1), value: selected)
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(selected ? Color.white.opacity(0.38) : Color.white.opacity(0.08), lineWidth: 1)
+        )
+        .shadow(color: selected ? PSOverlay.focusGlowColor : .clear, radius: selected ? 14 : 0, y: selected ? 2 : 0)
+        .scaleEffect(selected ? PSOverlay.focusScale : 1.0)
+        .zIndex(selected ? 1 : 0)
+        .animation(PSOverlay.focusAnimation, value: selected)
     }
 }
 
 struct QuickMenuView: View {
     let model: OverlayModel
 
+    private var columnCount: Int {
+        max(1, min(model.quickTiles.count, model.gridColumns))
+    }
+
+    private var cardWidth: CGFloat {
+        let gridWidth = CGFloat(columnCount) * 132 + CGFloat(max(columnCount - 1, 0)) * 14
+        return max(460, gridWidth + 52)
+    }
+
     var body: some View {
-        OverlayCard(title: "Schnellmenü", hint: "✕ öffnen · ○ / PS schließen") {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(132), spacing: 12), count: model.gridColumns), spacing: 12) {
+        OverlayCard(
+            title: "Schnellmenü",
+            symbol: "square.grid.2x2.fill",
+            width: cardWidth
+        ) {
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                Text(context.date, format: .dateTime.hour().minute())
+                    .font(.system(.title3, design: .rounded).weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+        } content: {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.fixed(132), spacing: 14), count: columnCount),
+                spacing: 14
+            ) {
                 ForEach(Array(model.quickTiles.enumerated()), id: \.element.id) { idx, tile in
                     GridTile(
                         title: tile.title,
@@ -500,6 +679,14 @@ struct QuickMenuView: View {
                     )
                 }
             }
+            .padding(4)
+            .frame(maxWidth: .infinity, alignment: .center)
+        } footer: {
+            HStack(spacing: 18) {
+                ButtonHintItem(.cross, "Öffnen")
+                ButtonHintItem([.circle, .ps], "Schließen")
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 }
@@ -507,36 +694,72 @@ struct QuickMenuView: View {
 struct GameHubView: View {
     let model: OverlayModel
 
+    private var gridContentWidth: CGFloat {
+        CGFloat(model.gridColumns) * 132 + CGFloat(model.gridColumns - 1) * 14 + 12
+    }
+
+    private var cardWidth: CGFloat {
+        gridContentWidth + 44
+    }
+
     var body: some View {
-        OverlayCard(title: "Spiele-Hub", hint: "✕ starten (Spielmodus an) · ○ schließen") {
+        OverlayCard(
+            title: "Spiele-Hub",
+            symbol: "gamecontroller.fill",
+            width: cardWidth
+        ) {
+            if !model.gamesLoading && !model.games.isEmpty {
+                Text("\(model.games.count) \(model.games.count == 1 ? "Spiel" : "Spiele")")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.08), in: Capsule())
+            }
+        } content: {
             if model.gamesLoading {
-                ProgressView().frame(width: 400, height: 140)
+                ProgressView()
+                    .frame(width: gridContentWidth, height: 140)
             } else if model.games.isEmpty {
                 Text("Keine Spiele gefunden. Spiele mit der Kategorie „Spiele“, Steam-Spiele und Launcher erscheinen hier automatisch.")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
-                    .frame(width: 600, height: 120)
+                    .multilineTextAlignment(.center)
+                    .frame(width: gridContentWidth, height: 120)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(132), spacing: 12), count: model.gridColumns), spacing: 12) {
+                        LazyVGrid(
+                            columns: Array(repeating: GridItem(.fixed(132), spacing: 14), count: model.gridColumns),
+                            spacing: 14
+                        ) {
                             ForEach(Array(model.games.enumerated()), id: \.element.id) { idx, game in
                                 GridTile(
                                     title: game.name,
                                     icon: IconCache.icon(for: game.path),
-                                    symbol: "gamecontroller",
+                                    symbol: "gamecontroller.fill",
                                     selected: idx == model.gridIndex
                                 )
                                 .id(idx)
                             }
                         }
-                        .padding(4)
+                        .padding(6)
                     }
-                    .frame(height: min(CGFloat((model.games.count + model.gridColumns - 1) / model.gridColumns) * 144, 450))
+                    .frame(
+                        width: gridContentWidth,
+                        height: min(CGFloat((model.games.count + model.gridColumns - 1) / model.gridColumns) * 144 + 12, 460)
+                    )
                     .onChange(of: model.gridIndex) { _, newValue in
                         proxy.scrollTo(newValue, anchor: .center)
                     }
                 }
             }
+        } footer: {
+            HStack(spacing: 18) {
+                ButtonHintItem(.cross, "Starten (Spielmodus an)")
+                ButtonHintItem(.circle, "Schließen")
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 }
@@ -548,83 +771,117 @@ struct CheatSheetView: View {
 
     var body: some View {
         let sheet = model.cheatSheet
-        VStack(alignment: .leading, spacing: 14) {
+        let volumeStick = sheet.comboSummary.contains("linker Stick") ? "linker Stick" : "rechter Stick"
+
+        OverlayCard(
+            title: sheet.title,
+            symbol: "list.bullet.rectangle.fill",
+            width: 844
+        ) {
             HStack(spacing: 10) {
-                Text(sheet.title).font(.title2.weight(.bold))
                 Text(sheet.profileBadge)
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(
-                        (sheet.hasActiveAppProfile ? Color.green.opacity(0.24) : Color.white.opacity(0.12)),
+                        sheet.hasActiveAppProfile ? PS.blue.opacity(0.28) : Color.white.opacity(0.08),
                         in: Capsule()
                     )
-                    .foregroundStyle(sheet.hasActiveAppProfile ? Color.green : Color.secondary)
-                Spacer()
-                Text("Beliebige Taste schließt").font(.callout).foregroundStyle(.secondary)
+                    .foregroundStyle(sheet.hasActiveAppProfile ? PS.cross : .white.opacity(0.75))
+
+                Text("Beliebige Taste schließt")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.55))
             }
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
+        } content: {
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 GridRow {
                     Text("Taste").foregroundStyle(.secondary)
                     Text("Drücken").foregroundStyle(.secondary)
                     Text("Halten").foregroundStyle(.secondary)
-                    Text("L1 + Taste").foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        ButtonGlyph(button: .l1, size: .compact)
+                        Text("+ Taste").foregroundStyle(.secondary)
+                    }
                 }
                 .font(.caption.weight(.semibold))
-                Divider().gridCellColumns(4)
+
+                Divider()
+                    .overlay(Color.white.opacity(0.10))
+                    .gridCellColumns(4)
+
                 ForEach(sheet.rows) { row in
                     GridRow {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 6) {
                             if row.isAppProfileOverride {
                                 Circle()
-                                    .fill(Color.green)
+                                    .fill(PS.triangle)
                                     .frame(width: 6, height: 6)
                             }
-                            Text(row.buttonLabel)
-                                .font(.body.weight(.bold))
-                                .foregroundStyle(row.isAppProfileOverride ? Color.green : Color.white)
+                            ButtonGlyph(button: row.button, size: .compact)
                         }
-                        .frame(width: 92, alignment: .leading)
+                        .frame(width: 102, alignment: .leading)
+
                         Text(row.tapLabel)
+                            .foregroundStyle(row.isAppProfileOverride ? PS.triangle : .white)
                             .lineLimit(1)
                             .truncationMode(.tail)
+
                         Text(row.holdLabel)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(1)
                             .truncationMode(.tail)
+
                         Text(row.layerLabel)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
                     .font(.callout)
                 }
-                Divider().gridCellColumns(4)
+
+                Divider()
+                    .overlay(Color.white.opacity(0.10))
+                    .gridCellColumns(4)
+
                 GridRow {
-                    Text("Sticks").font(.body.weight(.bold))
-                    Text(sheet.sticksSummary).gridCellColumns(3)
+                    Text("Sticks").font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    Text(sheet.sticksSummary).foregroundStyle(.white.opacity(0.75)).gridCellColumns(3)
                 }
                 GridRow {
-                    Text("Touchpad").font(.body.weight(.bold))
-                    Text(sheet.touchpadSummary).gridCellColumns(3)
+                    Text("Touchpad").font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    Text(sheet.touchpadSummary).foregroundStyle(.white.opacity(0.75)).gridCellColumns(3)
                 }
                 if let summary = sheet.triggerAndVoiceSummary {
                     GridRow {
-                        Text("Tipps").font(.body.weight(.bold))
-                        Text(summary).gridCellColumns(3)
+                        Text("Tipps").font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                        Text(summary)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .gridCellColumns(3)
                     }
                 }
                 GridRow {
-                    Text("Combos").font(.body.weight(.bold))
-                    Text(sheet.comboSummary).gridCellColumns(3)
+                    Text("Combos").font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    HStack(spacing: 6) {
+                        ButtonGlyph(button: .create, size: .compact)
+                        Text("+").foregroundStyle(.white.opacity(0.5))
+                        ButtonGlyph(button: .options, size: .compact)
+                        Text("Spielmodus ⇄ Desktop")
+                            .foregroundStyle(.white.opacity(0.78))
+                        Text("·").foregroundStyle(.white.opacity(0.4))
+                        ButtonGlyph(button: .l1, size: .compact)
+                        Text("+ \(volumeStick): Lautstärke")
+                            .foregroundStyle(.white.opacity(0.78))
+                    }
+                    .font(.caption)
+                    .gridCellColumns(3)
                 }
             }
-            .frame(width: 780, alignment: .leading)
+            .frame(width: 800, alignment: .leading)
+        } footer: {
+            EmptyView()
         }
-        .foregroundStyle(.white)
-        .padding(22)
-        .background(Color.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.12)))
     }
 }
 
@@ -660,15 +917,19 @@ struct RadialWheelView: View {
 
     var body: some View {
         let outerRadius = diameter / 2 - (isPreview ? 4 : 8)
-        let innerRadius = diameter * (isPreview ? 0.16 : 0.165)
+        let innerRadius = diameter * (isPreview ? 0.175 : 0.185)
         let labelRadius = (innerRadius + outerRadius) / 2
         let sector = 360.0 / Double(RadialItem.slotCount)
         let gap = isPreview ? 1.5 : 1.7
 
         ZStack {
-            Circle()
-                .fill(isPreview ? Color.black.opacity(0.72) : Color.black.opacity(0.86))
-                .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: isPreview ? 1 : 1.5))
+            if isPreview {
+                Circle()
+                    .fill(Color.black.opacity(0.78))
+                    .overlay(Circle().strokeBorder(PSOverlay.borderColor, lineWidth: 1))
+            } else {
+                PSOverlaySurface(shape: Circle())
+            }
 
             ForEach(0..<RadialItem.slotCount, id: \.self) { index in
                 let item = slots[index]
@@ -689,9 +950,13 @@ struct RadialWheelView: View {
                     .fill(segmentFill(selected: isSelected, empty: isEmpty))
                     .overlay(
                         wedge.stroke(
-                            isSelected ? Color.white.opacity(isEmpty ? 0.22 : 0.55) : Color.white.opacity(0.08),
-                            lineWidth: isSelected ? (isPreview ? 1.2 : 1.8) : 0.75
+                            isSelected ? Color.white.opacity(isEmpty ? 0.20 : 0.45) : Color.white.opacity(0.08),
+                            lineWidth: isSelected ? (isPreview ? 1.2 : 1.6) : 0.75
                         )
+                    )
+                    .shadow(
+                        color: (isSelected && !isEmpty) ? PSOverlay.focusGlowColor : .clear,
+                        radius: (isSelected && !isEmpty) ? (isPreview ? 4 : 12) : 0
                     )
 
                 segmentLabel(item: item, selected: isSelected, empty: isEmpty)
@@ -701,14 +966,15 @@ struct RadialWheelView: View {
             centerHub(innerRadius: innerRadius)
         }
         .frame(width: diameter, height: diameter)
-        .animation(.easeOut(duration: 0.08), value: selectedIndex)
+        .environment(\.colorScheme, .dark)
+        .animation(PSOverlay.focusAnimation, value: selectedIndex)
     }
 
     private func segmentFill(selected: Bool, empty: Bool) -> Color {
         if selected {
-            return empty ? Color.white.opacity(0.12) : overlayAccent.opacity(0.92)
+            return empty ? Color.white.opacity(0.12) : PS.blue
         }
-        return empty ? Color.white.opacity(0.03) : Color.white.opacity(0.09)
+        return empty ? Color.white.opacity(0.03) : Color.white.opacity(0.08)
     }
 
     @ViewBuilder
@@ -726,7 +992,7 @@ struct RadialWheelView: View {
             }
             if !empty {
                 Text(item.effectiveLabel)
-                    .font(.system(size: isPreview ? 8.5 : 12, weight: selected ? .bold : .medium))
+                    .font(.system(size: isPreview ? 8.5 : 12, weight: selected ? .bold : .medium, design: .rounded))
                     .foregroundStyle(selected ? .white : .white.opacity(0.9))
                     .lineLimit(isPreview ? 1 : 2)
                     .multilineTextAlignment(.center)
@@ -737,12 +1003,12 @@ struct RadialWheelView: View {
                     .foregroundStyle(.white.opacity(0.3))
             }
         }
-        .scaleEffect(selected && !empty ? 1.08 : 1.0)
+        .scaleEffect(selected && !empty ? PSOverlay.focusScale : 1.0)
     }
 
     @ViewBuilder
     private func centerHub(innerRadius: CGFloat) -> some View {
-        let hubDiameter = max(24, innerRadius * 2 - (isPreview ? 6 : 10))
+        let hubDiameter = max(28, innerRadius * 2 - (isPreview ? 4 : 8))
         let activeItem: RadialItem? = {
             guard let idx = selectedIndex, slots.indices.contains(idx) else { return nil }
             let item = slots[idx]
@@ -751,46 +1017,67 @@ struct RadialWheelView: View {
 
         ZStack {
             Circle()
-                .fill(Color.black.opacity(0.92))
+                .fill(Color.black.opacity(0.88))
                 .overlay(
                     Circle().strokeBorder(
-                        activeItem != nil ? overlayAccent.opacity(0.85) : Color.white.opacity(0.18),
-                        lineWidth: isPreview ? 1.2 : 1.8
+                        activeItem != nil ? PS.blue.opacity(0.85) : Color.white.opacity(0.14),
+                        lineWidth: isPreview ? 1.2 : 1.6
                     )
                 )
+                .shadow(color: activeItem != nil ? PS.blue.opacity(0.35) : .clear, radius: activeItem != nil ? 10 : 0)
+
             if isPreview {
                 if let activeItem {
                     Image(systemName: activeItem.action.symbolName)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                 } else {
-                    Text("R3")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.7))
+                    ButtonGlyph(button: .r3, size: .compact)
                 }
             } else if let activeItem {
-                VStack(spacing: 4) {
+                VStack(spacing: 5) {
                     Text(activeItem.effectiveLabel)
-                        .font(.callout.weight(.bold))
+                        .font(.system(.callout, design: .rounded).weight(.bold))
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
-                    Text(isHoldMode ? "Loslassen" : "✕ Ausführen")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(overlayAccent)
+                    if isHoldMode {
+                        Text("Loslassen")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(PS.blue)
+                    } else {
+                        HStack(spacing: 4) {
+                            ButtonGlyph(button: .cross, size: .compact)
+                            Text("Ausführen")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(PS.blue)
+                        }
+                    }
                 }
                 .padding(.horizontal, 10)
             } else {
-                VStack(spacing: 3) {
+                VStack(spacing: 5) {
                     Text("Radial-Menü")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.9))
-                    Text(isHoldMode ? "Stick wählen" : "Stick + ✕")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.6))
-                    Text("○ Abbruch")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.45))
+                        .font(.system(.caption, design: .rounded).weight(.bold))
+                        .foregroundStyle(.white.opacity(0.92))
+                    if isHoldMode {
+                        Text("Stick wählen")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.65))
+                    } else {
+                        HStack(spacing: 3) {
+                            Text("Stick +")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.65))
+                            ButtonGlyph(button: .cross, size: .compact)
+                        }
+                    }
+                    HStack(spacing: 4) {
+                        ButtonGlyph(button: .circle, size: .compact)
+                        Text("Abbruch")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
                 }
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 8)
