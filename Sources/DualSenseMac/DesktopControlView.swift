@@ -5,7 +5,27 @@ import ServiceManagement
 import DualSenseMacCore
 
 struct DesktopControlView: View {
+    enum ControlSection: String, CaseIterable, Identifiable {
+        case control
+        case mapping
+        case voice
+        case macros
+        case more
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .control: return "Steuerung"
+            case .mapping: return "Belegung"
+            case .voice: return "Sprache"
+            case .macros: return "Makros"
+            case .more: return "Mehr"
+            }
+        }
+    }
+
     let engine: DesktopControlEngine
+    @AppStorage("desktopControlSection") private var selectedSection: ControlSection = .control
     @State private var editingCombo: EditingCombo?
     @State private var editingStepCombo: StepComboEdit?
     @State private var expandedMacro: UUID?
@@ -38,23 +58,44 @@ struct DesktopControlView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                statusCard
-                if !engine.accessibilityGranted { permissionCard }
-                HStack(alignment: .top, spacing: 14) {
-                    cursorCard
-                    modeCard
+        VStack(spacing: 12) {
+            statusCard
+            if !engine.accessibilityGranted { permissionCard }
+
+            Picker("Bereich", selection: $selectedSection) {
+                ForEach(ControlSection.allCases) { section in
+                    Text(section.title).tag(section)
                 }
-                voiceCard
-                macroCard
-                mappingCard
-                appProfilesCard
-                unlockCard
-                quickLaunchCard
             }
-            .padding(.vertical, 4)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            ScrollView {
+                VStack(spacing: 14) {
+                    switch selectedSection {
+                    case .control:
+                        HStack(alignment: .top, spacing: 14) {
+                            cursorCard
+                            modeCard
+                        }
+                    case .mapping:
+                        mappingCard
+                        appProfilesCard
+                    case .voice:
+                        voiceCard
+                    case .macros:
+                        macroCard
+                    case .more:
+                        unlockCard
+                        quickLaunchCard
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .id(selectedSection)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .padding(.top, 4)
         .sheet(item: $editingCombo) { item in
             KeyComboEditor(combo: item.combo) { result in
                 if let result { apply(.keyCombo(result), to: item.button, slot: item.slot, profileID: item.profileID) }
@@ -144,8 +185,8 @@ struct DesktopControlView: View {
                 slider("Feinfühligkeit (Kurve)", value: bind(\.curveExponent), range: 1...3.5, format: { String(format: "%.1f×", $0) })
                 slider("Totzone", value: bind(\.deadzone), range: 0.03...0.35, format: { "\(Int($0 * 100)) %" })
                 slider("Rand-Beschleunigung", value: bind(\.rimAcceleration), range: 0...1.5, format: { "+\(Int($0 * 100)) %" })
-                slider("Präzision (L2 voll)", value: bind(\.precisionFactor), range: 0.08...0.8, format: { "\(Int($0 * 100)) %" })
-                slider("Turbo (R2 voll)", value: bind(\.turboFactor), range: 1.2...5, format: { String(format: "%.1f×", $0) })
+                slider("Präzisions-Cursor (voll)", value: bind(\.precisionFactor), range: 0.08...0.8, format: { "\(Int($0 * 100)) %" })
+                slider("Turbo-Cursor (voll)", value: bind(\.turboFactor), range: 1.2...5, format: { String(format: "%.1f×", $0) })
                 Divider()
                 slider("Scroll-Tempo", value: bind(\.scrollSpeed), range: 60...2500, format: { "\(Int($0)) px/s" })
                 slider("Scroll-Feinfühligkeit (Kurve)", value: bind(\.scrollCurve), range: 1...4, format: { String(format: "%.1f×", $0) })
@@ -176,7 +217,7 @@ struct DesktopControlView: View {
                     Text("Bildschirmfoto-Werkzeug").tag(DesktopAction.screenshotTool)
                     Text("Ton aus/an").tag(DesktopAction.media(.mute))
                     Text("Play / Pause").tag(DesktopAction.media(.playPause))
-                    Text("Diktat").tag(DesktopAction.dictation)
+                    Text("Apple-Diktat").tag(DesktopAction.dictation)
                     Text("Nächstes Trigger-Profil").tag(DesktopAction.nextProfile)
                     Text("Nichts (PS bleibt beim Spiel)").tag(DesktopAction.none)
                 }
@@ -323,7 +364,7 @@ struct DesktopControlView: View {
         func pick(_ filter: (DesktopAction) -> Bool) -> [DesktopAction] { p.filter(filter) }
         return [
             ("Maus", [.none, .leftClick, .rightClick, .middleClick, .doubleClick, .analogScrollUp, .analogScrollDown, .precisionCursor, .turboCursor]),
-            ("System", [.appSwitcherNext, .appSwitcherPrevious, .missionControl, .appExpose, .showDesktop, .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .dictation, .screenshotTool, .lockScreen, .fullscreen, .minimize, .closeWindow, .quitApp]),
+            ("System", [.appSwitcherNext, .appSwitcherPrevious, .missionControl, .appExpose, .showDesktop, .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .voiceInput, .dictation, .screenshotTool, .lockScreen, .fullscreen, .minimize, .closeWindow, .quitApp]),
             ("Browser", [.browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab, .reload, .addressBar, .zoomIn, .zoomOut]),
             ("Tasten", [.enter, .escape, .backspace, .tabKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll]),
             ("Medien", pick { if case .media = $0 { return true } else { return false } }),
@@ -662,7 +703,7 @@ struct DesktopControlView: View {
                 .buttonStyle(.borderless)
                 Image(systemName: "wand.and.stars").foregroundStyle(.purple)
                 Text(macro.name).font(.body.weight(.medium))
-                Text("\(macro.steps.count) Schritte").font(.caption).foregroundStyle(.secondary)
+                Text(macro.steps.count == 1 ? "1 Schritt" : "\(macro.steps.count) Schritte").font(.caption).foregroundStyle(.secondary)
                 if !macro.voicePhrase.isEmpty {
                     Label("„\(macro.voicePhrase)“", systemImage: "mic").font(.caption).foregroundStyle(.secondary)
                 }
@@ -825,7 +866,7 @@ struct DesktopControlView: View {
                         statusLabel(
                             model != nil,
                             ok: model.map { ($0 as NSString).lastPathComponent } ?? "",
-                            missing: missingConfiguredModel ? "gewählte Datei fehlt oder ist leer" : "keins gefunden"
+                            missing: missingConfiguredModel ? "gewählte Datei fehlt oder ist leer" : "keines gefunden"
                         )
                     }
                     GridRow {

@@ -328,17 +328,32 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
     /// Short label for HUD and cheat sheet.
     public var shortLabel: String {
         switch self {
+        case .none: return "–"
         case .leftClick: return "Klick"
         case .rightClick: return "Rechtsklick"
         case .middleClick: return "Mittelklick"
-        case .precisionCursor: return "Präzision"
-        case .turboCursor: return "Turbo"
+        case .precisionCursor: return "Präzision (analog)"
+        case .turboCursor: return "Turbo (analog)"
+        case .analogScrollUp: return "Scrollen ↑ (analog)"
+        case .analogScrollDown: return "Scrollen ↓ (analog)"
         case .appSwitcherNext: return "App →"
         case .appSwitcherPrevious: return "App ←"
         case .onScreenKeyboard: return "Tastatur"
-        case .voiceInput: return "Sprechen"
+        case .voiceInput: return "Spracheingabe"
+        case .dictation: return "Apple-Diktat"
         case .quickMenu: return "Schnellmenü"
         case .toggleGameMode: return "Spielmodus"
+        case .gameHome: return "Home (Spiel ⇄ Mac)"
+        case .keyCombo(let combo): return combo.displayString
+        case .openApp(let path):
+            let app = (path as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "")
+            return app.isEmpty ? "App öffnen" : "App: \(app)"
+        case .openURL(let url):
+            let host = URL(string: url)?.host ?? url
+            return host.isEmpty ? "URL öffnen" : "URL: \(host)"
+        case .macro(_, let name):
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Makro" : "Makro: \(trimmed)"
         default:
             let name = displayName
             if let idx = name.firstIndex(of: "(") {
@@ -860,6 +875,98 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
             }
         }
         return changed
+    }
+}
+
+// MARK: - Cheat sheet presentation
+
+/// Pure view-model builder for the controller cheat-sheet overlay so macro names, analog L2/R2 scrolling,
+/// speech input, L1 layer role, and the active per-app profile render clearly and are unit-tested.
+public struct CheatSheetPresentation: Equatable, Sendable {
+    public struct Row: Equatable, Identifiable, Sendable {
+        public let button: ControllerButton
+        public let buttonLabel: String
+        public let tapLabel: String
+        public let holdLabel: String
+        public let layerLabel: String
+        public let isAppProfileOverride: Bool
+
+        public var id: String { button.rawValue }
+    }
+
+    public let title: String
+    public let profileBadge: String
+    public let hasActiveAppProfile: Bool
+    public let rows: [Row]
+    public let sticksSummary: String
+    public let touchpadSummary: String
+    public let triggerAndVoiceSummary: String?
+    public let comboSummary: String
+
+    public static func build(
+        settings: DesktopControlSettings,
+        frontmostBundleID: String?,
+        frontmostAppName: String = ""
+    ) -> CheatSheetPresentation {
+        let activeProfile = settings.appProfile(for: frontmostBundleID)
+        let profileDisplayName: String? = activeProfile.map { profile in
+            let trimmed = profile.appName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+            let fallback = frontmostAppName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return fallback.isEmpty ? profile.bundleID : fallback
+        }
+        let overriddenButtons = Set(activeProfile?.overrides.map(\.button) ?? [])
+        let effective = settings.effectiveBindings(for: frontmostBundleID)
+
+        let rows = effective.map { binding in
+            let isLayerButton = binding.button == desktopLayerButton
+            let holdText = isLayerButton
+                ? "2. Ebene (L1 + Taste)"
+                : (binding.hold == .none ? "–" : binding.hold.shortLabel)
+            let layerText = isLayerButton
+                ? "–"
+                : (binding.layer == .none ? "–" : binding.layer.shortLabel)
+            return Row(
+                button: binding.button,
+                buttonLabel: binding.button.shortName,
+                tapLabel: binding.tap == .none ? "–" : binding.tap.shortLabel,
+                holdLabel: holdText,
+                layerLabel: layerText,
+                isAppProfileOverride: overriddenButtons.contains(binding.button)
+            )
+        }
+
+        let sticksSummary = settings.swapSticks
+            ? "Rechts: Maus · Links: Scrollen"
+            : "Links: Maus · Rechts: Scrollen"
+        let touchpadSummary = "1 Finger: Maus · 2 Finger: Scrollen · 2-Finger-Klick: Rechtsklick"
+        let volumeStick = settings.swapSticks ? "linker Stick" : "rechter Stick"
+        let comboSummary = "Create + Options: Spielmodus ⇄ Desktop · L1 + \(volumeStick): Lautstärke"
+
+        var hints: [String] = []
+        let analogScrollButtons = effective
+            .filter { $0.tap == .analogScrollUp || $0.tap == .analogScrollDown }
+            .map(\.button.shortName)
+        if !analogScrollButtons.isEmpty {
+            hints.append("\(analogScrollButtons.joined(separator: "/")): Druck = Scroll-Tempo")
+        }
+        let voiceButtons = effective
+            .filter { $0.tap == .voiceInput || $0.hold == .voiceInput || $0.layer == .voiceInput }
+            .map(\.button.shortName)
+        if !voiceButtons.isEmpty {
+            hints.append("Spracheingabe (\(voiceButtons.joined(separator: " / "))): halten = Push-to-Talk, tippen = Start/Stopp")
+        }
+
+        return CheatSheetPresentation(
+            title: "Controller-Belegung",
+            profileBadge: profileDisplayName.map { "App-Profil: \($0)" } ?? "Profil: Global",
+            hasActiveAppProfile: profileDisplayName != nil,
+            rows: rows,
+            sticksSummary: sticksSummary,
+            touchpadSummary: touchpadSummary,
+            triggerAndVoiceSummary: hints.isEmpty ? nil : hints.joined(separator: " · "),
+            comboSummary: comboSummary
+        )
     }
 }
 
