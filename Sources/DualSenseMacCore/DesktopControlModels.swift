@@ -66,6 +66,31 @@ public enum ControllerButton: String, Codable, CaseIterable, Identifiable, Senda
         default: return false
         }
     }
+
+    /// Spoken German label for VoiceOver and accessibility descriptions (avoids raw Unicode symbols).
+    public var accessibilityName: String {
+        switch self {
+        case .cross: return "Kreuz"
+        case .circle: return "Kreis"
+        case .square: return "Quadrat"
+        case .triangle: return "Dreieck"
+        case .l1: return "L1"
+        case .r1: return "R1"
+        case .l2: return "L2"
+        case .r2: return "R2"
+        case .dpadUp: return "Steuerkreuz hoch"
+        case .dpadDown: return "Steuerkreuz runter"
+        case .dpadLeft: return "Steuerkreuz links"
+        case .dpadRight: return "Steuerkreuz rechts"
+        case .l3: return "L3, linker Stick"
+        case .r3: return "R3, rechter Stick"
+        case .options: return "Options"
+        case .create: return "Create"
+        case .ps: return "PS-Taste"
+        case .touchpadClick: return "Touchpad-Klick"
+        case .mute: return "Mikrofon-Taste"
+        }
+    }
 }
 
 // MARK: - Key Combos
@@ -1147,6 +1172,50 @@ public struct DesktopControlSettings: Codable, Equatable, Sendable {
     /// Effective bindings for all controller buttons in canonical order for the given frontmost app.
     public func effectiveBindings(for frontmostBundleID: String?) -> [ButtonBinding] {
         ControllerButton.allCases.map { effectiveBinding(for: $0, frontmostBundleID: frontmostBundleID) }
+    }
+
+    /// Describes how a specific `DesktopAction` is currently triggered on the controller.
+    public struct ActionTrigger: Equatable, Hashable, Sendable {
+        public enum Kind: String, Equatable, Hashable, Sendable {
+            case tap
+            case hold
+            case layer
+        }
+
+        public let button: ControllerButton
+        public let kind: Kind
+
+        public init(button: ControllerButton, kind: Kind) {
+            self.button = button
+            self.kind = kind
+        }
+    }
+
+    /// Returns all global button triggers (tap, hold, or L1 layer) currently mapped to `action`,
+    /// preserving canonical button order and ignoring hold/layer slots on `desktopLayerButton`.
+    public func triggers(for action: DesktopAction) -> [ActionTrigger] {
+        guard action != .none else { return [] }
+        var result: [ActionTrigger] = []
+        for binding in DesktopControlSettings.completeBindings(bindings) {
+            if binding.tap == action {
+                result.append(ActionTrigger(button: binding.button, kind: .tap))
+            }
+            if binding.button != desktopLayerButton {
+                if binding.hold == action {
+                    result.append(ActionTrigger(button: binding.button, kind: .hold))
+                }
+                if binding.layer == action {
+                    result.append(ActionTrigger(button: binding.button, kind: .layer))
+                }
+            }
+        }
+        return result
+    }
+
+    /// True if `action` is placed in at least one slot of the radial menu.
+    public func isInRadialMenu(_ action: DesktopAction) -> Bool {
+        guard action != .none else { return false }
+        return DesktopControlSettings.completeRadialItems(radialItems).contains { $0.action == action }
     }
 
     /// Returns the subset of buttons whose effective binding differs between two foreground apps.

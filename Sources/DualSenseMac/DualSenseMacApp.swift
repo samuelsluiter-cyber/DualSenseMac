@@ -21,7 +21,10 @@ struct DualSenseMacApp: App {
         .defaultLaunchBehavior(.suppressed)
 
         MenuBarExtra {
-            menuBarContent
+            MenuBarPanelView(controller: controller) {
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: "main")
+            }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: controller.desktop.mode == .desktop && controller.anyControllerConnected
@@ -41,73 +44,271 @@ struct DualSenseMacApp: App {
                 }
             }
         }
+        .menuBarExtraStyle(.window)
     }
+}
 
-    @ViewBuilder
-    private var menuBarContent: some View {
-        Group {
-            Text(controller.hidStatus.connected
-                 ? "\(controller.hidStatus.model.rawValue) (\(controller.hidStatus.transport.rawValue)) – \(controller.hidStatus.telemetry.batteryPercent)%"
-                 : (controller.desktop.controllerInfo.map { "\($0.kind.rawValue)\($0.batteryPercent.map { " – \($0)%" } ?? "")" }
-                    ?? "Kein Controller verbunden"))
-            Text("Aktiv: \(controller.wineSnapshot.primaryDisplayTarget)")
-            Text("Modus: \(controller.desktop.mode.rawValue)")
+// MARK: - Compact Menu Bar Window Panel
 
-            Divider()
+/// Compact PlayStation × macOS menu bar popover.
+/// Deliberately reads only lightweight controller properties (never 30 Hz `hidStatus`, audio meters, or `livePressed`)
+/// so it performs zero expensive background updates.
+private struct MenuBarPanelView: View {
+    let controller: AppController
+    let onOpenSettings: () -> Void
 
-            Button(controller.desktop.settings.enabled ? "✓ Mac-Steuerung per Controller" : "Mac-Steuerung per Controller aktivieren") {
-                controller.desktop.update { $0.enabled.toggle() }
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var showMore = false
+
+    private var engine: DesktopControlEngine { controller.desktop }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // 1. Controller Header Card (matches SidebarControllerCard)
+            ControllerStatusSummaryView(controller: controller, avatarSize: 36)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07), lineWidth: 0.5)
+                )
+
+            // 2. Mode Segmented Picker (Desktop / Spiel / Aus)
+            Picker("Modus", selection: Binding(
+                get: { engine.mode },
+                set: { engine.setMode($0) }
+            )) {
+                ForEach(DesktopControlEngine.Mode.allCases) { mode in
+                    Text(mode.shortTitle).tag(mode)
+                }
             }
-            Button(controller.desktop.mode == .game ? "Zum Desktopmodus wechseln" : "Zum Spielmodus wechseln") {
-                controller.desktop.toggleGameMode()
-            }
-            .disabled(controller.desktop.mode == .off)
-            Button("Belegung einblenden") {
-                controller.desktop.perform(.cheatSheet)
-            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel("Steuerungsmodus")
 
-            Divider()
+            // 3. Mac-Steuerung Toggle
+            HStack {
+                Text("Mac-Steuerung")
+                    .font(.callout.weight(.medium))
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { engine.settings.enabled },
+                    set: { newValue in engine.update { $0.enabled = newValue } }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+            }
+            .padding(.horizontal, 2)
 
-            Text("Profile:")
-            ForEach(controller.store.profiles) { profile in
-                Button {
-                    controller.selectProfile(profile.id)
-                } label: {
-                    if profile.id == controller.store.activeProfileID {
-                        Text("✓ \(profile.name)")
-                    } else {
-                        Text("   \(profile.name)")
-                    }
+            // 4. 3 Quick Action Buttons
+            HStack(spacing: 8) {
+                MenuBarQuickActionButton(
+                    title: "Belegung",
+                    systemImage: "list.bullet.rectangle",
+                    isActive: false
+                ) {
+                    dismiss()
+                    engine.perform(.cheatSheet)
+                }
+
+                MenuBarQuickActionButton(
+                    title: engine.voiceState == .recording ? "Stopp" : "Sprache",
+                    systemImage: engine.voiceState == .recording ? "stop.circle.fill" : "mic.fill",
+                    isActive: engine.voiceState == .recording
+                ) {
+                    dismiss()
+                    engine.perform(.voiceInput)
+                }
+
+                MenuBarQuickActionButton(
+                    title: "Einstellungen",
+                    systemImage: "gearshape.fill",
+                    isActive: false
+                ) {
+                    dismiss()
+                    onOpenSettings()
                 }
             }
 
             Divider()
 
-            Button(controller.activeProfile.audioHaptics.enabled ? "✓ Audio-to-Haptics (USB Kanal 3 & 4)" : "Audio-to-Haptics aktivieren") {
-                controller.toggleAudioHaptics()
-            }
-
-            Button(controller.globalPassthroughPaused ? "✓ Nativer Passthrough (pausiert)" : "Passthrough (Trigger pausieren)") {
-                controller.toggleGlobalPassthrough()
-            }
-
-            Button("Haptik-Test (Impuls)") {
-                controller.testAudioHapticsPulse()
+            // 5. Collapsible "Mehr" section retaining all previous menu bar items
+            DisclosureGroup(isExpanded: $showMore) {
+                if showMore {
+                    moreContent
+                        .padding(.top, 8)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Mehr")
+                        .font(.callout.weight(.medium))
+                    Spacer()
+                    Text(controller.activeProfile.name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .contentShape(Rectangle())
             }
 
             Divider()
 
-            Button("DualSense für Mac öffnen…") {
-                NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: "main")
+            // 6. Footer: Beenden
+            HStack {
+                if controller.globalPassthroughPaused {
+                    StatusPill(text: "Passthrough", systemImage: "pause.circle.fill", tint: .orange)
+                }
+                Spacer()
+                Button(role: .destructive) {
+                    controller.shutdownCleanly()
+                    NSApp.terminate(nil)
+                } label: {
+                    Label("Beenden", systemImage: "power")
+                        .font(.callout)
+                }
+                .buttonStyle(.borderless)
+                .keyboardShortcut("q")
+            }
+        }
+        .padding(14)
+        .frame(width: 304)
+        .tint(PS.blue)
+        .onDisappear {
+            showMore = false
+        }
+    }
+
+    @ViewBuilder
+    private var moreContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("Aktiv:")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(controller.wineSnapshot.primaryDisplayTarget)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
             }
 
-            Button("Beenden") {
-                controller.shutdownCleanly()
-                NSApp.terminate(nil)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Controller-Profile")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                ForEach(controller.store.profiles) { profile in
+                    let isSelected = profile.id == controller.store.activeProfileID
+                    Button {
+                        controller.selectProfile(profile.id)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: isSelected ? "checkmark" : profile.symbolName)
+                                .font(.caption.weight(.semibold))
+                                .frame(width: 14)
+                                .foregroundStyle(isSelected ? .white : PS.adaptiveBlue(for: colorScheme))
+                            Text(profile.name)
+                                .font(.callout)
+                                .foregroundStyle(isSelected ? .white : .primary)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isSelected ? PS.blue : Color.primary.opacity(0.04))
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                }
             }
-            .keyboardShortcut("q")
+
+            Divider()
+
+            Toggle(isOn: Binding(
+                get: { controller.activeProfile.audioHaptics.enabled },
+                set: { _ in controller.toggleAudioHaptics() }
+            )) {
+                Text("Audio-to-Haptics (USB Kanal 3 & 4)")
+                    .font(.caption)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Toggle(isOn: Binding(
+                get: { controller.globalPassthroughPaused },
+                set: { _ in controller.toggleGlobalPassthrough() }
+            )) {
+                Text("Passthrough (Trigger pausieren)")
+                    .font(.caption)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Button {
+                controller.testAudioHapticsPulse()
+            } label: {
+                Label("Haptik-Test (Impuls)", systemImage: "waveform")
+                    .font(.caption.weight(.medium))
+                    .frame(maxWidth: .infinity)
+            }
+            .controlSize(.small)
         }
+    }
+}
+
+private struct MenuBarQuickActionButton: View {
+    let title: String
+    let systemImage: String
+    let isActive: Bool
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isActive ? .white : PS.adaptiveBlue(for: colorScheme))
+                Text(title)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(isActive ? .white : .primary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(backgroundColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(
+                        isActive ? PS.blue : Color.primary.opacity(isHovered ? 0.16 : 0.08),
+                        lineWidth: 0.75
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+
+    private var backgroundColor: Color {
+        if isActive { return PS.blue }
+        if isHovered { return Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.08) }
+        return Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04)
     }
 }
 

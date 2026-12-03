@@ -56,37 +56,18 @@ struct TriggersLightPageView: View {
                 .background(Color.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
-            // L2 & R2 side-by-side
-            HStack(alignment: .top, spacing: 14) {
-                TriggerEditorView(
-                    title: "Linker Trigger",
-                    button: .l2,
-                    accentColor: PS.blue,
-                    liveValue: controller.hidStatus.telemetry.leftTriggerValue,
-                    config: Binding(
-                        get: { controller.activeProfile.leftTrigger },
-                        set: {
-                            var p = controller.activeProfile
-                            p.leftTrigger = $0
-                            controller.activeProfile = p
-                        }
-                    )
-                )
-
-                TriggerEditorView(
-                    title: "Rechter Trigger",
-                    button: .r2,
-                    accentColor: .orange,
-                    liveValue: controller.hidStatus.telemetry.rightTriggerValue,
-                    config: Binding(
-                        get: { controller.activeProfile.rightTrigger },
-                        set: {
-                            var p = controller.activeProfile
-                            p.rightTrigger = $0
-                            controller.activeProfile = p
-                        }
-                    )
-                )
+            // L2 & R2 side-by-side when wide enough, stacked on narrow displays
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 14) {
+                    leftTriggerEditor
+                        .frame(minWidth: 300)
+                    rightTriggerEditor
+                        .frame(minWidth: 300)
+                }
+                VStack(spacing: 14) {
+                    leftTriggerEditor
+                    rightTriggerEditor
+                }
             }
 
             SettingsGroup(header: "Schnellaktionen") {
@@ -169,6 +150,40 @@ struct TriggersLightPageView: View {
                 }
             }
         }
+    }
+
+    private var leftTriggerEditor: some View {
+        TriggerEditorView(
+            title: "Linker Trigger",
+            button: .l2,
+            accentColor: PS.blue,
+            liveValue: controller.hidStatus.telemetry.leftTriggerValue,
+            config: Binding(
+                get: { controller.activeProfile.leftTrigger },
+                set: {
+                    var p = controller.activeProfile
+                    p.leftTrigger = $0
+                    controller.activeProfile = p
+                }
+            )
+        )
+    }
+
+    private var rightTriggerEditor: some View {
+        TriggerEditorView(
+            title: "Rechter Trigger",
+            button: .r2,
+            accentColor: .orange,
+            liveValue: controller.hidStatus.telemetry.rightTriggerValue,
+            config: Binding(
+                get: { controller.activeProfile.rightTrigger },
+                set: {
+                    var p = controller.activeProfile
+                    p.rightTrigger = $0
+                    controller.activeProfile = p
+                }
+            )
+        )
     }
 }
 
@@ -353,6 +368,8 @@ struct HapticsAudioPageView: View {
 
 struct GameModePageView: View {
     @Bindable var controller: AppController
+    @Environment(\.navigateToRoute) private var navigateToRoute
+    @Environment(\.colorScheme) private var colorScheme
     @State private var newRuleType: AppMatchType = .wineExe
     @State private var newRulePattern: String = ""
 
@@ -458,12 +475,13 @@ struct GameModePageView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 8)], spacing: 8) {
                     ForEach(controller.store.profiles) { profile in
                         let isSelected = profile.id == controller.store.activeProfileID
+                        let accentText = PS.adaptiveBlue(for: colorScheme)
                         Button {
                             controller.selectProfile(profile.id)
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: profile.symbolName)
-                                    .foregroundStyle(isSelected ? .white : PS.blue)
+                                    .foregroundStyle(isSelected ? .white : accentText)
                                 Text(profile.name)
                                     .font(.callout.weight(isSelected ? .semibold : .regular))
                                     .foregroundStyle(isSelected ? .white : .primary)
@@ -474,8 +492,8 @@ struct GameModePageView: View {
                                         .font(.caption2.weight(.semibold))
                                         .padding(.horizontal, 5)
                                         .padding(.vertical, 1)
-                                        .background(isSelected ? Color.white.opacity(0.25) : PS.blue.opacity(0.18), in: Capsule())
-                                        .foregroundStyle(isSelected ? .white : PS.blue)
+                                        .background(isSelected ? Color.white.opacity(0.25) : PS.blue.opacity(colorScheme == .dark ? 0.28 : 0.18), in: Capsule())
+                                        .foregroundStyle(isSelected ? .white : accentText)
                                 }
                             }
                             .padding(.horizontal, 10)
@@ -485,8 +503,10 @@ struct GameModePageView: View {
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .fill(isSelected ? PS.blue : Color.primary.opacity(0.05))
                             )
+                            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                     }
                 }
 
@@ -538,8 +558,25 @@ struct GameModePageView: View {
                         Text(p.name).tag(p.id)
                     }
                 }
+
+                HStack(spacing: 10) {
+                    IconTile(systemName: NavigationRoute.keyMapping.symbolName, color: PS.routeColor(for: .keyMapping), size: 22, cornerRadius: 6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("App-Profile (Tasten)")
+                            .font(.callout.weight(.medium))
+                        Text("Eigene Tastenbelegungen pro Mac-App (z. B. Spotify, VLC) legst du unter Tastenbelegung an.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Button("Öffnen") {
+                        navigateToRoute(.keyMapping)
+                    }
+                    .controlSize(.small)
+                }
             } header: {
-                Text("Controller-Profile & Auto-Switch")
+                Text("Controller-Profile (Trigger, Licht, Haptik)")
             }
 
             Section {

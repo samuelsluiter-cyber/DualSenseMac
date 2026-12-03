@@ -4,7 +4,6 @@ import DualSenseMacCore
 struct DashboardView: View {
     @Bindable var controller: AppController
     @AppStorage("selectedSidebarRoute") private var storedRouteRawValue: String = NavigationRoute.overview.rawValue
-    @State private var focusRadialRequest: Int = 0
 
     private var selectedRoute: NavigationRoute {
         NavigationRoute.resolve(storedRouteRawValue)
@@ -24,7 +23,7 @@ struct DashboardView: View {
     var body: some View {
         NavigationSplitView {
             sidebar
-                .navigationSplitViewColumnWidth(min: 225, ideal: 230, max: 245)
+                .navigationSplitViewColumnWidth(min: 205, ideal: 225, max: 245)
         } detail: {
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -52,7 +51,10 @@ struct DashboardView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .tint(PS.blue)
-        .frame(minWidth: 900, minHeight: 620)
+        .environment(\.navigateToRoute, NavigateToRouteAction { route in
+            storedRouteRawValue = route.rawValue
+        })
+        .frame(minWidth: 740, minHeight: 520)
         .overlay(alignment: .bottom) {
             if let banner = controller.statusBannerMessage {
                 Text(banner)
@@ -127,16 +129,13 @@ struct DashboardView: View {
     private var detailView: some View {
         switch selectedRoute {
         case .overview:
-            OverviewPageView(controller: controller) { route, focusRadial in
-                storedRouteRawValue = route.rawValue
-                if focusRadial {
-                    focusRadialRequest += 1
-                }
-            }
+            OverviewPageView(controller: controller)
         case .mouseScroll:
             MouseScrollPageView(engine: controller.desktop)
         case .keyMapping:
-            KeyMappingPageView(engine: controller.desktop, focusRadialRequest: $focusRadialRequest)
+            KeyMappingPageView(engine: controller.desktop)
+        case .quickAccess:
+            QuickAccessPageView(engine: controller.desktop)
         case .voice:
             VoicePageView(engine: controller.desktop)
         case .macros:
@@ -165,117 +164,30 @@ private struct SidebarControllerCard: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered = false
 
-    private var connected: Bool {
-        controller.anyControllerConnected
-    }
-
-    private var controllerName: String {
-        if controller.hidConnected {
-            return controller.hidModel.rawValue
-        }
-        if let info = controller.desktop.controllerInfo {
-            return info.kind.rawValue
-        }
-        return "Kein Controller"
-    }
-
-    private var transportLabel: String {
-        if controller.hidConnected {
-            switch controller.hidTransport {
-            case .usb: return "USB"
-            case .bluetooth: return "Bluetooth"
-            case .unknown: return "Verbunden"
-            }
-        }
-        return "Verbunden"
-    }
-
-    private var batteryPercent: Int? {
-        if controller.hidConnected && controller.menuBarBatteryPercent > 0 {
-            return controller.menuBarBatteryPercent
-        }
-        if let pct = controller.desktop.controllerInfo?.batteryPercent, pct > 0 {
-            return pct
-        }
-        return nil
-    }
-
-    private var isCharging: Bool {
-        controller.hidConnected
-            ? controller.hidIsCharging
-            : (controller.desktop.controllerInfo?.isCharging ?? false)
-    }
-
     var body: some View {
+        let summary = ControllerStatusSummaryView(controller: controller, avatarSize: 38)
         Button(action: onTap) {
-            HStack(spacing: 10) {
-                ZStack(alignment: .bottomTrailing) {
-                    ZStack {
-                        Circle()
-                            .fill(connected ? AnyShapeStyle(PS.heroGradient) : AnyShapeStyle(Color.secondary.opacity(0.22)))
-                        Image(systemName: "gamecontroller.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(connected ? .white : .secondary)
-                    }
-                    .frame(width: 38, height: 38)
-
-                    Circle()
-                        .fill(connected ? Color.green : Color.orange)
-                        .frame(width: 10, height: 10)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(colorScheme == .dark ? Color(white: 0.14) : Color(nsColor: .windowBackgroundColor), lineWidth: 1.5)
+            summary
+                .padding(.horizontal, 9)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(backgroundColor)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(
+                            isSelected ? PS.blue.opacity(0.45) : Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06),
+                            lineWidth: isSelected ? 1 : 0.5
                         )
-                        .offset(x: 1, y: 1)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(controllerName)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if connected {
-                        HStack(spacing: 4) {
-                            Text(transportLabel)
-                            if let pct = batteryPercent {
-                                Text("·")
-                                    .foregroundStyle(.tertiary)
-                                Image(systemName: PS.batterySymbol(percent: pct, isCharging: isCharging))
-                                    .font(.caption2)
-                                    .foregroundStyle(PS.batteryTint(percent: pct, isCharging: isCharging))
-                                Text("\(pct)%")
-                                    .monospacedDigit()
-                            }
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    } else {
-                        Text("Nicht verbunden")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(backgroundColor)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? PS.blue.opacity(0.45) : Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06),
-                        lineWidth: isSelected ? 1 : 0.5
-                    )
-            )
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Übersicht, \(summary.accessibilitySummary)")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
         .onHover { isHovered = $0 }
     }
 
