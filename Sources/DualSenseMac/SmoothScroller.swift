@@ -16,6 +16,7 @@ final class SmoothScroller: @unchecked Sendable {
     private var target: (x: Double, y: Double) = (0, 0)
     private var targetTime: TimeInterval = 0
     private var stopGeneration: UInt64 = 0
+    private var timerActive = false
 
     // Queue-only state
     private var timer: DispatchSourceTimer?
@@ -35,10 +36,15 @@ final class SmoothScroller: @unchecked Sendable {
     /// Setting `(0, 0)` coasts smoothly to a stop; call `stop()` to halt immediately (mode switch, overlay, lock).
     func setTarget(x: Double, y: Double) {
         lock.lock()
+        if x == 0 && y == 0 && target.x == 0 && target.y == 0 && !timerActive {
+            lock.unlock()
+            return
+        }
         target = (x, y)
         targetTime = ProcessInfo.processInfo.systemUptime
+        let shouldStart = (x != 0 || y != 0) && !timerActive
         lock.unlock()
-        if x != 0 || y != 0 {
+        if shouldStart {
             queue.async { [weak self] in self?.ensureRunning() }
         }
     }
@@ -46,8 +52,14 @@ final class SmoothScroller: @unchecked Sendable {
     /// Halts scrolling immediately (no 450 ms coasting into games, overlays, or lock screen) and closes any active scroll gesture.
     func stop() {
         lock.lock()
+        let wasActive = timerActive || target.x != 0 || target.y != 0
         target = (0, 0)
         targetTime = 0
+        timerActive = false
+        if !wasActive {
+            lock.unlock()
+            return
+        }
         stopGeneration &+= 1
         let gen = stopGeneration
         lock.unlock()
@@ -67,12 +79,20 @@ final class SmoothScroller: @unchecked Sendable {
         }
         timer?.cancel()
         timer = nil
+        lock.lock()
+        if stopGeneration == generation && target.x == 0 && target.y == 0 {
+            timerActive = false
+        }
+        lock.unlock()
     }
 
     private func ensureRunning() {
         guard timer == nil else { return }
         lastTime = ProcessInfo.processInfo.systemUptime
         idleTicks = 0
+        lock.lock()
+        timerActive = true
+        lock.unlock()
         let t = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
         t.schedule(deadline: .now(), repeating: .nanoseconds(8_333_333), leeway: .microseconds(500))
         t.setEventHandler { [weak self] in self?.tick() }
@@ -113,8 +133,16 @@ final class SmoothScroller: @unchecked Sendable {
             }
             idleTicks += 1
             if idleTicks > 60 { // ~0.5 s idle → sleep the timer
-                timer?.cancel()
-                timer = nil
+                lock.lock()
+                let stillZero = target.x == 0 && target.y == 0
+                if stillZero {
+                    timerActive = false
+                }
+                lock.unlock()
+                if stillZero {
+                    timer?.cancel()
+                    timer = nil
+                }
             }
             return
         }

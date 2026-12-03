@@ -97,18 +97,7 @@ struct DesktopControlView: View {
                         Text("Kein Controller erkannt – DualSense oder DualShock 4 per USB oder Bluetooth verbinden.")
                             .font(.caption).foregroundStyle(.orange)
                     }
-                    HStack(spacing: 4) {
-                        Text("Live-Tasten:").font(.caption).foregroundStyle(.secondary)
-                        if engine.livePressed.isEmpty {
-                            Text("drück eine Taste …").font(.caption).foregroundStyle(.tertiary)
-                        }
-                        ForEach(ControllerButton.allCases.filter { engine.livePressed.contains($0) }) { button in
-                            Text(button.shortName)
-                                .font(.caption.weight(.bold))
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(Color.green.opacity(0.25), in: RoundedRectangle(cornerRadius: 5))
-                        }
-                    }
+                    LivePressedButtonsView(engine: engine)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 8) {
@@ -809,7 +798,9 @@ struct DesktopControlView: View {
     private var voiceCard: some View {
         let cli = VoiceInputService.cliPath
         let server = VoiceInputService.serverPath
-        let model = engine.settings.voiceModelPath.isEmpty ? VoiceInputService.findModel() : engine.settings.voiceModelPath
+        let model = VoiceInputService.resolvedModelPath(configuredPath: engine.settings.voiceModelPath)
+        let inputDevices = AudioInputDevices.all()
+        let missingConfiguredModel = !engine.settings.voiceModelPath.isEmpty && model == nil
         return GroupBox {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -831,7 +822,11 @@ struct DesktopControlView: View {
                     }
                     GridRow {
                         Text("Modell").font(.callout)
-                        statusLabel(model != nil, ok: model.map { ($0 as NSString).lastPathComponent } ?? "", missing: "keins gefunden")
+                        statusLabel(
+                            model != nil,
+                            ok: model.map { ($0 as NSString).lastPathComponent } ?? "",
+                            missing: missingConfiguredModel ? "gewählte Datei fehlt oder ist leer" : "keins gefunden"
+                        )
                     }
                     GridRow {
                         Text("Mikrofon").font(.callout)
@@ -840,11 +835,11 @@ struct DesktopControlView: View {
                 }
                 Picker("Mikrofon", selection: bind(\.voiceInputDeviceUID)) {
                     Text("Systemstandard").tag("")
-                    ForEach(AudioInputDevices.all(), id: \.uid) { device in
+                    ForEach(inputDevices, id: \.uid) { device in
                         Text(device.name).tag(device.uid)
                     }
                     if !engine.settings.voiceInputDeviceUID.isEmpty,
-                       !AudioInputDevices.all().contains(where: { $0.uid == engine.settings.voiceInputDeviceUID }) {
+                       !inputDevices.contains(where: { $0.uid == engine.settings.voiceInputDeviceUID }) {
                         Text("Gewähltes Mikrofon (nicht verbunden → Systemstandard)").tag(engine.settings.voiceInputDeviceUID)
                     }
                 }
@@ -1006,7 +1001,7 @@ struct DesktopControlView: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(engine.settings.quickLaunch) { item in
                     HStack {
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
+                        Image(nsImage: IconCache.icon(for: item.path))
                             .resizable().frame(width: 20, height: 20)
                         Text(item.name)
                         if !FileManager.default.fileExists(atPath: item.path) {
@@ -1048,6 +1043,29 @@ struct DesktopControlView: View {
                 Text(format(value.wrappedValue)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             }
             Slider(value: value, in: range)
+        }
+    }
+}
+
+// MARK: - Isolated Live Buttons View
+
+/// Isolates `@Observable` tracking of `engine.livePressed` so controller button presses only redraw this row
+/// instead of re-evaluating the whole `DesktopControlView` (file scans, CoreAudio device lists, app icons).
+private struct LivePressedButtonsView: View {
+    let engine: DesktopControlEngine
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Live-Tasten:").font(.caption).foregroundStyle(.secondary)
+            if engine.livePressed.isEmpty {
+                Text("drück eine Taste …").font(.caption).foregroundStyle(.tertiary)
+            }
+            ForEach(ControllerButton.allCases.filter { engine.livePressed.contains($0) }) { button in
+                Text(button.shortName)
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.green.opacity(0.25), in: RoundedRectangle(cornerRadius: 5))
+            }
         }
     }
 }

@@ -534,3 +534,177 @@ public enum WhisperHTTPProtocol {
         return text
     }
 }
+
+// MARK: - Whisper Server PID Tracking, Orphan Guard, Idle Activity & Temp WAV Cleanup
+
+/// Metadata persisted to `~/Library/Application Support/DualSenseMac/whisper-server.pid.json`
+/// so orphaned `whisper-server` processes left behind after a crash can be safely identified and stopped on next launch.
+public struct WhisperServerPIDRecord: Codable, Equatable, Sendable {
+    public let pid: Int32
+    public let port: UInt16
+    public let modelPath: String
+    public let serverPath: String
+    public let startedAt: TimeInterval
+
+    public init(
+        pid: Int32,
+        port: UInt16,
+        modelPath: String,
+        serverPath: String,
+        startedAt: TimeInterval
+    ) {
+        self.pid = pid
+        self.port = port
+        self.modelPath = modelPath
+        self.serverPath = serverPath
+        self.startedAt = startedAt
+    }
+
+    public static func load(from url: URL) -> WhisperServerPIDRecord? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(WhisperServerPIDRecord.self, from: data)
+    }
+
+    public func save(to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(self)
+        try data.write(to: url, options: .atomic)
+    }
+}
+
+/// Verifies that a live PID still belongs to our own `whisper-server` instance (same port + model + loopback host)
+/// before sending SIGTERM/SIGKILL, so PID reuse can never terminate an unrelated process.
+public enum WhisperServerOrphanGuard {
+    public static func matchesOwnedServer(
+        record: WhisperServerPIDRecord,
+        commandLineArguments args: [String],
+        currentPID: Int32
+    ) -> Bool {
+        guard record.pid > 1,
+              record.pid != currentPID,
+              record.port > 0,
+              !record.modelPath.isEmpty,
+              let executable = args.first,
+              !executable.isEmpty else {
+            return false
+        }
+
+        let exeName = (executable as NSString).lastPathComponent.lowercased()
+        guard exeName == "whisper-server" else {
+            return false
+        }
+
+        func valueAfter(_ flags: [String]) -> String? {
+            for idx in 0..<args.count {
+                if flags.contains(args[idx]), idx + 1 < args.count {
+                    return args[idx + 1]
+                }
+            }
+            return nil
+        }
+
+        guard valueAfter(["--host"]) == "127.0.0.1",
+              valueAfter(["--port"]) == String(record.port),
+              valueAfter(["-m", "--model"]) == record.modelPath else {
+            return false
+        }
+        return true
+    }
+}
+
+/// Race-free tracker for active `whisper-server` HTTP requests vs. delayed idle shutdowns.
+public struct WhisperServerActivityTracker: Equatable, Sendable {
+    public private(set) var inFlightRequests: Int = 0
+    public private(set) var activityToken: UInt64 = 0
+
+    public init() {}
+
+    @discardableResult
+    public mutating func beginRequest() -> UInt64 {
+        inFlightRequests += 1
+        activityToken &+= 1
+        return activityToken
+    }
+
+    public mutating func endRequest() -> (shouldArmIdle: Bool, token: UInt64) {
+        if inFlightRequests > 0 {
+            inFlightRequests -= 1
+        }
+        return (inFlightRequests == 0, activityToken)
+    }
+
+    public mutating func invalidateIdleTimers() {
+        activityToken &+= 1
+    }
+
+    public func shouldStopForIdle(token: UInt64) -> Bool {
+        inFlightRequests == 0 && activityToken == token
+    }
+}
+
+/// Strictly scoped cleanup policy for temporary WAV recordings created by DualSenseMac (`dsm-voice-*.wav`, `dsm-selftest-*.wav`).
+public enum TempAudioCleanupPolicy {
+    public static let defaultMaxAge: TimeInterval = 3600
+
+    public static func isManagedTempAudioFile(_ fileName: String) -> Bool {
+        guard !fileName.contains("/"), !fileName.contains(".."), fileName.hasSuffix(".wav") else {
+            return false
+        }
+        let prefixes = ["dsm-voice-", "dsm-selftest-"]
+        for prefix in prefixes where fileName.hasPrefix(prefix) {
+            return fileName.count > prefix.count + 4 // at least 1 char before ".wav"
+        }
+        return false
+    }
+
+    public static func shouldDelete(
+        fileName: String,
+        isRegularFile: Bool,
+        modificationDate: Date,
+        now: Date,
+        maxAge: TimeInterval = defaultMaxAge
+    ) -> Bool {
+        guard isRegularFile, isManagedTempAudioFile(fileName) else { return false }
+        return now.timeIntervalSince(modificationDate) > maxAge
+    }
+}
+
+/// Parses macOS `sysctl([CTL_KERN, KERN_PROCARGS2, pid])` buffers into `argv` without spawning `/bin/ps`.
+public enum ProcArgsParser {
+    /// Extracts `[argv0, argv1, ...]` from a `KERN_PROCARGS2` buffer.
+    public static func parseKERNProcArgs2(_ data: Data) -> [String]? {
+        guard data.count >= 4 else { return nil }
+        let argc = data.withUnsafeBytes { raw -> Int32 in
+            Int32(littleEndian: raw.loadUnaligned(fromByteOffset: 0, as: Int32.self))
+        }
+        guard argc >= 1, argc <= 4096 else { return nil }
+
+        let bytes = [UInt8](data)
+        var i = 4
+        // 1. Skip exec_path up to its terminating NUL
+        while i < bytes.count && bytes[i] != 0 {
+            i += 1
+        }
+        // 2. Skip NUL padding between exec_path and argv[0]
+        while i < bytes.count && bytes[i] == 0 {
+            i += 1
+        }
+        guard i < bytes.count else { return nil }
+
+        var args: [String] = []
+        args.reserveCapacity(Int(argc))
+        for _ in 0..<Int(argc) {
+            guard i < bytes.count else { break }
+            let start = i
+            while i < bytes.count && bytes[i] != 0 {
+                i += 1
+            }
+            let slice = bytes[start..<i]
+            args.append(String(decoding: slice, as: UTF8.self))
+            if i < bytes.count {
+                i += 1 // consume terminating NUL
+            }
+        }
+        return args.isEmpty ? nil : args
+    }
+}

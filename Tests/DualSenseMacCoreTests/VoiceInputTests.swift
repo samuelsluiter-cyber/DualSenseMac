@@ -261,4 +261,141 @@ struct VoiceInputTests {
         let decoded = try JSONDecoder().decode(DesktopControlSettings.self, from: encoded)
         #expect(decoded.voiceFastMode == false)
     }
+
+    // MARK: - 6. Whisper Server PID Guard, Idle-Activity Tracker, Temp Cleanup & KERN_PROCARGS2
+
+    @Test("WhisperServerOrphanGuard erkennt nur eigenen whisper-server mit passendem Port & Modell")
+    func whisperServerOrphanGuard() throws {
+        let model = "/Users/test/models/ggml-large-v3-turbo-q5_0.bin"
+        let record = WhisperServerPIDRecord(
+            pid: 4242,
+            port: 18999,
+            modelPath: model,
+            serverPath: "/opt/homebrew/bin/whisper-server",
+            startedAt: 1_700_000_000
+        )
+
+        let matchingArgs = ["/opt/homebrew/bin/whisper-server"] + WhisperCommandBuilder.serverArguments(
+            modelPath: model,
+            port: 18999
+        )
+        #expect(WhisperServerOrphanGuard.matchesOwnedServer(record: record, commandLineArguments: matchingArgs, currentPID: 9999))
+
+        // PID-Wiederverwendung durch fremden Prozess darf niemals beendet werden
+        #expect(!WhisperServerOrphanGuard.matchesOwnedServer(
+            record: record,
+            commandLineArguments: ["/Applications/Safari.app/Contents/MacOS/Safari"],
+            currentPID: 9999
+        ))
+        // Falscher Port → kein Match
+        let wrongPortArgs = ["/opt/homebrew/bin/whisper-server"] + WhisperCommandBuilder.serverArguments(
+            modelPath: model,
+            port: 19000
+        )
+        #expect(!WhisperServerOrphanGuard.matchesOwnedServer(record: record, commandLineArguments: wrongPortArgs, currentPID: 9999))
+
+        // Falsches Modell → kein Match
+        let wrongModelArgs = ["/opt/homebrew/bin/whisper-server"] + WhisperCommandBuilder.serverArguments(
+            modelPath: "/other/model.bin",
+            port: 18999
+        )
+        #expect(!WhisperServerOrphanGuard.matchesOwnedServer(record: record, commandLineArguments: wrongModelArgs, currentPID: 9999))
+
+        // Eigene PID oder PID <= 1 → nie matchen
+        #expect(!WhisperServerOrphanGuard.matchesOwnedServer(record: record, commandLineArguments: matchingArgs, currentPID: 4242))
+        let pid1 = WhisperServerPIDRecord(pid: 1, port: 18999, modelPath: model, serverPath: "/opt/homebrew/bin/whisper-server", startedAt: 0)
+        #expect(!WhisperServerOrphanGuard.matchesOwnedServer(record: pid1, commandLineArguments: matchingArgs, currentPID: 9999))
+
+        // PID-Datei Roundtrip
+        let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("dsm-test-pid-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmpURL) }
+        try record.save(to: tmpURL)
+        #expect(WhisperServerPIDRecord.load(from: tmpURL) == record)
+    }
+
+    @Test("WhisperServerActivityTracker verhindert Idle-Timeout-Abbruch während laufender Anfrage")
+    func whisperServerActivityTrackerPreventsIdleRace() {
+        var tracker = WhisperServerActivityTracker()
+
+        // Anfrage A läuft und endet → Idle-Timer wird mit tokenA scharfgeschaltet
+        tracker.beginRequest()
+        let endA = tracker.endRequest()
+        #expect(endA.shouldArmIdle == true)
+        #expect(tracker.shouldStopForIdle(token: endA.token) == true)
+
+        // Anfrage B startet, bevor der verzögerte Idle-Task von A den Actor betritt
+        tracker.beginRequest()
+        #expect(tracker.inFlightRequests == 1)
+        // Veralteter Idle-Task von A darf laufende Anfrage B NICHT abbrechen!
+        #expect(tracker.shouldStopForIdle(token: endA.token) == false)
+
+        // Parallele Anfrage C zusätzlich zu B
+        tracker.beginRequest()
+        #expect(tracker.inFlightRequests == 2)
+        let endB = tracker.endRequest()
+        #expect(endB.shouldArmIdle == false)
+        #expect(tracker.shouldStopForIdle(token: endB.token) == false)
+
+        // Erst wenn auch C endet, darf der neue Idle-Timer scharfgeschaltet werden
+        let endC = tracker.endRequest()
+        #expect(endC.shouldArmIdle == true)
+        #expect(tracker.shouldStopForIdle(token: endA.token) == false)
+        #expect(tracker.shouldStopForIdle(token: endC.token) == true)
+    }
+
+    @Test("TempAudioCleanupPolicy löscht ausschließlich eigene dsm-voice-/dsm-selftest-WAVs älter als 1 Stunde")
+    func tempAudioCleanupPolicy() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let old = now.addingTimeInterval(-3601)
+        let recent = now.addingTimeInterval(-3500)
+
+        #expect(TempAudioCleanupPolicy.shouldDelete(fileName: "dsm-voice-12412AE4.wav", isRegularFile: true, modificationDate: old, now: now))
+        #expect(TempAudioCleanupPolicy.shouldDelete(fileName: "dsm-selftest-ABC.wav", isRegularFile: true, modificationDate: old, now: now))
+
+        // Jünger als 1 Stunde → behalten
+        #expect(!TempAudioCleanupPolicy.shouldDelete(fileName: "dsm-voice-12412AE4.wav", isRegularFile: true, modificationDate: recent, now: now))
+        // Kein reguläres File (Verzeichnis/Symlink) → behalten
+        #expect(!TempAudioCleanupPolicy.shouldDelete(fileName: "dsm-voice-12412AE4.wav", isRegularFile: false, modificationDate: old, now: now))
+        // Fremde oder ungültige Dateinamen → niemals löschen
+        #expect(!TempAudioCleanupPolicy.shouldDelete(fileName: "other-voice-123.wav", isRegularFile: true, modificationDate: old, now: now))
+        #expect(!TempAudioCleanupPolicy.shouldDelete(fileName: "dsm-voice-123.txt", isRegularFile: true, modificationDate: old, now: now))
+        #expect(!TempAudioCleanupPolicy.shouldDelete(fileName: "dsm-voice-.wav", isRegularFile: true, modificationDate: old, now: now))
+        #expect(!TempAudioCleanupPolicy.shouldDelete(fileName: "../dsm-voice-123.wav", isRegularFile: true, modificationDate: old, now: now))
+    }
+
+    @Test("ProcArgsParser dekodiert KERN_PROCARGS2-Puffer (synthetisch und echter macOS-Prozess)")
+    func procArgsParser() throws {
+        // Synthetischer KERN_PROCARGS2-Puffer: argc(Int32 LE) + exec_path + NUL-Padding + argv[0..argc-1]
+        var buf = Data()
+        var argc: Int32 = Int32(4).littleEndian
+        buf.append(Data(bytes: &argc, count: 4))
+        buf.append(Data("/opt/homebrew/bin/whisper-server".utf8))
+        buf.append(contentsOf: [0, 0, 0, 0]) // exec_path NUL + alignment padding
+        for arg in ["/opt/homebrew/bin/whisper-server", "--port", "18765", "-m", "ignored-env=1"] {
+            buf.append(Data(arg.utf8))
+            buf.append(0)
+        }
+        let parsed = ProcArgsParser.parseKERNProcArgs2(buf)
+        #expect(parsed == ["/opt/homebrew/bin/whisper-server", "--port", "18765", "-m"])
+
+        // Ungültige / zu kurze Puffer liefern nil statt Crash
+        #expect(ProcArgsParser.parseKERNProcArgs2(Data()) == nil)
+        #expect(ProcArgsParser.parseKERNProcArgs2(Data([0, 0, 0, 0])) == nil)
+
+        // Live-Probe gegen eigenen Test-Prozess via sysctl(KERN_PROCARGS2)
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, getpid()]
+        var size: Int = 0
+        #expect(Darwin.sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0)
+        #expect(size >= 4)
+        var liveBuf = Data(count: size)
+        var actualSize = size
+        let rc = liveBuf.withUnsafeMutableBytes { raw -> Int32 in
+            Darwin.sysctl(&mib, UInt32(mib.count), raw.baseAddress, &actualSize, nil, 0)
+        }
+        #expect(rc == 0)
+        liveBuf.count = actualSize
+        let liveArgs = try #require(ProcArgsParser.parseKERNProcArgs2(liveBuf))
+        let firstArg = try #require(liveArgs.first)
+        #expect(!firstArg.isEmpty)
+    }
 }

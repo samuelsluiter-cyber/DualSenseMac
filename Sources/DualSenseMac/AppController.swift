@@ -11,6 +11,9 @@ public final class AppController {
 
     // Live statuses
     public var hidStatus = DualSenseHIDManager.DeviceStatus()
+    /// Lightweight properties for the menu bar label so trigger movement (30 Hz) never forces menu bar redraws.
+    public private(set) var hidConnected: Bool = false
+    public private(set) var menuBarBatteryPercent: Int = 0
     public var audioStatus = AudioHapticsEngine.Status()
     public var wineSnapshot = WineGameDetector.DetectionSnapshot()
     public var udpStatus = UDPModBridge.Status()
@@ -40,6 +43,7 @@ public final class AppController {
 
     public init() {
         self.store = ProfilePersistence.load()
+        VoiceInputService.cleanupOrphansOnLaunch()
         setupCallbacks()
         startEngines()
         setupDesktopControl()
@@ -47,7 +51,7 @@ public final class AppController {
 
     /// True when any controller (HID DualSense or GameController DualShock 4 / other) is available.
     public var anyControllerConnected: Bool {
-        hidStatus.connected || desktop.controllerInfo != nil
+        hidConnected || desktop.controllerInfo != nil
     }
 
     public func selectNextProfile() {
@@ -74,7 +78,11 @@ public final class AppController {
             NSApp.activate(ignoringOtherApps: true)
             self?.openDashboardAction?()
         }
+        desktop.onConnectionChanged = { [weak self] in
+            self?.syncWineDetectorMonitoring()
+        }
         desktop.input.setLightColor(activeProfile.lightbar)
+        syncWineDetectorMonitoring()
     }
 
     public var activeProfileIndex: Int {
@@ -93,6 +101,7 @@ public final class AppController {
             udpOverrideState = nil
             scheduleSave()
             pushCurrentStateToHardware()
+            syncWineDetectorMonitoring()
         }
     }
 
@@ -279,14 +288,17 @@ public final class AppController {
 
         audioEngine.onStatusChange = { [weak self] status in
             Task { @MainActor in
-                self?.audioStatus = status
+                guard let self, self.audioStatus != status else { return }
+                self.audioStatus = status
             }
         }
 
         wineDetector.onSnapshotChange = { [weak self] snapshot in
             Task { @MainActor in
                 guard let self else { return }
-                self.wineSnapshot = snapshot
+                if self.wineSnapshot != snapshot {
+                    self.wineSnapshot = snapshot
+                }
                 self.desktop.setWineFrontmost(snapshot.isFrontmostWine)
                 self.handleGameDetectionUpdate(snapshot)
             }
@@ -294,7 +306,8 @@ public final class AppController {
 
         udpBridge.onStatusChange = { [weak self] status in
             Task { @MainActor in
-                self?.udpStatus = status
+                guard let self, self.udpStatus != status else { return }
+                self.udpStatus = status
             }
         }
 
@@ -306,17 +319,40 @@ public final class AppController {
     }
 
     private func applyHIDStatus(_ status: DualSenseHIDManager.DeviceStatus) {
-        let justConnected = !hidStatus.connected && status.connected
-        hidStatus = status
+        let connectionChanged = hidConnected != status.connected
+        let justConnected = !hidConnected && status.connected
+        if hidStatus != status {
+            hidStatus = status
+        }
+        if connectionChanged {
+            hidConnected = status.connected
+        }
+        let battery = status.connected ? status.telemetry.batteryPercent : 0
+        if menuBarBatteryPercent != battery {
+            menuBarBatteryPercent = battery
+        }
         // Raw HID buttons the system overlay can't intercept (PS, mute)
         var hidButtons: Set<ControllerButton> = []
         if status.connected && status.telemetry.psPressed { hidButtons.insert(.ps) }
         if status.connected && status.telemetry.mutePressed { hidButtons.insert(.mute) }
-        desktop.hidButtons = hidButtons
+        desktop.updateHIDButtons(hidButtons)
+        if connectionChanged {
+            syncWineDetectorMonitoring()
+        }
         if justConnected {
             audioEngine.refreshAudioDevices()
             pushCurrentStateToHardware()
         }
+    }
+
+    private func syncWineDetectorMonitoring() {
+        let needsWindowTitle = store.autoSwitchEnabled && store.profiles.contains { profile in
+            profile.matchRules.contains { $0.type == .windowTitle }
+        }
+        wineDetector.setMonitoringMode(
+            controllerConnected: anyControllerConnected,
+            needsWindowTitle: needsWindowTitle
+        )
     }
 
     private func startEngines() {
