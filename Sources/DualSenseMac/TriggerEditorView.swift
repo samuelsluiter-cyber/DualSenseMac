@@ -3,13 +3,19 @@ import DualSenseMacCore
 
 struct TriggerEditorView: View {
     let title: String
+    var button: ControllerButton? = nil
     let accentColor: Color
     let liveValue: UInt8
     @Binding var config: TriggerConfig
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 8) {
+                if let button {
+                    ButtonGlyph(button: button, size: .compact)
+                }
                 Text(title)
                     .font(.headline)
                 Spacer()
@@ -50,7 +56,16 @@ struct TriggerEditorView: View {
             parameterControls
         }
         .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(colorScheme == .dark
+                      ? Color.white.opacity(0.05)
+                      : Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08), lineWidth: 0.75)
+        )
     }
 
     @ViewBuilder

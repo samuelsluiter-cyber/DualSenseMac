@@ -8,10 +8,31 @@ import DualSenseMacCore
 @MainActor
 @Observable
 final class DesktopControlEngine {
-    enum Mode: String {
+    enum Mode: String, CaseIterable, Identifiable {
         case desktop = "Desktopmodus"
         case game = "Spielmodus"
         case off = "Aus"
+
+        var id: String { rawValue }
+
+        var shortTitle: String {
+            switch self {
+            case .desktop: return "Desktop"
+            case .game: return "Spiel"
+            case .off: return "Aus"
+            }
+        }
+
+        var explanation: String {
+            switch self {
+            case .desktop:
+                return "Der Controller steuert Maus, Scrollen, Shortcuts und Overlays auf deinem Mac."
+            case .game:
+                return "Der Controller gehört komplett dem Spiel. PS lang oder Create + Options wechselt zurück."
+            case .off:
+                return "Mac-Steuerung ist pausiert – nur Trigger-Effekte, Licht und Audio-Haptik bleiben aktiv."
+            }
+        }
 
         var symbol: String {
             switch self {
@@ -328,6 +349,28 @@ final class DesktopControlEngine {
         let target: Mode = mode == .game ? .desktop : .game
         manualOverride = target
         recomputeMode()
+    }
+
+    func setMode(_ target: Mode) {
+        switch target {
+        case .off:
+            manualOverride = nil
+            update { $0.enabled = false }
+        case .desktop:
+            manualOverride = .desktop
+            if !settings.enabled {
+                update { $0.enabled = true }
+            } else {
+                recomputeMode()
+            }
+        case .game:
+            manualOverride = .game
+            if !settings.enabled {
+                update { $0.enabled = true }
+            } else {
+                recomputeMode()
+            }
+        }
     }
 
     private func scheduleSave() {
