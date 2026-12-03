@@ -41,8 +41,10 @@ final class OverlayModel {
     let gridColumns = 5
 
     // Cheat sheet
-    var bindings: [ButtonBinding] = []
-    var cheatSheetProfileName: String?
+    var cheatSheet: CheatSheetPresentation = CheatSheetPresentation.build(
+        settings: DesktopControlSettings(),
+        frontmostBundleID: nil
+    )
 
     // HUD toast
     var toastText: String?
@@ -425,8 +427,22 @@ struct CheatSheetView: View {
     let model: OverlayModel
 
     var body: some View {
-        let title = model.cheatSheetProfileName.flatMap { $0.isEmpty ? nil : "Controller-Belegung · Profil: \($0)" } ?? "Controller-Belegung"
-        OverlayCard(title: title, hint: "Beliebige Taste schließt") {
+        let sheet = model.cheatSheet
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Text(sheet.title).font(.title2.weight(.bold))
+                Text(sheet.profileBadge)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(
+                        (sheet.hasActiveAppProfile ? Color.green.opacity(0.24) : Color.white.opacity(0.12)),
+                        in: Capsule()
+                    )
+                    .foregroundStyle(sheet.hasActiveAppProfile ? Color.green : Color.secondary)
+                Spacer()
+                Text("Beliebige Taste schließt").font(.callout).foregroundStyle(.secondary)
+            }
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
                 GridRow {
                     Text("Taste").foregroundStyle(.secondary)
@@ -436,30 +452,58 @@ struct CheatSheetView: View {
                 }
                 .font(.caption.weight(.semibold))
                 Divider().gridCellColumns(4)
-                ForEach(model.bindings) { b in
+                ForEach(sheet.rows) { row in
                     GridRow {
-                        Text(b.button.shortName).font(.body.weight(.bold)).frame(width: 80, alignment: .leading)
-                        Text(b.tap == .none ? "–" : b.tap.shortLabel)
-                        Text(b.hold == .none ? "–" : b.hold.shortLabel).foregroundStyle(.secondary)
-                        Text(b.layer == .none ? "–" : b.layer.shortLabel).foregroundStyle(.secondary)
+                        HStack(spacing: 5) {
+                            if row.isAppProfileOverride {
+                                Circle()
+                                    .fill(Color.green)
+                                    .frame(width: 6, height: 6)
+                            }
+                            Text(row.buttonLabel)
+                                .font(.body.weight(.bold))
+                                .foregroundStyle(row.isAppProfileOverride ? Color.green : Color.white)
+                        }
+                        .frame(width: 92, alignment: .leading)
+                        Text(row.tapLabel)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Text(row.holdLabel)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Text(row.layerLabel)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     .font(.callout)
                 }
                 Divider().gridCellColumns(4)
                 GridRow {
                     Text("Sticks").font(.body.weight(.bold))
-                    Text("Links: Maus · Rechts: Scrollen").gridCellColumns(3)
+                    Text(sheet.sticksSummary).gridCellColumns(3)
                 }
                 GridRow {
                     Text("Touchpad").font(.body.weight(.bold))
-                    Text("1 Finger: Maus · 2 Finger: Scrollen · Klick mit 2 Fingern: Rechtsklick").gridCellColumns(3)
+                    Text(sheet.touchpadSummary).gridCellColumns(3)
+                }
+                if let summary = sheet.triggerAndVoiceSummary {
+                    GridRow {
+                        Text("Tipps").font(.body.weight(.bold))
+                        Text(summary).gridCellColumns(3)
+                    }
                 }
                 GridRow {
-                    Text("Combo").font(.body.weight(.bold))
-                    Text("Create + Options: Spielmodus ⇄ Desktop · L1 + rechter Stick: Lautstärke").gridCellColumns(3)
+                    Text("Combos").font(.body.weight(.bold))
+                    Text(sheet.comboSummary).gridCellColumns(3)
                 }
             }
-            .frame(width: 720, alignment: .leading)
+            .frame(width: 780, alignment: .leading)
         }
+        .foregroundStyle(.white)
+        .padding(22)
+        .background(Color.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.12)))
     }
 }

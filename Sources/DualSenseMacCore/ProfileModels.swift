@@ -12,7 +12,7 @@ public enum WineBehavior: String, Codable, CaseIterable, Identifiable, Sendable 
 
     public var displayName: String {
         switch self {
-        case .keepAlive5Hz: return "Wine Keep-Alive (5 Hz – Empfohlen)"
+        case .keepAlive5Hz: return "Wine Keep-Alive (5 Hz – empfohlen)"
         case .keepAlive15Hz: return "Wine Keep-Alive Stark (15 Hz)"
         case .onChangeOnly: return "Nur bei Änderung (Minimal)"
         case .nativePassthrough: return "Nativer Passthrough (Trigger pausiert)"
@@ -26,7 +26,7 @@ public enum WineBehavior: String, Codable, CaseIterable, Identifiable, Sendable 
         case .keepAlive15Hz:
             return "Aggressiveres Refresh für Spiele, die Trigger-Werte ständig zurücksetzen."
         case .onChangeOnly:
-            return "Sendet HID-Befehle nur beim Profilwechsel oder Slider-Änderung."
+            return "Sendet HID-Befehle nur bei Profilwechsel oder Slider-Änderung."
         case .nativePassthrough:
             return "Sendet keine Trigger-Reports – für Spiele mit eigenem DualSense-Support (z. B. MacGameFix)."
         }
@@ -50,7 +50,7 @@ public enum AudioCaptureScope: String, Codable, CaseIterable, Identifiable, Send
 
     public var displayName: String {
         switch self {
-        case .activeGameOrWine: return "Aktives Spiel / Wine (Kein Discord)"
+        case .activeGameOrWine: return "Aktives Spiel / Wine (kein Discord)"
         case .wineOnly: return "Nur Wine / Whisky Prozesse"
         case .entireSystem: return "Gesamtes Mac-Audio"
         }

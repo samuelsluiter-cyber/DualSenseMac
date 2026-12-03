@@ -48,7 +48,8 @@ struct DualSenseMacApp: App {
         Group {
             Text(controller.hidStatus.connected
                  ? "\(controller.hidStatus.model.rawValue) (\(controller.hidStatus.transport.rawValue)) – \(controller.hidStatus.telemetry.batteryPercent)%"
-                 : "Kein DualSense verbunden")
+                 : (controller.desktop.controllerInfo.map { "\($0.kind.rawValue)\($0.batteryPercent.map { " – \($0)%" } ?? "")" }
+                    ?? "Kein Controller verbunden"))
             Text("Aktiv: \(controller.wineSnapshot.primaryDisplayTarget)")
             Text("Modus: \(controller.desktop.mode.rawValue)")
 
@@ -82,11 +83,11 @@ struct DualSenseMacApp: App {
 
             Divider()
 
-            Button(controller.activeProfile.audioHaptics.enabled ? "✓ Audio-to-Haptics (USB Ch 3&4)" : "Audio-to-Haptics aktivieren") {
+            Button(controller.activeProfile.audioHaptics.enabled ? "✓ Audio-to-Haptics (USB Kanal 3 & 4)" : "Audio-to-Haptics aktivieren") {
                 controller.toggleAudioHaptics()
             }
 
-            Button(controller.globalPassthroughPaused ? "✓ Nativer Passthrough (Pausiert)" : "Passthrough (Trigger pausieren)") {
+            Button(controller.globalPassthroughPaused ? "✓ Nativer Passthrough (pausiert)" : "Passthrough (Trigger pausieren)") {
                 controller.toggleGlobalPassthrough()
             }
 

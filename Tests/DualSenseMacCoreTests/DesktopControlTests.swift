@@ -446,4 +446,77 @@ struct DesktopControlTests {
             deadzone: 0.12
         ))
     }
+
+    @Test("Cheat-Sheet-Labels: Makro-Namen (auch mit Klammern), analoges Scrollen und Spracheingabe")
+    func cheatSheetShortLabels() {
+        #expect(DesktopAction.analogScrollUp.shortLabel == "Scrollen ↑ (analog)")
+        #expect(DesktopAction.analogScrollDown.shortLabel == "Scrollen ↓ (analog)")
+        #expect(DesktopAction.voiceInput.shortLabel == "Spracheingabe")
+        #expect(DesktopAction.dictation.shortLabel == "Apple-Diktat")
+        #expect(DesktopAction.macro(id: UUID(), name: "Morgenroutine (Arbeit)").shortLabel == "Makro: Morgenroutine (Arbeit)")
+        #expect(DesktopAction.macro(id: UUID(), name: "  ").shortLabel == "Makro")
+        #expect(DesktopAction.openApp(path: "/Applications/Visual Studio Code (Insiders).app").shortLabel == "App: Visual Studio Code (Insiders)")
+        #expect(DesktopAction.keyCombo(KeyCombo(KeyCodes.space)).shortLabel == "␣ Leertaste")
+    }
+
+    @Test("CheatSheetPresentation zeigt globales Profil, aktives App-Profil, Makros, L1-Ebene und Tipps")
+    func cheatSheetPresentationBuild() {
+        var settings = DesktopControlSettings()
+        let macroID = UUID()
+        settings.macros = [Macro(id: macroID, name: "Feierabend (Mac)")]
+        settings.appProfiles = [
+            AppBindingProfile(
+                bundleID: "com.spotify.client",
+                appName: "Spotify",
+                overrides: [
+                    ButtonBinding(.dpadLeft, tap: .media(.previous)),
+                    ButtonBinding(.triangle, tap: .onScreenKeyboard, hold: .macro(id: macroID, name: "Feierabend (Mac)"))
+                ]
+            ),
+            AppBindingProfile(
+                bundleID: "com.example.nameless",
+                appName: "",
+                overrides: [ButtonBinding(.cross, tap: .enter)]
+            )
+        ]
+
+        // Globale Ansicht (App ohne Profil)
+        let global = CheatSheetPresentation.build(settings: settings, frontmostBundleID: "com.apple.Safari", frontmostAppName: "Safari")
+        #expect(!global.hasActiveAppProfile)
+        #expect(global.profileBadge == "Profil: Global")
+        #expect(global.rows.count == ControllerButton.allCases.count)
+        #expect(global.rows.allSatisfy { !$0.isAppProfileOverride })
+        #expect(global.rows.first(where: { $0.button == .l1 })?.holdLabel == "2. Ebene (L1 + Taste)")
+        #expect(global.rows.first(where: { $0.button == .l2 })?.tapLabel == "Scrollen ↑ (analog)")
+        #expect(global.rows.first(where: { $0.button == .r2 })?.tapLabel == "Scrollen ↓ (analog)")
+        #expect(global.rows.first(where: { $0.button == .l3 })?.tapLabel == "Spracheingabe")
+        #expect(global.rows.first(where: { $0.button == .mute })?.tapLabel == "Spracheingabe")
+        #expect(global.triggerAndVoiceSummary?.contains("L2/R2") == true)
+        #expect(global.triggerAndVoiceSummary?.contains("Spracheingabe") == true)
+        #expect(global.sticksSummary == "Links: Maus · Rechts: Scrollen")
+
+        // Aktives App-Profil (Spotify) hebt Overrides hervor und zeigt Makro-Namen
+        let spotify = CheatSheetPresentation.build(settings: settings, frontmostBundleID: "com.spotify.client", frontmostAppName: "Spotify")
+        #expect(spotify.hasActiveAppProfile)
+        #expect(spotify.profileBadge == "App-Profil: Spotify")
+        let dpadLeft = spotify.rows.first(where: { $0.button == .dpadLeft })
+        #expect(dpadLeft?.isAppProfileOverride == true)
+        #expect(dpadLeft?.tapLabel == "Vorheriger Titel")
+        let triangle = spotify.rows.first(where: { $0.button == .triangle })
+        #expect(triangle?.isAppProfileOverride == true)
+        #expect(triangle?.holdLabel == "Makro: Feierabend (Mac)")
+        #expect(spotify.rows.first(where: { $0.button == .cross })?.isAppProfileOverride == false)
+
+        // Leerer Profilname fällt auf frontmostAppName bzw. Bundle-ID zurück
+        let fallbackName = CheatSheetPresentation.build(settings: settings, frontmostBundleID: "com.example.nameless", frontmostAppName: "Beispiel-App")
+        #expect(fallbackName.profileBadge == "App-Profil: Beispiel-App")
+        let fallbackBundle = CheatSheetPresentation.build(settings: settings, frontmostBundleID: "com.example.nameless", frontmostAppName: "")
+        #expect(fallbackBundle.profileBadge == "App-Profil: com.example.nameless")
+
+        // Vertauschte Sticks spiegeln sich in Sticks- und Combo-Hinweis wider
+        settings.swapSticks = true
+        let swapped = CheatSheetPresentation.build(settings: settings, frontmostBundleID: nil)
+        #expect(swapped.sticksSummary == "Rechts: Maus · Links: Scrollen")
+        #expect(swapped.comboSummary.contains("linker Stick"))
+    }
 }

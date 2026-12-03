@@ -210,7 +210,7 @@ struct DashboardView: View {
                                 p.leftTrigger = p.rightTrigger
                                 controller.activeProfile = p
                             }
-                            Button("Beide Aus") {
+                            Button("Beide aus") {
                                 var p = controller.activeProfile
                                 p.leftTrigger = .off
                                 p.rightTrigger = .off
@@ -517,7 +517,7 @@ struct DashboardView: View {
                     // App / Wine Match Rules
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text("Auto-Switch Regeln für „\(controller.activeProfile.name)“")
+                            Text("Auto-Switch-Regeln für „\(controller.activeProfile.name)“")
                                 .font(.headline)
                             Spacer()
                             Button {

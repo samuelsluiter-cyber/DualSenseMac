@@ -472,10 +472,10 @@ final class VoiceInputService {
 
         var errorDescription: String? {
             switch self {
-            case .noMicPermission: return "Mikrofon nicht erlaubt (Systemeinstellungen → Datenschutz → Mikrofon)"
+            case .noMicPermission: return "Mikrofon nicht erlaubt (Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon)"
             case .noMicrophone: return "Kein Mikrofon gefunden"
             case .noWhisper: return "whisper-cli fehlt – im Terminal: brew install whisper-cpp"
-            case .noModel: return "Kein Whisper-Modell gefunden – im Tab „Spracheingabe“ laden"
+            case .noModel: return "Kein Whisper-Modell gefunden – unter Mac-Steuerung → Sprache laden"
             case .timeout: return "Transkription hat zu lange gedauert"
             case .whisperFailed(let code): return "Whisper-Fehler (Code \(code))"
             }

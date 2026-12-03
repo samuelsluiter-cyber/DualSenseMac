@@ -280,9 +280,9 @@ final class DesktopControlEngine {
         if !changedButtons.isEmpty {
             releaseForChangedBindings(changedButtons)
         }
-        if profilesChanged && overlays.model.screen == .cheatSheet {
-            overlays.model.bindings = settings.effectiveBindings(for: frontmostBundleID)
-            overlays.model.cheatSheetProfileName = activeAppProfile?.appName
+        let cheatSheetChanged = bindingsChanged || s.macros != old.macros || s.swapSticks != old.swapSticks
+        if cheatSheetChanged && overlays.model.screen == .cheatSheet {
+            refreshCheatSheetModel()
         }
         if modeSettingsChanged {
             recomputeMode()
@@ -353,6 +353,9 @@ final class DesktopControlEngine {
         if frontmostURL != bundleURL { frontmostURL = bundleURL }
         if didChangeApp {
             rebuildEffectiveBindingsCache()
+            if overlays.model.screen == .cheatSheet {
+                refreshCheatSheetModel()
+            }
             if announce {
                 let changedButtons = settings.buttonsWithChangedBindings(from: oldBundleID, to: bundleID)
                 if !changedButtons.isEmpty {
@@ -978,7 +981,8 @@ final class DesktopControlEngine {
             }
         }
         if !discard {
-            overlays.toast("Aufnahme gestoppt: \(steps.count) Schritte", symbol: "stop.circle", duration: 2)
+            let countLabel = steps.count == 1 ? "1 Schritt" : "\(steps.count) Schritte"
+            overlays.toast("Aufnahme gestoppt: \(countLabel)", symbol: "stop.circle", duration: 2)
         }
     }
 
@@ -1182,13 +1186,20 @@ final class DesktopControlEngine {
                 }
             }
         case .cheatSheet:
-            model.bindings = settings.effectiveBindings(for: frontmostBundleID)
-            model.cheatSheetProfileName = activeAppProfile?.appName
+            refreshCheatSheetModel()
         case .none:
             break
         }
         overlays.show(screen)
         haptic()
+    }
+
+    private func refreshCheatSheetModel() {
+        overlays.model.cheatSheet = CheatSheetPresentation.build(
+            settings: settings,
+            frontmostBundleID: frontmostBundleID,
+            frontmostAppName: frontmostName
+        )
     }
 
     private func closeOverlay() {
@@ -1205,7 +1216,7 @@ final class DesktopControlEngine {
             QuickMenuTile(id: "kbd", title: "Tastatur", symbol: "keyboard", kind: .action(.onScreenKeyboard)),
             QuickMenuTile(id: "mc", title: "Mission Control", symbol: "rectangle.3.group", kind: .action(.missionControl)),
             QuickMenuTile(id: "game", title: mode == .game ? "Desktopmodus" : "Spielmodus", symbol: "gamecontroller.fill", kind: .action(.toggleGameMode)),
-            QuickMenuTile(id: "dict", title: "Sprechen", symbol: "mic.fill", kind: .action(.voiceInput)),
+            QuickMenuTile(id: "dict", title: "Spracheingabe", symbol: "mic.fill", kind: .action(.voiceInput)),
             QuickMenuTile(id: "play", title: "Play / Pause", symbol: "playpause.fill", kind: .action(.media(.playPause))),
             QuickMenuTile(id: "mute", title: "Ton aus/an", symbol: "speaker.slash.fill", kind: .action(.media(.mute))),
             QuickMenuTile(id: "shot", title: "Bildschirmfoto", symbol: "camera.viewfinder", kind: .action(.screenshotTool)),
