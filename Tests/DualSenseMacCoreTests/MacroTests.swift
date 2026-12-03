@@ -23,7 +23,14 @@ struct MacroTests {
         #expect(VoiceCommandParser.parse("Suche nach Wetter in Berlin", macros: []) == .webSearch("wetter in berlin"))
         #expect(VoiceCommandParser.websiteURL(for: "YouTube")?.host == "www.youtube.com")
         #expect(VoiceCommandParser.websiteURL(for: "spiegel punkt de")?.absoluteString == "https://spiegel.de")
+        #expect(VoiceCommandParser.websiteURL(for: "spiegel.de")?.absoluteString == "https://spiegel.de")
+        #expect(VoiceCommandParser.parse("Öffne spiegel.de.", macros: []) == .open("spiegel.de"))
+        #expect(VoiceCommandParser.parse("Öffne www.heise.de", macros: []) == .open("www.heise.de"))
+        #expect(VoiceCommandParser.websiteURL(for: "www.heise.de")?.absoluteString == "https://www.heise.de")
+        #expect(VoiceCommandParser.parse("Suche nach Swift 6.0", macros: []) == .webSearch("swift 6.0"))
         #expect(VoiceCommandParser.websiteURL(for: "mein hund") == nil)
+        #expect(VoiceCommandParser.websiteURL(for: "foo..bar") == nil)
+        #expect(VoiceCommandParser.websiteURL(for: "version 6.0") == nil)
         #expect(VoiceCommandParser.searchURL(for: "a&b")?.absoluteString.contains("a%26b") == true)
     }
 

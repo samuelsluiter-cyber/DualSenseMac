@@ -26,7 +26,15 @@ struct TriggerEditorView: View {
             )
             .frame(height: 68)
 
-            Picker("Modus", selection: $config.mode) {
+            Picker("Modus", selection: Binding(
+                get: { config.mode },
+                set: { newMode in
+                    var updated = config
+                    updated.mode = newMode
+                    updated.clampParametersForMode()
+                    config = updated
+                }
+            )) {
                 ForEach(TriggerEffectMode.allCases) { mode in
                     Text(mode.displayName).tag(mode)
                 }
@@ -58,40 +66,40 @@ struct TriggerEditorView: View {
             intSlider("Widerstand", value: $config.strength, range: 1...8)
 
         case .slopeFeedback:
-            intSlider("Startzone", value: $config.startPosition, range: 0...8)
-            intSlider("Endzone", value: $config.endPosition, range: max(config.startPosition + 1, 1)...9)
-            intSlider("Start-Stärke", value: $config.strength, range: 1...8)
-            intSlider("End-Stärke", value: $config.secondaryStrength, range: 1...8)
+            intSlider("Startzone", value: clampedStartBinding, range: config.validStartPositionRange)
+            intSlider("Endzone", value: $config.endPosition, range: config.validEndPositionRange)
+            intSlider("Start-Stärke", value: $config.strength, range: config.validStrengthRange)
+            intSlider("End-Stärke", value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
 
         case .weapon:
-            intSlider("Wand-Start (Zone)", value: $config.startPosition, range: 2...7)
-            intSlider("Druckpunkt / Break", value: $config.endPosition, range: max(config.startPosition + 1, 3)...8)
-            intSlider("Abzugs-Härte", value: $config.strength, range: 1...8)
+            intSlider("Wand-Start (Zone)", value: clampedStartBinding, range: config.validStartPositionRange)
+            intSlider("Druckpunkt / Break", value: $config.endPosition, range: config.validEndPositionRange)
+            intSlider("Abzugs-Härte", value: $config.strength, range: config.validStrengthRange)
 
         case .vibration:
-            intSlider("Startposition (Zone)", value: $config.startPosition, range: 0...9)
-            intSlider("Vibrations-Stärke", value: $config.strength, range: 1...8)
+            intSlider("Startposition (Zone)", value: $config.startPosition, range: config.validStartPositionRange)
+            intSlider("Vibrations-Stärke", value: $config.strength, range: config.validStrengthRange)
             intSlider("Frequenz (Hz)", value: $config.frequency, range: 4...60)
 
         case .bow:
-            intSlider("Startzone", value: $config.startPosition, range: 0...7)
-            intSlider("Endzone", value: $config.endPosition, range: max(config.startPosition + 1, 1)...8)
-            intSlider("Spannkraft", value: $config.strength, range: 1...8)
-            intSlider("Rückzug / Snap", value: $config.secondaryStrength, range: 1...8)
+            intSlider("Startzone", value: clampedStartBinding, range: config.validStartPositionRange)
+            intSlider("Endzone", value: $config.endPosition, range: config.validEndPositionRange)
+            intSlider("Spannkraft", value: $config.strength, range: config.validStrengthRange)
+            intSlider("Rückzug / Snap", value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
 
         case .machine:
-            intSlider("Startzone", value: $config.startPosition, range: 0...8)
-            intSlider("Endzone", value: $config.endPosition, range: max(config.startPosition + 1, 1)...9)
-            intSlider("Amplitude A", value: $config.strength, range: 1...8)
-            intSlider("Amplitude B", value: $config.secondaryStrength, range: 1...8)
+            intSlider("Startzone", value: clampedStartBinding, range: config.validStartPositionRange)
+            intSlider("Endzone", value: $config.endPosition, range: config.validEndPositionRange)
+            intSlider("Amplitude A", value: $config.strength, range: config.validStrengthRange)
+            intSlider("Amplitude B", value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
             intSlider("Frequenz (Hz)", value: $config.frequency, range: 4...60)
             intSlider("Periode", value: $config.period, range: 0...15)
 
         case .galloping:
-            intSlider("Startzone", value: $config.startPosition, range: 0...8)
-            intSlider("Endzone", value: $config.endPosition, range: max(config.startPosition + 1, 1)...9)
-            intSlider("Impuls 1", value: $config.strength, range: 1...7)
-            intSlider("Impuls 2", value: $config.secondaryStrength, range: max(config.strength + 1, 2)...8)
+            intSlider("Startzone", value: clampedStartBinding, range: config.validStartPositionRange)
+            intSlider("Endzone", value: $config.endPosition, range: config.validEndPositionRange)
+            intSlider("Impuls 1", value: clampedStrengthBinding, range: config.validStrengthRange)
+            intSlider("Impuls 2", value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
             intSlider("Frequenz (Hz)", value: $config.frequency, range: 4...45)
 
         case .customZones:
@@ -129,25 +137,54 @@ struct TriggerEditorView: View {
         }
     }
 
+    private var clampedStartBinding: Binding<Int> {
+        Binding(
+            get: { config.startPosition },
+            set: { newVal in
+                var updated = config
+                updated.startPosition = newVal
+                updated.clampParametersForMode()
+                config = updated
+            }
+        )
+    }
+
+    private var clampedStrengthBinding: Binding<Int> {
+        Binding(
+            get: { config.strength },
+            set: { newVal in
+                var updated = config
+                updated.strength = newVal
+                updated.clampParametersForMode()
+                config = updated
+            }
+        )
+    }
+
     private func intSlider(_ label: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let lower = min(range.lowerBound, range.upperBound)
+        let upper = max(range.lowerBound, range.upperBound)
+        let safeRange = lower...upper
+        return VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(label)
                     .font(.caption)
                 Spacer()
-                Text("\(value.wrappedValue)")
+                Text("\(min(max(value.wrappedValue, safeRange.lowerBound), safeRange.upperBound))")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            Slider(
-                value: Binding(
-                    get: { Double(min(max(value.wrappedValue, range.lowerBound), range.upperBound)) },
-                    set: { value.wrappedValue = Int($0.rounded()) }
-                ),
-                in: Double(range.lowerBound)...Double(range.upperBound),
-                step: 1
-            )
-            .tint(accentColor)
+            if safeRange.lowerBound < safeRange.upperBound {
+                Slider(
+                    value: Binding(
+                        get: { Double(min(max(value.wrappedValue, safeRange.lowerBound), safeRange.upperBound)) },
+                        set: { value.wrappedValue = Int($0.rounded()) }
+                    ),
+                    in: Double(safeRange.lowerBound)...Double(safeRange.upperBound),
+                    step: 1
+                )
+                .tint(accentColor)
+            }
         }
     }
 }

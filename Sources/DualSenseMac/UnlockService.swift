@@ -55,25 +55,54 @@ final class UnlockService {
     private(set) var isScreenLocked = false
     private var recent: [(button: ControllerButton, time: TimeInterval)] = []
     private var unlocking = false
+    private var unlockTask: Task<Void, Never>?
     private var lastWake: TimeInterval = 0
+    private var wakeAssertionID: IOPMAssertionID = 0
+    private var observers: [NSObjectProtocol] = []
     var onStateChange: ((Bool) -> Void)?
 
     init() {
         let center = DistributedNotificationCenter.default()
-        center.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+        observers.append(center.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.setLocked(true) }
-        }
-        center.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+        })
+        observers.append(center.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.setLocked(false) }
-        }
+        })
         isScreenLocked = Self.sessionReportsLocked()
     }
 
+    func stop() {
+        unlockTask?.cancel()
+        unlockTask = nil
+        unlocking = false
+        let center = DistributedNotificationCenter.default()
+        for observer in observers {
+            center.removeObserver(observer)
+        }
+        observers.removeAll()
+    }
+
+    /// Reconciles cached lock state with the WindowServer in case a distributed notification was missed after sleep/wake.
+    func syncWithSession() {
+        let actual = Self.sessionReportsLocked()
+        if actual != isScreenLocked {
+            setLocked(actual)
+        }
+    }
+
     private func setLocked(_ locked: Bool) {
+        let changed = locked != isScreenLocked
         isScreenLocked = locked
         recent.removeAll()
-        if !locked { unlocking = false }
-        onStateChange?(locked)
+        if !locked {
+            unlockTask?.cancel()
+            unlockTask = nil
+            unlocking = false
+        }
+        if changed {
+            onStateChange?(locked)
+        }
     }
 
     /// Ground truth from the window server – used as a safety check right before typing.
@@ -83,10 +112,9 @@ final class UnlockService {
             || (dict["CGSSessionScreenIsLocked"] as? Int) == 1
     }
 
-    /// Wakes the display (like touching the keyboard).
-    static func wakeDisplay() {
-        var assertionID: IOPMAssertionID = 0
-        IOPMAssertionDeclareUserActivity("DualSenseMac Controller" as CFString, kIOPMUserActiveLocal, &assertionID)
+    /// Wakes the display (like touching the keyboard), reusing the assertion ID per IOKit guidance.
+    func wakeDisplay() {
+        IOPMAssertionDeclareUserActivity("DualSenseMac Controller" as CFString, kIOPMUserActiveLocal, &wakeAssertionID)
     }
 
     /// Feed button presses while locked. Returns true when an unlock was started.
@@ -97,12 +125,12 @@ final class UnlockService {
         // Any button wakes the screen so you can see the lock screen.
         if now - lastWake > 2 {
             lastWake = now
-            Self.wakeDisplay()
+            wakeDisplay()
         }
 
         guard settings.unlockEnabled, !unlocking else { return false }
 
-        // Presses older than 3 s or with a gap > 2 s start a fresh attempt.
+        // Presses with a gap > 2 s start a fresh attempt.
         if let last = recent.last, now - last.time > 2 { recent.removeAll() }
         for button in ControllerButton.allCases where pressed.contains(button) {
             recent.append((button, now))
@@ -117,24 +145,37 @@ final class UnlockService {
             haptic(true)
             return false
         }
+        unlockTask?.cancel()
         unlocking = true
         haptic(false)
-        Task { @MainActor [weak self] in
-            Self.wakeDisplay()
+        unlockTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.wakeDisplay()
             try? await Task.sleep(for: .milliseconds(900))
-            // Safety: only ever type the password into the real lock screen.
-            guard Self.sessionReportsLocked() else {
-                self?.unlocking = false
+            // Safety: re-verify before starting AND before every character + Return so Touch ID / Watch unlock
+            // mid-typing can never leak the password into an open app.
+            guard !Task.isCancelled, self.isScreenLocked, Self.sessionReportsLocked() else {
+                if !Task.isCancelled { self.unlocking = false }
                 return
             }
             for character in password {
+                guard !Task.isCancelled, self.isScreenLocked, Self.sessionReportsLocked() else {
+                    if !Task.isCancelled { self.unlocking = false }
+                    return
+                }
                 synth.type(text: String(character))
                 try? await Task.sleep(for: .milliseconds(18))
             }
+            guard !Task.isCancelled, self.isScreenLocked, Self.sessionReportsLocked() else {
+                if !Task.isCancelled { self.unlocking = false }
+                return
+            }
             synth.press(KeyCodes.returnKey)
             try? await Task.sleep(for: .seconds(3))
-            self?.unlocking = false
-            if Self.sessionReportsLocked() { haptic(true) } // still locked → signal failure
+            guard !Task.isCancelled else { return }
+            self.unlocking = false
+            self.unlockTask = nil
+            if self.isScreenLocked && Self.sessionReportsLocked() { haptic(true) } // still locked → signal failure
         }
         return true
     }

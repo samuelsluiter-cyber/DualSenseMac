@@ -56,6 +56,7 @@ final class InputSynthesizer {
         let current = cursorLocation
         CGGetDisplaysWithPoint(current, 1, &display, &count)
         let bounds = count > 0 ? CGDisplayBounds(display) : desktopBounds
+        guard !bounds.isNull, !bounds.isEmpty else { return point }
         return CGPoint(
             x: min(max(point.x, bounds.minX), bounds.maxX - 1),
             y: min(max(point.y, bounds.minY), bounds.maxY - 1)

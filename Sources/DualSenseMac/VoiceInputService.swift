@@ -122,6 +122,10 @@ final class VoiceInputService {
     /// Stops recording and returns the transcript (empty if nothing was said).
     func stopAndTranscribe(language: String, modelPath: String?, prompt: String) async throws -> String {
         guard state == .recording, let url = recordingURL, let recorder else { return "" }
+        defer {
+            state = .idle
+            recordingURL = nil
+        }
         levelTimer?.invalidate()
         levelTimer = nil
         let result = recorder.stop()
@@ -142,7 +146,6 @@ final class VoiceInputService {
             DiagLog.write(
                 "Aufnahme verworfen · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Roh-Peak-RMS: \(String(format: "%.4f", rawPeakRMS)) (Schwelle \(Self.silenceThreshold)) · Roh-Peak: \(String(format: "%.4f", rawPeakSample))\(convNote)"
             )
-            state = .idle
             return ""
         }
 
@@ -154,15 +157,13 @@ final class VoiceInputService {
         try QueueRecorder.writeWAV(pcm: normalized.pcm, sampleRate: result.sampleRate, to: url)
         defer { try? FileManager.default.removeItem(at: url) }
 
-        guard let cli = Self.cliPath else { state = .idle; throw VoiceError.noWhisper }
+        guard let cli = Self.cliPath else { throw VoiceError.noWhisper }
         guard let model = (modelPath?.isEmpty == false ? modelPath : nil) ?? Self.findModel(),
               FileManager.default.fileExists(atPath: model) else {
-            state = .idle
             throw VoiceError.noModel
         }
 
         state = .transcribing
-        defer { state = .idle }
         var args = ["-m", model, "-f", url.path, "-l", language, "-nt", "-np", "-t", "8"]
         if !prompt.isEmpty { args += ["--prompt", prompt] }
         let raw = try await Self.run(cli, args, timeout: 90)
@@ -210,26 +211,56 @@ final class VoiceInputService {
             let out = Pipe()
             process.standardOutput = out
             process.standardError = FileHandle.nullDevice
+            let readHandle = out.fileHandleForReading
+            let buffer = PipeAccumulator()
             let box = ResumeOnce(continuation)
+
+            // Drain stdout while the process runs so > 64 KB output can never deadlock the pipe.
+            readHandle.readabilityHandler = { handle in
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    handle.readabilityHandler = nil
+                } else {
+                    buffer.append(chunk)
+                }
+            }
+
+            let timeoutTask = Task.detached {
+                try? await Task.sleep(for: .seconds(timeout))
+                guard !Task.isCancelled else { return }
+                readHandle.readabilityHandler = nil
+                if process.isRunning {
+                    process.terminate()
+                }
+                box.resume(.failure(VoiceError.timeout))
+            }
+
             process.terminationHandler = { p in
-                let data = out.fileHandleForReading.readDataToEndOfFile()
+                timeoutTask.cancel()
+                readHandle.readabilityHandler = nil
+                let remaining = readHandle.readDataToEndOfFile()
+                if !remaining.isEmpty {
+                    buffer.append(remaining)
+                }
+                try? readHandle.close()
+                let data = buffer.snapshot()
                 if p.terminationStatus == 0 {
                     box.resume(.success(String(decoding: data, as: UTF8.self)))
                 } else {
                     box.resume(.failure(VoiceError.whisperFailed(Int(p.terminationStatus))))
                 }
             }
+
             do {
                 try process.run()
+                try? out.fileHandleForWriting.close()
             } catch {
+                timeoutTask.cancel()
+                readHandle.readabilityHandler = nil
+                try? readHandle.close()
+                try? out.fileHandleForWriting.close()
                 box.resume(.failure(error))
                 return
-            }
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                if process.isRunning {
-                    process.terminate()
-                    box.resume(.failure(VoiceError.timeout))
-                }
             }
         }
     }
@@ -403,17 +434,18 @@ final class QueueRecorder: @unchecked Sendable {
 
     private func consume(_ buffer: AudioQueueBufferRef) {
         let bytes = Int(buffer.pointee.mAudioDataByteSize)
-        guard bytes > 0 else { return }
-        let samples = buffer.pointee.mAudioData.assumingMemoryBound(to: Int16.self)
         let count = bytes / 2
+        guard count > 0 else { return }
+        let evenBytes = count * 2
+        let samples = buffer.pointee.mAudioData.assumingMemoryBound(to: Int16.self)
         var sum: Float = 0
         for i in 0..<count {
             let v = Float(samples[i]) / 32768
             sum += v * v
         }
-        let rms = (sum / Float(max(count, 1))).squareRoot()
+        let rms = (sum / Float(count)).squareRoot()
         lock.lock()
-        pcm.append(Data(bytes: buffer.pointee.mAudioData, count: bytes))
+        pcm.append(Data(bytes: buffer.pointee.mAudioData, count: evenBytes))
         _currentRMS = rms
         _peakRMS = max(_peakRMS, rms)
         lock.unlock()
@@ -510,6 +542,20 @@ private final class ResumeOnce: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         continuation?.resume(with: result)
         continuation = nil
+    }
+}
+
+private final class PipeAccumulator: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+    func append(_ chunk: Data) {
+        lock.lock()
+        data.append(chunk)
+        lock.unlock()
+    }
+    func snapshot() -> Data {
+        lock.lock(); defer { lock.unlock() }
+        return data
     }
 }
 

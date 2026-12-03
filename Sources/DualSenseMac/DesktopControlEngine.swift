@@ -42,6 +42,7 @@ final class DesktopControlEngine {
     private(set) var recordedStepCount = 0
     private(set) var runningMacroName: String?
     private var macroTask: Task<Void, Never>?
+    private var macroRunToken: UUID?
     let library = GameLibraryScanner()
     let unlock = UnlockService()
     let voice = VoiceInputService()
@@ -51,6 +52,7 @@ final class DesktopControlEngine {
     private var voiceTrigger = VoiceTriggerMachine()
     private var voiceStarting = false
     private var voicePendingStop = false
+    private var voiceSessionID: UInt64 = 0
     /// Buttons read straight from the DualSense HID report (PS, mute) – merged into every snapshot.
     var hidButtons: Set<ControllerButton> = []
     /// Live view of pressed buttons for the settings tab (only updated on change).
@@ -75,7 +77,7 @@ final class DesktopControlEngine {
     private var activeMomentary: [ControllerButton: DesktopAction] = [:]
     private var repeatAction: [ControllerButton: DesktopAction] = [:]
     private var nextRepeat: [ControllerButton: TimeInterval] = [:]
-    private var layerUsed = false
+    private var layerState = LayerButtonState()
     private var switcherDeadline: TimeInterval = 0
     private var rimSince: TimeInterval?
     private var lastTouch: (x: Double, y: Double)?
@@ -83,13 +85,14 @@ final class DesktopControlEngine {
     private var touchClickWasTwoFinger = false
     private var overlayStickRepeatAt: TimeInterval = 0
     private var volumeRepeatAt: TimeInterval = 0
-    /// Smoothed scroll velocity (px/s) – eases in/out instead of following every trigger/stick jitter.
     /// Smooth trackpad-style scrolling on its own 120 Hz thread (stick + triggers).
     private let scroller = SmoothScroller()
     private var manualOverride: Mode?
     private var wineFrontmost = false
     private var saveWorkItem: DispatchWorkItem?
-    private var permissionPollCounter = 0
+    private var hasPendingSave = false
+    private var workspaceObserver: NSObjectProtocol?
+    private var lastStatusPoll: TimeInterval = 0
 
     init() {
         settings = DesktopSettingsPersistence.load()
@@ -107,13 +110,14 @@ final class DesktopControlEngine {
         unlock.onStateChange = { [weak self] locked in
             guard let self else { return }
             self.screenLocked = locked
+            if locked { self.cancelRunningMacro() }
             self.releaseEverything()
             self.overlays.hide()
         }
         screenLocked = unlock.isScreenLocked
         // Controller already connected before launch: GamepadInputService picked it before our callback existed.
         controllerInfo = input.info
-        NSWorkspace.shared.notificationCenter.addObserver(
+        workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -160,6 +164,14 @@ final class DesktopControlEngine {
     func stop() {
         timer?.cancel()
         timer = nil
+        if let workspaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
+            self.workspaceObserver = nil
+        }
+        unlock.stop()
+        cancelRunningMacro()
+        if recordingMacroID != nil { stopMacroRecording() }
+        flushPendingSave()
         releaseEverything()
         overlays.hide()
     }
@@ -167,14 +179,24 @@ final class DesktopControlEngine {
     // MARK: - Settings API
 
     func update(_ mutate: (inout DesktopControlSettings) -> Void) {
-        var s = settings
+        let old = settings
+        var s = old
         mutate(&s)
-        guard s != settings else { return }
-        let enabledChanged = s.enabled != settings.enabled
+        guard s != old else { return }
+        let enabledChanged = s.enabled != old.enabled
+        let modeSettingsChanged = enabledChanged
+            || s.autoGameModeForGameApps != old.autoGameModeForGameApps
+            || s.autoGameModeForWine != old.autoGameModeForWine
+            || s.gameModeBundleIDs != old.gameModeBundleIDs
+            || s.desktopOnlyBundleIDs != old.desktopOnlyBundleIDs
         settings = s
         scheduleSave()
-        if enabledChanged {
-            if !s.enabled { releaseEverything(); overlays.hide() }
+        if enabledChanged && !s.enabled {
+            cancelRunningMacro()
+            releaseEverything()
+            overlays.hide()
+        }
+        if modeSettingsChanged {
             recomputeMode()
         }
     }
@@ -210,11 +232,23 @@ final class DesktopControlEngine {
 
     private func scheduleSave() {
         saveWorkItem?.cancel()
-        let item = DispatchWorkItem { [settings] in
-            try? DesktopSettingsPersistence.save(settings)
+        hasPendingSave = true
+        let snapshot = settings
+        let item = DispatchWorkItem { [weak self] in
+            try? DesktopSettingsPersistence.save(snapshot)
+            self?.hasPendingSave = false
+            self?.saveWorkItem = nil
         }
         saveWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+    }
+
+    func flushPendingSave() {
+        saveWorkItem?.cancel()
+        saveWorkItem = nil
+        guard hasPendingSave else { return }
+        hasPendingSave = false
+        try? DesktopSettingsPersistence.save(settings)
     }
 
     // MARK: - Mode detection
@@ -265,6 +299,10 @@ final class DesktopControlEngine {
         modeReason = reason
         guard newMode != mode else { return }
         mode = newMode
+        if newMode != .desktop {
+            homeFromGame = false
+            homeGameApp = nil
+        }
         retuneTimer()
         releaseEverything()
         if newMode != .desktop { overlays.hide() }
@@ -282,15 +320,22 @@ final class DesktopControlEngine {
         let dt = min(now - lastTick, 0.05)
         lastTick = now
 
-        permissionPollCounter += 1
-        if permissionPollCounter >= 120 {
-            permissionPollCounter = 0
+        if now - lastStatusPoll >= 0.8 {
+            lastStatusPoll = now
             let trusted = InputSynthesizer.isTrusted
-            if trusted != accessibilityGranted { accessibilityGranted = trusted }
+            if trusted != accessibilityGranted {
+                accessibilityGranted = trusted
+                if !trusted { releaseEverything() }
+            }
+            unlock.syncWithSession()
         }
 
         guard var snap = input.snapshot() else {
-            if !previous.pressed.isEmpty { releaseEverything() }
+            if !previous.pressed.isEmpty {
+                releaseEverything()
+            } else if synth.isHoldingCommand && now >= switcherDeadline {
+                synth.releaseHeldCommand()
+            }
             previous = GamepadSnapshot()
             return
         }
@@ -350,7 +395,10 @@ final class DesktopControlEngine {
         if !justPressed.isEmpty {
             DiagLog.write("Tasten: \(justPressed.map(\.rawValue).sorted().joined(separator: ",")) · Modus \(mode.rawValue) · Bedienungshilfen \(accessibilityGranted ? "ja" : "NEIN") · Overlay \(overlays.model.screen)")
         }
-        guard accessibilityGranted else { return }
+        guard accessibilityGranted else {
+            if synth.isHoldingCommand { synth.releaseHeldCommand() }
+            return
+        }
 
         if overlays.model.screen != .none {
             handleOverlay(snap: snap, justPressed: justPressed, justReleased: justReleased, now: now, dt: dt)
@@ -457,7 +505,7 @@ final class DesktopControlEngine {
             }
         }
 
-        for button in ControllerButton.allCases {
+        for button in ControllerButton.orderedForInput {
             if consumed.contains(button) {
                 // Layer actions are consumed but may still auto-repeat while held (e.g. L1+R2 zoom)
                 if snap.pressed.contains(button), let action = repeatAction[button], let at = nextRepeat[button], now >= at {
@@ -474,27 +522,27 @@ final class DesktopControlEngine {
                 holdFired.remove(button)
 
                 if button == desktopLayerButton {
-                    layerUsed = false
+                    layerState.onPress(at: now)
                     continue
                 }
 
                 // Two-finger touchpad click = right click
                 if button == .touchpadClick && snap.touch2 != nil && !layerHeld {
                     touchClickWasTwoFinger = true
-                    activeMomentary[button] = .rightClick
                     begin(.rightClick, button: button)
+                    activeMomentary[button] = .rightClick
                     continue
                 }
 
                 if layerHeld && binding.layer != .none {
-                    layerUsed = true
+                    layerState.markUsedAsModifier()
                     consumed.insert(button) // layer press never also fires tap/hold
                     pressStart[button] = now
                     fire(binding.layer, button: button, now: now, isMomentaryStart: true)
                     continue
                 }
                 if layerHeld && button.isDpad == false && button != .l2 && button != .r2 {
-                    layerUsed = true
+                    layerState.markUsedAsModifier()
                 }
 
                 if VoicePushToTalkPolicy.shouldStartImmediatelyOnPress(binding: binding) {
@@ -537,11 +585,10 @@ final class DesktopControlEngine {
                 }
 
                 if button == desktopLayerButton {
-                    if !layerUsed, let start = pressStart[button], now - start < 0.6 {
+                    if layerState.onRelease(at: now) {
                         fire(binding.tap, button: button, now: now, isMomentaryStart: false)
                         if binding.tap.isMomentary && binding.tap != .voiceInput { end(binding.tap, button: button) }
                     }
-                    layerUsed = false
                     continue
                 }
 
@@ -578,9 +625,12 @@ final class DesktopControlEngine {
     private func begin(_ action: DesktopAction, button: ControllerButton) {
         switch action {
         case .voiceInput: voiceBegin(for: button)
-        case .leftClick: synth.mouseButton(.left, down: true); haptic()
-        case .rightClick: synth.mouseButton(.right, down: true); haptic()
-        case .middleClick: synth.mouseButton(.center, down: true); haptic()
+        case .leftClick:
+            if !activeMomentary.values.contains(.leftClick) { synth.mouseButton(.left, down: true); haptic() }
+        case .rightClick:
+            if !activeMomentary.values.contains(.rightClick) { synth.mouseButton(.right, down: true); haptic() }
+        case .middleClick:
+            if !activeMomentary.values.contains(.middleClick) { synth.mouseButton(.center, down: true); haptic() }
         default: break
         }
     }
@@ -588,9 +638,12 @@ final class DesktopControlEngine {
     private func end(_ action: DesktopAction, button: ControllerButton) {
         switch action {
         case .voiceInput: voiceEnd(for: button)
-        case .leftClick: synth.mouseButton(.left, down: false)
-        case .rightClick: synth.mouseButton(.right, down: false)
-        case .middleClick: synth.mouseButton(.center, down: false)
+        case .leftClick:
+            if !activeMomentary.values.contains(.leftClick) { synth.mouseButton(.left, down: false) }
+        case .rightClick:
+            if !activeMomentary.values.contains(.rightClick) { synth.mouseButton(.right, down: false) }
+        case .middleClick:
+            if !activeMomentary.values.contains(.middleClick) { synth.mouseButton(.center, down: false) }
         default: break
         }
     }
@@ -680,13 +733,19 @@ final class DesktopControlEngine {
 
     // MARK: Macros
 
+    func cancelRunningMacro(showToast: Bool = false) {
+        guard let task = macroTask else { return }
+        task.cancel()
+        macroTask = nil
+        macroRunToken = nil
+        runningMacroName = nil
+        if showToast { toast("Makro abgebrochen", symbol: "stop.circle") }
+    }
+
     /// Runs a macro; pressing its trigger again while it runs cancels it.
     func runMacro(id: UUID, startDelay: Double = 0) {
-        if let task = macroTask {
-            task.cancel()
-            macroTask = nil
-            runningMacroName = nil
-            toast("Makro abgebrochen", symbol: "stop.circle")
+        if macroTask != nil {
+            cancelRunningMacro(showToast: true)
             return
         }
         guard let macro = settings.macros.first(where: { $0.id == id }) else { return }
@@ -698,20 +757,28 @@ final class DesktopControlEngine {
             toast("Makro „\(macro.name)“ ist leer", symbol: "wand.and.stars")
             return
         }
+        let token = UUID()
+        macroRunToken = token
         runningMacroName = macro.name
         toast("Makro: \(macro.name)", symbol: "wand.and.stars")
         DiagLog.write("Makro startet: \(macro.name) (\(macro.steps.count) Schritte)")
-        macroTask = Task { @MainActor in
+        macroTask = Task { @MainActor [weak self] in
+            defer {
+                if let self, self.macroRunToken == token {
+                    self.macroTask = nil
+                    self.macroRunToken = nil
+                    self.runningMacroName = nil
+                }
+            }
             if startDelay > 0 { try? await Task.sleep(for: .seconds(startDelay)) }
+            guard let self, !Task.isCancelled, !self.unlock.isScreenLocked else { return }
             await self.runSteps(macro.steps, depth: 0)
-            self.macroTask = nil
-            self.runningMacroName = nil
         }
     }
 
     private func runSteps(_ steps: [MacroStep], depth: Int) async {
         for step in steps {
-            if Task.isCancelled { return }
+            if Task.isCancelled || unlock.isScreenLocked { return }
             switch step {
             case .delay(let ms):
                 try? await Task.sleep(for: .milliseconds(max(0, min(ms, 60_000))))
@@ -759,17 +826,29 @@ final class DesktopControlEngine {
         overlays.toast("Makro-Aufnahme läuft – wechsle zur Ziel-App und leg los", symbol: "record.circle", duration: 3)
     }
 
-    func stopMacroRecording() {
+    func stopMacroRecording(discard: Bool = false) {
         guard let id = recordingMacroID else { return }
         let steps = macroRecorder.stop()
         recordingMacroID = nil
         recordedStepCount = 0
-        if !steps.isEmpty {
+        if !discard && !steps.isEmpty {
             update { s in
                 if let i = s.macros.firstIndex(where: { $0.id == id }) { s.macros[i].steps = steps }
             }
         }
-        overlays.toast("Aufnahme gestoppt: \(steps.count) Schritte", symbol: "stop.circle", duration: 2)
+        if !discard {
+            overlays.toast("Aufnahme gestoppt: \(steps.count) Schritte", symbol: "stop.circle", duration: 2)
+        }
+    }
+
+    func deleteMacro(id: UUID) {
+        if recordingMacroID == id {
+            stopMacroRecording(discard: true)
+        }
+        update { s in
+            s.macros.removeAll { $0.id == id }
+            s.syncMacroReferences()
+        }
     }
 
     // MARK: Voice commands
@@ -859,7 +938,7 @@ final class DesktopControlEngine {
             if abs(dz.y) > 0.5 && now >= volumeRepeatAt {
                 synth.media(dz.y > 0 ? .volumeUp : .volumeDown)
                 volumeRepeatAt = now + 0.16
-                layerUsed = true
+                layerState.markUsedAsModifier()
             }
             return
         }
@@ -919,7 +998,7 @@ final class DesktopControlEngine {
         guard synth.isHoldingCommand else { return }
         let switcherButtonHeld = snap.pressed.contains { button in
             let b = settings.binding(for: button)
-            return isSwitcher(b.tap) || isSwitcher(b.layer)
+            return isSwitcher(b.tap) || isSwitcher(b.hold) || isSwitcher(b.layer)
         }
         if !switcherButtonHeld && now >= switcherDeadline {
             synth.releaseHeldCommand()
@@ -945,8 +1024,15 @@ final class DesktopControlEngine {
                 guard let self else { return }
                 let games = await self.library.scan()
                 self.overlays.model.games = games
+                if !games.isEmpty {
+                    self.overlays.model.gridIndex = min(self.overlays.model.gridIndex, games.count - 1)
+                } else {
+                    self.overlays.model.gridIndex = 0
+                }
                 self.overlays.model.gamesLoading = false
-                self.overlays.relayout()
+                if self.overlays.model.screen == .gameHub {
+                    self.overlays.relayout()
+                }
             }
         case .cheatSheet:
             model.bindings = settings.bindings
@@ -960,6 +1046,8 @@ final class DesktopControlEngine {
     private func closeOverlay() {
         overlays.hide()
         overlayStickRepeatAt = 0
+        repeatAction.removeAll()
+        nextRepeat.removeAll()
         consumed.formUnion(currentPressed) // swallow the closing press
     }
 
@@ -1139,10 +1227,20 @@ final class DesktopControlEngine {
                 }
             } else {
                 voiceStarting = true
-                Task { @MainActor in
+                voiceSessionID &+= 1
+                let session = voiceSessionID
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
                     defer { self.voiceStarting = false }
                     do {
                         try await self.voice.start(deviceUID: self.settings.voiceInputDeviceUID)
+                        guard self.voiceSessionID == session, self.mode == .desktop, !self.unlock.isScreenLocked else {
+                            self.voice.cancel()
+                            self.voiceState = .idle
+                            self.voicePendingStop = false
+                            self.voiceTrigger.reset()
+                            return
+                        }
                         DiagLog.write("Aufnahme läuft")
                         self.voiceState = .recording
                         self.haptic(strong: true)
@@ -1199,14 +1297,15 @@ final class DesktopControlEngine {
                     return
                 }
                 self.lastTranscript = text
-                if typeResult && s.voiceCommandsEnabled,
+                let canDeliver = typeResult && self.accessibilityGranted && !self.unlock.isScreenLocked && self.mode == .desktop
+                if canDeliver && s.voiceCommandsEnabled,
                    let command = VoiceCommandParser.parse(text, macros: s.macros),
                    let label = self.executeVoiceCommand(command) {
                     DiagLog.write("Sprachbefehl: \(command) → \(label)")
                     self.overlays.toast("⌘ \(label)", symbol: "command.circle.fill", duration: 1.8)
                     return
                 }
-                if typeResult && self.accessibilityGranted {
+                if canDeliver {
                     let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
                     DiagLog.write("Füge ein in: \(front)")
                     self.synth.paste(text: s.voicePressEnter ? text : text + " ", pressReturn: s.voicePressEnter)
@@ -1224,20 +1323,44 @@ final class DesktopControlEngine {
     /// Records a short sample for the settings tab (transcript is shown, not typed).
     func testVoice(seconds: Double = 4) {
         DiagLog.write("Test-Button · state \(voice.state)")
-        guard voice.state == .idle else { return }
-        Task { @MainActor in
+        guard voice.state == .idle, !voiceStarting else { return }
+        voiceStarting = true
+        voiceSessionID &+= 1
+        let session = voiceSessionID
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             do {
                 try await self.voice.start(deviceUID: self.settings.voiceInputDeviceUID)
+                self.voiceStarting = false
+                guard self.voiceSessionID == session else {
+                    self.voice.cancel()
+                    self.voiceState = .idle
+                    return
+                }
                 DiagLog.write("Test: Aufnahme läuft")
                 self.voiceState = .recording
                 self.overlays.toast("Test: sprich jetzt (\(Int(seconds)) s) …", symbol: "mic.fill", duration: seconds)
                 try? await Task.sleep(for: .seconds(seconds))
-                self.finishVoice(typeResult: false)
+                if self.voiceSessionID == session && self.voice.state == .recording {
+                    self.finishVoice(typeResult: false)
+                }
             } catch {
+                self.voiceStarting = false
                 DiagLog.write("Test: Start FEHLER: \(error.localizedDescription)")
                 self.voiceError = error.localizedDescription
                 self.overlays.toast(error.localizedDescription, symbol: "mic.slash.fill", duration: 3.5)
             }
+        }
+    }
+
+    private func cancelVoiceRecording() {
+        voiceSessionID &+= 1
+        voiceTrigger.reset()
+        voicePendingStop = false
+        if voice.state == .recording || voiceState == .recording {
+            voice.cancel()
+            voiceState = .idle
+            overlays.dismissToast()
         }
     }
 
@@ -1253,9 +1376,8 @@ final class DesktopControlEngine {
         consumed.formUnion(currentPressed.union(previous.pressed))
         pressStart.removeAll()
         holdFired.removeAll()
-        layerUsed = false
-        voiceTrigger.reset()
-        voicePendingStop = false
+        layerState.reset()
+        cancelVoiceRecording()
     }
 
     private func toast(_ text: String, symbol: String) {

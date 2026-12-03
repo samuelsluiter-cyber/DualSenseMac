@@ -187,6 +187,13 @@ final class OverlayManager {
         toastWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: item)
     }
+
+    func dismissToast() {
+        toastWorkItem?.cancel()
+        toastWorkItem = nil
+        toastPanel?.orderOut(nil)
+        model.toastText = nil
+    }
 }
 
 // MARK: - Views

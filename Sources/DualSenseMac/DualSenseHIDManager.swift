@@ -33,7 +33,9 @@ public final class DualSenseHIDManager: @unchecked Sendable {
     private var activeModel: ControllerModel = .dualSense
     private var activeProductName: String = "DualSense"
     private var btSequence: UInt8 = 0
-    private var inputBuffer = [UInt8](repeating: 0, count: 128)
+    /// Stable heap-allocated buffer for IOKit's async input report callback (never a transient Swift Array pointer).
+    private let inputBufferCapacity = 128
+    private let inputBuffer: UnsafeMutablePointer<UInt8>
 
     private var currentState = DualSenseOutputState()
     private var currentWineBehavior: WineBehavior = .keepAlive5Hz
@@ -41,14 +43,19 @@ public final class DualSenseHIDManager: @unchecked Sendable {
     private var reportsSent: UInt64 = 0
     private var lastError: String?
     private var lastTelemetry = DualSenseTelemetry()
-    private var lastTelemetryDispatch: TimeInterval = 0
+    private var telemetryFilter = DualSenseTelemetryFilter(minAnalogInterval: 0.033)
 
     public var onStatusChange: (@Sendable (DeviceStatus) -> Void)?
 
-    public init() {}
+    public init() {
+        inputBuffer = .allocate(capacity: inputBufferCapacity)
+        inputBuffer.initialize(repeating: 0, count: inputBufferCapacity)
+    }
 
     deinit {
         stop(resetTriggers: false)
+        inputBuffer.deinitialize(count: inputBufferCapacity)
+        inputBuffer.deallocate()
     }
 
     public func start() {
@@ -62,25 +69,29 @@ public final class DualSenseHIDManager: @unchecked Sendable {
             keepAliveTimer?.cancel()
             keepAliveTimer = nil
 
-            if resetTriggers, let device = activeDevice {
-                let resetState = DualSenseOutputState(
-                    updateTriggers: true,
-                    leftTrigger: .off,
-                    rightTrigger: .off,
-                    updateLightbar: false,
-                    updatePlayerLEDs: false,
-                    legacyRumble: nil,
-                    releaseRumbleForAudioHaptics: true
-                )
-                sendReportLocked(state: resetState, to: device, transport: activeTransport)
+            if let device = activeDevice {
+                if resetTriggers {
+                    let resetState = DualSenseOutputState(
+                        updateTriggers: true,
+                        leftTrigger: .off,
+                        rightTrigger: .off,
+                        updateLightbar: false,
+                        updatePlayerLEDs: false,
+                        legacyRumble: nil,
+                        releaseRumbleForAudioHaptics: true
+                    )
+                    sendReportLocked(state: resetState, to: device, transport: activeTransport)
+                }
+                detachDeviceLocked(device)
+                activeDevice = nil
             }
+            telemetryFilter.reset()
 
             if let manager = hidManager {
                 IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
                 IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
                 hidManager = nil
             }
-            activeDevice = nil
         }
     }
 
@@ -217,29 +228,33 @@ public final class DualSenseHIDManager: @unchecked Sendable {
                 return
             }
 
+            // Detach any previously active device (e.g. Bluetooth → USB upgrade) so it can't overwrite inputBuffer.
+            if let oldDevice = self.activeDevice, !CFEqual(oldDevice, device) {
+                self.detachDeviceLocked(oldDevice)
+            }
+
             self.activeDevice = device
             self.activeTransport = transport
             self.activeModel = ControllerModel.from(productID: productID)
             self.activeProductName = productName
             self.lastError = nil
+            self.lastTelemetry = DualSenseTelemetry()
+            self.telemetryFilter.reset()
 
-            // Register passive input report listener for live trigger bars & battery level
+            // Register passive input report listener using our stable heap buffer
             let context = Unmanaged.passUnretained(self).toOpaque()
-            self.inputBuffer.withUnsafeMutableBytes { rawBuf in
-                guard let base = rawBuf.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
-                IOHIDDeviceRegisterInputReportCallback(
-                    device,
-                    base,
-                    rawBuf.count,
-                    { ctx, _, _, _, _, reportPtr, reportLength in
-                        guard let ctx, reportLength > 0 else { return }
-                        let mgr = Unmanaged<DualSenseHIDManager>.fromOpaque(ctx).takeUnretainedValue()
-                        let slice = Array(UnsafeBufferPointer(start: reportPtr, count: reportLength))
-                        mgr.handleInputReport(slice)
-                    },
-                    context
-                )
-            }
+            IOHIDDeviceRegisterInputReportCallback(
+                device,
+                self.inputBuffer,
+                self.inputBufferCapacity,
+                { ctx, _, _, _, _, reportPtr, reportLength in
+                    guard let ctx, reportLength > 0 else { return }
+                    let mgr = Unmanaged<DualSenseHIDManager>.fromOpaque(ctx).takeUnretainedValue()
+                    let slice = Array(UnsafeBufferPointer(start: reportPtr, count: reportLength))
+                    mgr.handleInputReport(slice)
+                },
+                context
+            )
 
             self.configureKeepAliveLocked()
             if self.currentWineBehavior != .nativePassthrough {
@@ -247,6 +262,11 @@ public final class DualSenseHIDManager: @unchecked Sendable {
             }
             self.emitStatusLocked()
         }
+    }
+
+    private func detachDeviceLocked(_ device: IOHIDDevice) {
+        IOHIDDeviceRegisterInputReportCallback(device, inputBuffer, inputBufferCapacity, nil, nil)
+        IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
     }
 
     private func handleDeviceRemoved(_ device: IOHIDDevice) {
@@ -257,24 +277,23 @@ public final class DualSenseHIDManager: @unchecked Sendable {
             if let active = self.activeDevice, CFEqual(active, device) {
                 self.keepAliveTimer?.cancel()
                 self.keepAliveTimer = nil
+                self.detachDeviceLocked(active)
                 self.activeDevice = nil
                 self.activeTransport = .unknown
                 self.lastTelemetry = DualSenseTelemetry()
+                self.telemetryFilter.reset()
                 self.emitStatusLocked()
             }
         }
     }
 
     private func handleInputReport(_ bytes: [UInt8]) {
-        // Throttle UI telemetry updates to ~30 Hz to keep CPU usage tiny
         let now = CFAbsoluteTimeGetCurrent()
-        guard now - lastTelemetryDispatch >= 0.033 else { return }
-        lastTelemetryDispatch = now
-
         ioQueue.async { [weak self] in
             guard let self else { return }
-            if let parsed = DualSenseTelemetry.parse(report: bytes, transport: self.activeTransport),
-               parsed != self.lastTelemetry {
+            guard let parsed = DualSenseTelemetry.parse(report: bytes, transport: self.activeTransport) else { return }
+            // Digital button transitions (PS, mute) always emit immediately; analog/battery updates are throttled to ~30 Hz.
+            if self.telemetryFilter.shouldEmit(parsed, now: now) {
                 self.lastTelemetry = parsed
                 self.emitStatusLocked()
             }

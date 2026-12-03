@@ -177,4 +177,77 @@ struct DualSenseMacCoreTests {
             wineExecutables: ["steam.exe"]
         ))
     }
+
+    @Test("TriggerConfig Slider-Grenzen bleiben bei jedem Moduswechsel gültig (kein Range-Crash) und Bow klemmt Start auf 0...7")
+    func testTriggerSliderRangesAndBowClamp() {
+        for mode in TriggerEffectMode.allCases {
+            // Worst-case state carried over from .feedback (startPosition = 9, strength = 8)
+            var cfg = TriggerConfig(
+                mode: mode,
+                startPosition: 9,
+                endPosition: 0,
+                strength: 8,
+                secondaryStrength: 1,
+                customZones: [1, 2]
+            )
+            #expect(cfg.validStartPositionRange.lowerBound <= cfg.validStartPositionRange.upperBound)
+            #expect(cfg.validEndPositionRange.lowerBound <= cfg.validEndPositionRange.upperBound)
+            #expect(cfg.validStrengthRange.lowerBound <= cfg.validStrengthRange.upperBound)
+            #expect(cfg.validSecondaryStrengthRange.lowerBound <= cfg.validSecondaryStrengthRange.upperBound)
+
+            cfg.clampParametersForMode()
+            #expect(cfg.validStartPositionRange.contains(cfg.startPosition))
+            #expect(cfg.validEndPositionRange.contains(cfg.endPosition))
+            #expect(cfg.validStrengthRange.contains(cfg.strength))
+            #expect(cfg.validSecondaryStrengthRange.contains(cfg.secondaryStrength))
+            #expect(cfg.customZones.count == 10)
+        }
+
+        // Bow with startPosition = 8 must produce distinct start (7) and end (8) bits
+        let bow = TriggerConfig(mode: .bow, startPosition: 8, endPosition: 8, strength: 5, secondaryStrength: 6)
+        let bytes = bow.encodeBytes()
+        #expect(bytes[0] == 0x22)
+        let zoneMask = UInt16(bytes[1]) | (UInt16(bytes[2]) << 8)
+        #expect(zoneMask == ((1 << 7) | (1 << 8)))
+    }
+
+    @Test("DualSenseTelemetryFilter lässt PS/Mute-Flanken sofort durch und drosselt nur Analog-Updates")
+    func testTelemetryFilterButtonPriority() {
+        var filter = DualSenseTelemetryFilter(minAnalogInterval: 0.033)
+        let idle = DualSenseTelemetry(leftTriggerValue: 0, rightTriggerValue: 0, batteryPercent: 80)
+        let firstEmit = filter.shouldEmit(idle, now: 1.000)
+        #expect(firstEmit)
+
+        // Analog jitter 4 ms later is throttled
+        let analog1 = DualSenseTelemetry(leftTriggerValue: 10, rightTriggerValue: 0, batteryPercent: 80)
+        let analogThrottled = filter.shouldEmit(analog1, now: 1.004)
+        #expect(!analogThrottled)
+
+        // Fast PS press 8 ms later MUST emit immediately (not dropped by 33 ms throttle)
+        let psDown = DualSenseTelemetry(leftTriggerValue: 10, rightTriggerValue: 0, batteryPercent: 80, psPressed: true)
+        let psDownEmit = filter.shouldEmit(psDown, now: 1.008)
+        #expect(psDownEmit)
+
+        // Fast PS release 16 ms later MUST emit immediately
+        let psUp = DualSenseTelemetry(leftTriggerValue: 10, rightTriggerValue: 0, batteryPercent: 80, psPressed: false)
+        let psUpEmit = filter.shouldEmit(psUp, now: 1.024)
+        #expect(psUpEmit)
+
+        // Identical packet is suppressed
+        let duplicateEmit = filter.shouldEmit(psUp, now: 1.050)
+        #expect(!duplicateEmit)
+
+        // Mute press & release within 10 ms both pass through
+        let muteDown = DualSenseTelemetry(leftTriggerValue: 10, rightTriggerValue: 0, batteryPercent: 80, mutePressed: true)
+        let muteUp = DualSenseTelemetry(leftTriggerValue: 10, rightTriggerValue: 0, batteryPercent: 80, mutePressed: false)
+        let muteDownEmit = filter.shouldEmit(muteDown, now: 1.052)
+        let muteUpEmit = filter.shouldEmit(muteUp, now: 1.060)
+        #expect(muteDownEmit)
+        #expect(muteUpEmit)
+
+        // Analog update after >= 33 ms passes through
+        let analog2 = DualSenseTelemetry(leftTriggerValue: 120, rightTriggerValue: 0, batteryPercent: 80)
+        let analogAllowed = filter.shouldEmit(analog2, now: 1.065)
+        #expect(analogAllowed)
+    }
 }

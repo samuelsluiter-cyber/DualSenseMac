@@ -214,7 +214,7 @@ public struct TriggerConfig: Codable, Equatable, Sendable {
             block[9] = UInt8(freq)
 
         case .bow:
-            let start = clamp(startPosition, 0, 8)
+            let start = clamp(startPosition, 0, 7)
             let end = clamp(endPosition, start + 1, 8)
             let force = clamp(strength, 1, 8)
             let snap = clamp(secondaryStrength, 1, 8)
@@ -324,7 +324,7 @@ public struct TriggerConfig: Codable, Equatable, Sendable {
                 return z.isMultiple(of: 2) ? s : s * 0.45
             }
         case .bow:
-            let start = clamp(startPosition, 0, 8)
+            let start = clamp(startPosition, 0, 7)
             let end = clamp(endPosition, start + 1, 8)
             let s = Double(clamp(strength, 1, 8)) / 8.0
             let snap = Double(clamp(secondaryStrength, 1, 8)) / 8.0
@@ -347,6 +347,76 @@ public struct TriggerConfig: Codable, Equatable, Sendable {
                 let v = z < customZones.count ? clamp(customZones[z], 0, 8) : 0
                 return Double(v) / 8.0
             }
+        }
+    }
+
+    /// Valid slider range for `startPosition` in the current `mode`.
+    public var validStartPositionRange: ClosedRange<Int> {
+        switch mode {
+        case .off, .customZones: return 0...9
+        case .feedback, .rigid, .vibration: return 0...9
+        case .slopeFeedback, .machine, .galloping: return 0...8
+        case .weapon: return 2...7
+        case .bow: return 0...7
+        }
+    }
+
+    /// Valid slider range for `endPosition` in the current `mode` (always guaranteed `lowerBound <= upperBound`).
+    public var validEndPositionRange: ClosedRange<Int> {
+        let clampedStart = clamp(startPosition, validStartPositionRange.lowerBound, validStartPositionRange.upperBound)
+        switch mode {
+        case .weapon:
+            let lower = min(max(clampedStart + 1, 3), 8)
+            return lower...8
+        case .bow:
+            let lower = min(max(clampedStart + 1, 1), 8)
+            return lower...8
+        default:
+            let lower = min(max(clampedStart + 1, 1), 9)
+            return lower...9
+        }
+    }
+
+    /// Valid slider range for `strength` in the current `mode`.
+    public var validStrengthRange: ClosedRange<Int> {
+        switch mode {
+        case .galloping: return 1...7
+        default: return 1...8
+        }
+    }
+
+    /// Valid slider range for `secondaryStrength` in the current `mode` (always guaranteed `lowerBound <= upperBound`).
+    public var validSecondaryStrengthRange: ClosedRange<Int> {
+        switch mode {
+        case .galloping:
+            let clampedStrength = clamp(strength, validStrengthRange.lowerBound, validStrengthRange.upperBound)
+            let lower = min(max(clampedStrength + 1, 2), 8)
+            return lower...8
+        default:
+            return 1...8
+        }
+    }
+
+    /// Clamps all mode-dependent parameters into valid ranges so switching modes can never produce invalid slider bounds.
+    public mutating func clampParametersForMode() {
+        let startRange = validStartPositionRange
+        startPosition = clamp(startPosition, startRange.lowerBound, startRange.upperBound)
+
+        let endRange = validEndPositionRange
+        endPosition = clamp(endPosition, endRange.lowerBound, endRange.upperBound)
+
+        let strRange = validStrengthRange
+        strength = clamp(strength, strRange.lowerBound, strRange.upperBound)
+
+        let secRange = validSecondaryStrengthRange
+        secondaryStrength = clamp(secondaryStrength, secRange.lowerBound, secRange.upperBound)
+
+        if customZones.count != 10 {
+            var fixed = Array(customZones.prefix(10))
+            if fixed.count < 10 {
+                fixed.append(contentsOf: repeatElement(0, count: 10 - fixed.count))
+            }
+            customZones = fixed
         }
     }
 }
@@ -614,6 +684,44 @@ public struct DualSenseTelemetry: Equatable, Sendable {
             psPressed: (report[10 + offset] & 0x01) != 0,
             mutePressed: (report[10 + offset] & 0x04) != 0
         )
+    }
+}
+
+/// Decides when incoming HID telemetry should be emitted:
+/// - Digital button transitions (`psPressed`, `mutePressed`) ALWAYS pass through immediately so fast taps are never lost.
+/// - Analog-only / battery updates are throttled (default ~30 Hz) to keep UI/CPU load tiny.
+public struct DualSenseTelemetryFilter: Sendable {
+    public let minAnalogInterval: TimeInterval
+    public private(set) var lastEmitted: DualSenseTelemetry?
+    private var lastAnalogEmitTime: TimeInterval = -.infinity
+
+    public init(minAnalogInterval: TimeInterval = 0.033) {
+        self.minAnalogInterval = minAnalogInterval
+    }
+
+    public mutating func shouldEmit(_ telemetry: DualSenseTelemetry, now: TimeInterval) -> Bool {
+        guard let prev = lastEmitted else {
+            lastEmitted = telemetry
+            lastAnalogEmitTime = now
+            return true
+        }
+        guard telemetry != prev else { return false }
+
+        let buttonChanged = telemetry.psPressed != prev.psPressed || telemetry.mutePressed != prev.mutePressed
+        if buttonChanged {
+            lastEmitted = telemetry
+            return true
+        }
+
+        guard now - lastAnalogEmitTime >= minAnalogInterval else { return false }
+        lastEmitted = telemetry
+        lastAnalogEmitTime = now
+        return true
+    }
+
+    public mutating func reset() {
+        lastEmitted = nil
+        lastAnalogEmitTime = -.infinity
     }
 }
 
