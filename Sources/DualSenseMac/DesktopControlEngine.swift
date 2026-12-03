@@ -1233,7 +1233,10 @@ final class DesktopControlEngine {
 
     private func openRadialMenu(triggerButton: ControllerButton?) {
         guard mode == .desktop, !unlock.isScreenLocked, accessibilityGranted,
-              controllerInfo != nil || !hidButtons.isEmpty else { return }
+              controllerInfo != nil || !hidButtons.isEmpty else {
+            DiagLog.write("Radial-Menü blockiert · Modus \(mode.rawValue) · gesperrt \(unlock.isScreenLocked) · Bedienungshilfen \(accessibilityGranted) · Controller \(controllerInfo != nil)")
+            return
+        }
         releaseEverything()
         overlayNavRepeater.reset()
         radialHapticAt = 0
@@ -1241,7 +1244,9 @@ final class DesktopControlEngine {
         model.radialItems = DesktopControlSettings.completeRadialItems(settings.radialItems)
         model.radialSelectedIndex = nil
         model.radialHoldMode = triggerButton != nil
-        guard overlays.show(.radialMenu) else {
+        let shown = overlays.show(.radialMenu)
+        DiagLog.write("Radial-Menü öffnen (Auslöser \(triggerButton?.rawValue ?? "Tipp")) · sichtbar: \(shown)")
+        guard shown else {
             radialTriggerButton = nil
             return
         }
