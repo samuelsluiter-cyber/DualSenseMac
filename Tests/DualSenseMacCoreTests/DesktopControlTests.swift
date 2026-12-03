@@ -518,5 +518,154 @@ struct DesktopControlTests {
         let swapped = CheatSheetPresentation.build(settings: settings, frontmostBundleID: nil)
         #expect(swapped.sticksSummary == "Rechts: Maus · Links: Scrollen")
         #expect(swapped.comboSummary.contains("linker Stick"))
+        #expect(global.rows.first(where: { $0.button == .r3 })?.holdLabel == "Radial-Menü")
+        #expect(global.triggerAndVoiceSummary?.contains("Radial-Menü") == true)
+    }
+
+    @Test("RadialMenuMath: Totzone ~0,5 und Winkel→Segment (0° = oben, im Uhrzeigersinn)")
+    func radialMenuMathAnglesAndDeadzone() {
+        // Totzone (< 0.5) → nil (Mitte = abbrechen)
+        #expect(RadialMenuMath.segmentIndex(x: 0, y: 0) == nil)
+        #expect(RadialMenuMath.segmentIndex(x: 0.2, y: 0.2) == nil)
+        #expect(RadialMenuMath.segmentIndex(x: 0, y: 0.49) == nil)
+        #expect(RadialMenuMath.segmentIndex(x: 0, y: 0.5) == 0)
+
+        // Alle 8 Richtungen im Uhrzeigersinn ab oben (0°)
+        #expect(RadialMenuMath.segmentIndex(x: 0, y: 1) == 0)         // 0° Oben
+        #expect(RadialMenuMath.segmentIndex(x: 0.7, y: 0.7) == 1)     // 45° Oben rechts
+        #expect(RadialMenuMath.segmentIndex(x: 1, y: 0) == 2)         // 90° Rechts
+        #expect(RadialMenuMath.segmentIndex(x: 0.7, y: -0.7) == 3)    // 135° Unten rechts
+        #expect(RadialMenuMath.segmentIndex(x: 0, y: -1) == 4)        // 180° Unten
+        #expect(RadialMenuMath.segmentIndex(x: -0.7, y: -0.7) == 5)   // 225° Unten links
+        #expect(RadialMenuMath.segmentIndex(x: -1, y: 0) == 6)        // 270° Links
+        #expect(RadialMenuMath.segmentIndex(x: -0.7, y: 0.7) == 7)    // 315° Oben links
+
+        // Grenzwerte bei 22,5° und 337,5° sowie negative Winkel
+        #expect(RadialMenuMath.segmentIndex(angleDegrees: 0) == 0)
+        #expect(RadialMenuMath.segmentIndex(angleDegrees: 22.4) == 0)
+        #expect(RadialMenuMath.segmentIndex(angleDegrees: 22.5) == 1)
+        #expect(RadialMenuMath.segmentIndex(angleDegrees: 337.4) == 7)
+        #expect(RadialMenuMath.segmentIndex(angleDegrees: 337.5) == 0)
+        #expect(RadialMenuMath.segmentIndex(angleDegrees: 359.9) == 0)
+        #expect(RadialMenuMath.segmentIndex(angleDegrees: -10) == 0)
+    }
+
+    @Test("Radial-Menü: isAllowedInRadial schließt Momentary/Analog-Aktionen und radialMenu selbst aus")
+    func radialAllowedActions() {
+        let forbidden: [DesktopAction] = [
+            .leftClick, .rightClick, .middleClick,
+            .voiceInput,
+            .precisionCursor, .turboCursor,
+            .analogScrollUp, .analogScrollDown,
+            .radialMenu
+        ]
+        for action in forbidden {
+            #expect(!action.isAllowedInRadial, "Erwartet verboten im Radial-Menü: \(action)")
+        }
+
+        let allowed: [DesktopAction] = [
+            .none, .missionControl, .showDesktop, .newTab, .spotlight,
+            .screenshotTool, .media(.playPause), .onScreenKeyboard, .gameHub,
+            .closeWindow, .keyCombo(KeyCombo(KeyCodes.space, command: true)),
+            .openApp(path: "/Applications/Safari.app"),
+            .openURL("https://example.com"),
+            .macro(id: UUID(), name: "Test")
+        ]
+        for action in allowed {
+            #expect(action.isAllowedInRadial, "Erwartet erlaubt im Radial-Menü: \(action)")
+        }
+
+        // Standardbelegung hat genau 8 erlaubte Einträge ohne App-Pfade
+        #expect(RadialItem.defaults.count == 8)
+        for item in RadialItem.defaults {
+            #expect(item.action.isAllowedInRadial)
+            if case .openApp = item.action {
+                Issue.record("Standard-Radial-Eintrag darf keinen App-Pfad enthalten")
+            }
+        }
+        #expect(DesktopAction.radialMenu.displayName == "Radial-Menü (halten + Stick)")
+    }
+
+    @Test("Radial-Menü: Migration v5 setzt R3.hold nur wenn es noch .none war")
+    func radialMigrationV5() throws {
+        // Standard-Defaults: R3 tap = middleClick, hold = radialMenu
+        let defaults = DesktopControlSettings()
+        #expect(defaults.settingsVersion == 5)
+        #expect(defaults.binding(for: .r3).tap == .middleClick)
+        #expect(defaults.binding(for: .r3).hold == .radialMenu)
+
+        // 1) Alte v4-Datei mit R3.hold == .none → wird auf .radialMenu migriert
+        var legacyV4 = DesktopControlSettings()
+        legacyV4.settingsVersion = 4
+        legacyV4.setBinding(ButtonBinding(.r3, tap: .middleClick, hold: .none, layer: .media(.playPause)))
+        let migrated = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(legacyV4))
+        #expect(migrated.settingsVersion == 5)
+        #expect(migrated.binding(for: .r3).tap == .middleClick)
+        #expect(migrated.binding(for: .r3).hold == .radialMenu)
+        #expect(migrated.binding(for: .r3).layer == .media(.playPause))
+
+        // 2) Alte v4-Datei mit eigenem R3.hold (z. B. .fullscreen) → bleibt unberührt
+        var customV4 = DesktopControlSettings()
+        customV4.settingsVersion = 4
+        customV4.setBinding(ButtonBinding(.r3, tap: .middleClick, hold: .fullscreen, layer: .media(.playPause)))
+        let keptCustom = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(customV4))
+        #expect(keptCustom.settingsVersion == 5)
+        #expect(keptCustom.binding(for: .r3).hold == .fullscreen)
+
+        // 3) Bereits v5-Datei mit bewusst leerem R3.hold = .none → bleibt .none
+        var clearedV5 = DesktopControlSettings()
+        clearedV5.setBinding(ButtonBinding(.r3, tap: .middleClick, hold: .none, layer: .media(.playPause)))
+        let keptNone = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(clearedV5))
+        #expect(keptNone.binding(for: .r3).hold == .none)
+    }
+
+    @Test("Radial-Menü: tolerantes Decoding (genau 8 Slots), eigene Labels und Makro-Sync")
+    func radialItemsPersistenceAndMacroSync() throws {
+        // Fehlende radialItems → 8 Defaults
+        let emptyJSON = try JSONDecoder().decode(DesktopControlSettings.self, from: Data("{}".utf8))
+        #expect(emptyJSON.radialItems.count == 8)
+        #expect(emptyJSON.radialItems == RadialItem.defaults)
+
+        // Zu wenige Einträge + verbotene Aktion → fehlende auffüllen, verbotene auf .none bereinigen
+        let partialJSON = """
+        {
+          "settingsVersion": 5,
+          "radialItems": [
+            {"action": {"closeWindow": {}}, "label": "Zu"},
+            {"action": {"voiceInput": {}}, "label": "Ungültig"}
+          ]
+        }
+        """
+        let partial = try JSONDecoder().decode(DesktopControlSettings.self, from: Data(partialJSON.utf8))
+        #expect(partial.radialItems.count == 8)
+        #expect(partial.radialItems[0].action == .closeWindow)
+        #expect(partial.radialItems[0].effectiveLabel == "Zu")
+        #expect(partial.radialItems[1].action == .none)
+        #expect(partial.radialItems[2] == RadialItem.defaults[2])
+        #expect(partial.radialItems[7] == RadialItem.defaults[7])
+
+        // Leeres Label fällt auf shortLabel zurück
+        #expect(RadialItem(action: .missionControl, label: "").effectiveLabel == DesktopAction.missionControl.shortLabel)
+        #expect(RadialItem(action: .missionControl, label: "   ").effectiveLabel == DesktopAction.missionControl.shortLabel)
+
+        // Zu viele Einträge → auf 8 begrenzt
+        let tooMany = DesktopControlSettings.completeRadialItems(Array(repeating: RadialItem(action: .newTab), count: 12))
+        #expect(tooMany.count == 8)
+
+        // Roundtrip + syncMacroReferences
+        let macro = Macro(name: "Abend", steps: [.action(.quitApp)])
+        var s = DesktopControlSettings()
+        s.macros = [macro]
+        s.radialItems[0] = RadialItem(action: .macro(id: macro.id, name: "Abend"), label: "")
+        let roundtripped = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(s))
+        #expect(roundtripped == s)
+
+        s.macros[0].name = "Feierabend"
+        s.syncMacroReferences()
+        #expect(s.radialItems[0].action == .macro(id: macro.id, name: "Feierabend"))
+
+        s.macros.removeAll()
+        s.syncMacroReferences()
+        #expect(s.radialItems[0].action == .none)
     }
 }
