@@ -728,4 +728,143 @@ struct DesktopControlTests {
         #expect(!VoicePushToTalkPolicy.shouldStartImmediatelyOnPress(binding: r3))
         #expect(VoicePushToTalkPolicy.shouldTriggerHold(binding: r3, hasActiveMomentary: false))
     }
+
+    @Test("KeyboardWordTracker: Wortpuffer, Backspace, Reset, Filterung und Ersetzen")
+    func keyboardWordTrackerLifecycle() {
+        var tracker = KeyboardWordTracker()
+        #expect(tracker.currentWord.isEmpty)
+        let emptyBackspaceChanged = tracker.backspace()
+        #expect(!emptyBackspaceChanged)
+        #expect(tracker.acceptSuggestion("Hallo") == nil)
+
+        // Buchstaben inkl. Umlaute & ß aufbauen
+        for ch in ["Ü", "b", "e", "r"] {
+            tracker.append(ch)
+        }
+        #expect(tracker.currentWord == "Über")
+
+        // Backspace kürzt um ein Zeichen
+        let backspaceChanged = tracker.backspace()
+        #expect(backspaceChanged)
+        #expect(tracker.currentWord == "Übe")
+
+        // Filter: maximal 3, dedupliziert, getrimmt, exakt identisches Wort entfällt
+        let filtered = tracker.filteredSuggestions(from: ["", "Übe", " Über ", "Überhaupt", "Über", "Überall", "Übersetzer"])
+        #expect(filtered == ["Über", "Überhaupt", "Überall"])
+
+        // Großschreibungs-Korrektur bleibt erhalten ("haus" != "Haus")
+        var lowerTracker = KeyboardWordTracker(currentWord: "haus")
+        #expect(lowerTracker.filteredSuggestions(from: ["Haus", "haus", "Häuser"]) == ["Haus", "Häuser"])
+        lowerTracker.reset()
+        #expect(lowerTracker.currentWord.isEmpty)
+        #expect(lowerTracker.filteredSuggestions(from: ["Haus"]).isEmpty)
+
+        // Vorschlag übernehmen: Backspace × Länge + ganzes Wort + Leerzeichen, danach Reset
+        let replacement = tracker.acceptSuggestion("Überhaupt")
+        #expect(replacement == KeyboardWordTracker.Replacement(backspaceCount: 3, textToInsert: "Überhaupt "))
+        #expect(tracker.currentWord.isEmpty)
+        #expect(tracker.acceptSuggestion("Überhaupt") == nil)
+
+        // Worttrenner (Leerzeichen, Satzzeichen, Ziffern, Symbol-Snippets) setzen zurück
+        for separator in [" ", ".", ",", "-", "1", ".com", "https://", "😀"] {
+            tracker.append("a")
+            tracker.append("b")
+            #expect(tracker.currentWord == "ab")
+            tracker.append(separator)
+            #expect(tracker.currentWord.isEmpty, "Trenner \(separator) muss Puffer leeren")
+        }
+
+        // Längenbegrenzung verhindert riesige Backspace-Salven
+        for _ in 0..<KeyboardWordTracker.maxWordLength {
+            tracker.append("a")
+        }
+        #expect(tracker.currentWord.count == KeyboardWordTracker.maxWordLength)
+        tracker.append("a")
+        #expect(tracker.currentWord.isEmpty)
+    }
+
+    @Test("OverlayNavigationRepeater: 0,30 s erste Wiederholung, dann 0,12 s, ab 1 s Halten 0,07 s")
+    func overlayNavigationRepeaterAcceleration() {
+        // Reine Intervall-Funktion
+        #expect(abs(OverlayNavigationRepeater.nextDelay(stepCount: 1, heldDuration: 0.0) - 0.30) < 1e-9)
+        #expect(abs(OverlayNavigationRepeater.nextDelay(stepCount: 2, heldDuration: 0.30) - 0.12) < 1e-9)
+        #expect(abs(OverlayNavigationRepeater.nextDelay(stepCount: 5, heldDuration: 0.99) - 0.12) < 1e-9)
+        #expect(abs(OverlayNavigationRepeater.nextDelay(stepCount: 8, heldDuration: 1.00) - 0.07) < 1e-9)
+        #expect(abs(OverlayNavigationRepeater.nextDelay(stepCount: 20, heldDuration: 2.5) - 0.07) < 1e-9)
+
+        // Zeitverlauf beim Halten nach rechts
+        var repeater = OverlayNavigationRepeater()
+        let right = OverlayNavigationDirection(dx: 1, dy: 0)
+        let down = OverlayNavigationDirection(dx: 0, dy: 1)
+
+        // Sofortiger Startschritt bei t = 10.0
+        #expect(repeater.step(heldDirection: right, now: 10.00) == right)
+        // Vor 0.30 s kein Repeat
+        #expect(repeater.step(heldDirection: right, now: 10.29) == .zero)
+        // Erste Wiederholung exakt nach 0.30 s
+        #expect(repeater.step(heldDirection: right, now: 10.30) == right)
+        // Danach 0.12 s Takt
+        #expect(repeater.step(heldDirection: right, now: 10.41) == .zero)
+        #expect(repeater.step(heldDirection: right, now: 10.42) == right)
+        #expect(repeater.step(heldDirection: right, now: 10.54) == right)
+        #expect(repeater.step(heldDirection: right, now: 10.66) == right)
+        #expect(repeater.step(heldDirection: right, now: 10.78) == right)
+        #expect(repeater.step(heldDirection: right, now: 10.90) == right)
+        // Bei t = 11.02 ist heldDuration = 1.02 s (>= 1.0 s) → nächstes Intervall 0.07 s
+        #expect(repeater.step(heldDirection: right, now: 11.02) == right)
+        #expect(repeater.step(heldDirection: right, now: 11.08) == .zero)
+        #expect(repeater.step(heldDirection: right, now: 11.09) == right)
+        #expect(repeater.step(heldDirection: right, now: 11.16) == right)
+
+        // Richtungswechsel ohne Loslassen feuert sofort und beginnt wieder bei 0.30 s
+        #expect(repeater.step(heldDirection: down, now: 11.18) == down)
+        #expect(repeater.step(heldDirection: down, now: 11.40) == .zero)
+        #expect(repeater.step(heldDirection: down, now: 11.48) == down)
+
+        // Loslassen setzt zurück; frischer D-Pad-Druck feuert sofort
+        #expect(repeater.step(heldDirection: .zero, now: 11.50) == .zero)
+        #expect(repeater.step(freshDirection: right, heldDirection: right, now: 12.00) == right)
+        #expect(repeater.step(heldDirection: right, now: 12.29) == .zero)
+        #expect(repeater.step(heldDirection: right, now: 12.30) == right)
+    }
+
+    @Test("Bildschirmtastatur-Navigation: horizontales Wrappen am Rand in derselben Zeile")
+    func keyboardNavigationHorizontalWrap() {
+        let rows = OnScreenKeyboardLayout.rows(symbols: false)
+        let lastLetterCol = rows[1].count - 1 // Zeile "q..ü" (11 Tasten, Index 10)
+
+        // Rechts raus → links rein in derselben Zeile
+        let wrappedRight = OnScreenKeyboardLayout.move(
+            from: .init(row: 1, col: lastLetterCol),
+            dx: 1,
+            dy: 0,
+            symbols: false
+        )
+        #expect(wrappedRight == .init(row: 1, col: 0))
+
+        // Links raus → rechts rein in derselben Zeile
+        let wrappedLeft = OnScreenKeyboardLayout.move(
+            from: .init(row: 1, col: 0),
+            dx: -1,
+            dy: 0,
+            symbols: false
+        )
+        #expect(wrappedLeft == .init(row: 1, col: lastLetterCol))
+
+        // Auch in der kürzeren Bodenzeile (8 Tasten) und im Symbol-Layout
+        let bottomRow = rows.count - 1
+        let lastBottomCol = rows[bottomRow].count - 1
+        #expect(
+            OnScreenKeyboardLayout.move(from: .init(row: bottomRow, col: lastBottomCol), dx: 1, dy: 0, symbols: false)
+                == .init(row: bottomRow, col: 0)
+        )
+        #expect(
+            OnScreenKeyboardLayout.move(from: .init(row: bottomRow, col: 0), dx: -1, dy: 0, symbols: true)
+                == .init(row: bottomRow, col: lastBottomCol)
+        )
+
+        // Vertikales Wrappen von oberster Zeile nach oben → Bodenzeile
+        let wrappedUp = OnScreenKeyboardLayout.move(from: .init(row: 0, col: 0), dx: 0, dy: -1, symbols: false)
+        #expect(wrappedUp == .init(row: bottomRow, col: 0))
+    }
 }

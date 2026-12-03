@@ -1417,4 +1417,201 @@ public enum OnScreenKeyboardLayout {
         let base = (symbols ? symbolRows : letterRows).map { row in row.map { Key.character($0) } }
         return base + [bottomRow]
     }
+
+    public struct Position: Equatable, Sendable {
+        public var row: Int
+        public var col: Int
+
+        public init(row: Int, col: Int) {
+            self.row = row
+            self.col = col
+        }
+    }
+
+    /// Moves the selection on the on-screen keyboard.
+    /// Horizontal movement wraps around within the same row (right edge → left edge and vice versa).
+    /// Vertical movement wraps across rows while preserving the proportional horizontal position.
+    public static func move(from position: Position, dx: Int, dy: Int, symbols: Bool) -> Position {
+        move(from: position, dx: dx, dy: dy, in: rows(symbols: symbols))
+    }
+
+    public static func move(from position: Position, dx: Int, dy: Int, in rows: [[Key]]) -> Position {
+        guard !rows.isEmpty else { return Position(row: 0, col: 0) }
+        var row = max(0, min(position.row, rows.count - 1))
+        let initialCount = rows[row].count
+        var col = initialCount > 0 ? max(0, min(position.col, initialCount - 1)) : 0
+
+        if dy != 0 {
+            let oldCount = rows[row].count
+            let newRow = ((row + dy) % rows.count + rows.count) % rows.count
+            let newCount = rows[newRow].count
+            let ratio = oldCount > 1 ? Double(col) / Double(oldCount - 1) : 0
+            row = newRow
+            col = newCount > 0 ? Int((ratio * Double(newCount - 1)).rounded()) : 0
+        }
+        if dx != 0 {
+            let count = rows[row].count
+            if count > 0 {
+                col = ((col + dx) % count + count) % count
+            }
+        }
+        return Position(row: row, col: col)
+    }
+}
+
+/// Tracks the currently typed word on the on-screen keyboard so suggestions can be queried
+/// and accepted via exact backspaces + full-word insertion.
+public struct KeyboardWordTracker: Equatable, Sendable {
+    public struct Replacement: Equatable, Sendable {
+        public let backspaceCount: Int
+        public let textToInsert: String
+
+        public init(backspaceCount: Int, textToInsert: String) {
+            self.backspaceCount = backspaceCount
+            self.textToInsert = textToInsert
+        }
+    }
+
+    public static let maxWordLength = 64
+    public static let maxSuggestions = 3
+
+    public private(set) var currentWord: String = ""
+
+    public init(currentWord: String = "") {
+        self.currentWord = currentWord
+    }
+
+    /// Records text typed via the on-screen keyboard.
+    /// Letters extend the tracked word; spaces, punctuation, digits, or symbol snippets reset it.
+    public mutating func append(_ text: String) {
+        guard !text.isEmpty, text.allSatisfy(\.isLetter) else {
+            reset()
+            return
+        }
+        if currentWord.count + text.count > Self.maxWordLength {
+            reset()
+            return
+        }
+        currentWord.append(contentsOf: text)
+    }
+
+    /// Removes the last character from the tracked word. Returns `true` if the word changed.
+    @discardableResult
+    public mutating func backspace() -> Bool {
+        guard !currentWord.isEmpty else { return false }
+        currentWord.removeLast()
+        return true
+    }
+
+    /// Clears the tracked word (e.g. on space, return, arrow navigation, focus change, or overlay close).
+    public mutating func reset() {
+        currentWord = ""
+    }
+
+    /// Filters and limits raw spell-checker completions to up to `maxCount` distinct entries.
+    public func filteredSuggestions(from raw: [String], maxCount: Int = Self.maxSuggestions) -> [String] {
+        guard !currentWord.isEmpty, maxCount > 0 else { return [] }
+        var result: [String] = []
+        var seen: Set<String> = []
+        for candidate in raw {
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed != currentWord, seen.insert(trimmed).inserted else { continue }
+            result.append(trimmed)
+            if result.count == maxCount { break }
+        }
+        return result
+    }
+
+    /// Computes how many backspaces to send and what full word + trailing space to insert, then resets the buffer.
+    public mutating func acceptSuggestion(_ suggestion: String) -> Replacement? {
+        let trimmed = suggestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !currentWord.isEmpty, !trimmed.isEmpty else { return nil }
+        let replacement = Replacement(
+            backspaceCount: currentWord.count,
+            textToInsert: trimmed + " "
+        )
+        reset()
+        return replacement
+    }
+}
+
+/// Cardinal/diagonal navigation step in an overlay (keyboard, quick menu, game hub).
+public struct OverlayNavigationDirection: Equatable, Sendable {
+    public var dx: Int
+    public var dy: Int
+
+    public static let zero = OverlayNavigationDirection(dx: 0, dy: 0)
+    public var isZero: Bool { dx == 0 && dy == 0 }
+
+    public init(dx: Int, dy: Int) {
+        self.dx = dx
+        self.dy = dy
+    }
+}
+
+/// Accelerating repeat scheduler for stick and D-pad navigation in overlays:
+/// first repeat after 0.30 s, then every 0.12 s, and after 1.0 s held every 0.07 s.
+public struct OverlayNavigationRepeater: Equatable, Sendable {
+    public static let initialDelay: TimeInterval = 0.30
+    public static let repeatInterval: TimeInterval = 0.12
+    public static let fastInterval: TimeInterval = 0.07
+    public static let fastThreshold: TimeInterval = 1.0
+
+    public private(set) var direction: OverlayNavigationDirection = .zero
+    public private(set) var holdStart: TimeInterval?
+    public private(set) var nextRepeatAt: TimeInterval = 0
+    public private(set) var stepCount: Int = 0
+
+    public init() {}
+
+    /// Pure repeat delay function for overlay stick/D-pad navigation.
+    public static func nextDelay(stepCount: Int, heldDuration: TimeInterval) -> TimeInterval {
+        if stepCount <= 1 {
+            return initialDelay
+        }
+        return heldDuration >= fastThreshold ? fastInterval : repeatInterval
+    }
+
+    public mutating func reset() {
+        direction = .zero
+        holdStart = nil
+        nextRepeatAt = 0
+        stepCount = 0
+    }
+
+    /// Evaluates navigation input at timestamp `now` and returns the step to perform on this tick.
+    public mutating func step(
+        freshDirection: OverlayNavigationDirection = .zero,
+        heldDirection: OverlayNavigationDirection,
+        now: TimeInterval
+    ) -> OverlayNavigationDirection {
+        if !freshDirection.isZero {
+            direction = freshDirection
+            holdStart = now
+            stepCount = 1
+            nextRepeatAt = now + Self.nextDelay(stepCount: stepCount, heldDuration: 0)
+            return freshDirection
+        }
+
+        guard !heldDirection.isZero else {
+            reset()
+            return .zero
+        }
+
+        if heldDirection != direction || holdStart == nil {
+            direction = heldDirection
+            holdStart = now
+            stepCount = 1
+            nextRepeatAt = now + Self.nextDelay(stepCount: stepCount, heldDuration: 0)
+            return heldDirection
+        }
+
+        guard now >= nextRepeatAt, let start = holdStart else {
+            return .zero
+        }
+        stepCount += 1
+        let heldDuration = max(0, now - start)
+        nextRepeatAt = now + Self.nextDelay(stepCount: stepCount, heldDuration: heldDuration)
+        return heldDirection
+    }
 }

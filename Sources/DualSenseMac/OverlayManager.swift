@@ -32,6 +32,8 @@ final class OverlayModel {
     var kbCapsLock = false
     var kbSymbols = false
     var kbLastTyped = ""
+    var kbCurrentWord = ""
+    var kbSuggestions: [String] = []
 
     // Grids (quick menu / game hub)
     var gridIndex = 0
@@ -67,19 +69,14 @@ final class OverlayModel {
     }
 
     func moveKeyboard(dx: Int, dy: Int) {
-        let rows = keyboardRows
-        if dy != 0 {
-            let oldCount = rows[kbRow].count
-            let newRow = (kbRow + dy + rows.count) % rows.count
-            let newCount = rows[newRow].count
-            let ratio = oldCount > 1 ? Double(kbCol) / Double(oldCount - 1) : 0
-            kbRow = newRow
-            kbCol = Int((ratio * Double(newCount - 1)).rounded())
-        }
-        if dx != 0 {
-            let count = rows[kbRow].count
-            kbCol = (kbCol + dx + count) % count
-        }
+        let next = OnScreenKeyboardLayout.move(
+            from: .init(row: kbRow, col: kbCol),
+            dx: dx,
+            dy: dy,
+            symbols: kbSymbols
+        )
+        kbRow = next.row
+        kbCol = next.col
     }
 
     var gridCount: Int {
@@ -177,6 +174,8 @@ final class OverlayManager {
     func hide() {
         model.screen = .none
         model.radialSelectedIndex = nil
+        model.kbCurrentWord = ""
+        model.kbSuggestions = []
         mainPanel?.orderOut(nil)
     }
 
@@ -292,22 +291,108 @@ private struct OverlayCard<Content: View>: View {
 struct KeyboardOverlayView: View {
     let model: OverlayModel
 
+    private var modeHint: String {
+        if model.kbSymbols { return "Symbole aktiv" }
+        if model.kbCapsLock { return "Feststelltaste aktiv" }
+        if model.kbShift { return "Großbuchstabe" }
+        return "Stick / Steuerkreuz navigieren"
+    }
+
     var body: some View {
         OverlayCard(
             title: "Tastatur",
-            hint: "✕ tippen · □ löschen · △ Leerzeichen · R2 Return · L1 ⇧ · R1 Symbole · ○ schließen"
+            hint: modeHint
         ) {
-            VStack(spacing: 8) {
-                ForEach(Array(model.keyboardRows.enumerated()), id: \.offset) { rowIdx, row in
-                    HStack(spacing: 8) {
-                        ForEach(Array(row.enumerated()), id: \.offset) { colIdx, key in
-                            keyView(key, selected: rowIdx == model.kbRow && colIdx == model.kbCol)
+            VStack(spacing: 10) {
+                suggestionBar
+
+                VStack(spacing: 8) {
+                    ForEach(Array(model.keyboardRows.enumerated()), id: \.offset) { rowIdx, row in
+                        HStack(spacing: 8) {
+                            ForEach(Array(row.enumerated()), id: \.offset) { colIdx, key in
+                                keyView(key, selected: rowIdx == model.kbRow && colIdx == model.kbCol)
+                            }
                         }
                     }
                 }
+
+                Divider()
+                    .overlay(Color.white.opacity(0.12))
+                    .padding(.top, 2)
+
+                Text("✕ Taste · □ Löschen · △ Leertaste · L1 ⇧ · R1 Symbole · L2 Vorschlag/← · R2 Return · L3/🎤 Sprache · ◯ schließen")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
         }
         .frame(width: 900)
+    }
+
+    @ViewBuilder
+    private var suggestionBar: some View {
+        HStack(spacing: 10) {
+            if !model.kbSuggestions.isEmpty {
+                ForEach(Array(model.kbSuggestions.prefix(KeyboardWordTracker.maxSuggestions).enumerated()), id: \.offset) { idx, word in
+                    suggestionPill(word, isPrimary: idx == 0)
+                }
+                Spacer(minLength: 0)
+                if !model.kbCurrentWord.isEmpty {
+                    Text("„\(model.kbCurrentWord)“")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            } else if !model.kbCurrentWord.isEmpty {
+                Text("„\(model.kbCurrentWord)“ · keine Vorschläge")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            } else {
+                Text("Wortvorschläge erscheinen beim Tippen (L2 übernimmt den ersten Vorschlag)")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.38))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38, alignment: .leading)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08))
+        )
+    }
+
+    @ViewBuilder
+    private func suggestionPill(_ word: String, isPrimary: Bool) -> some View {
+        HStack(spacing: 6) {
+            if isPrimary {
+                Text("L2")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(overlayAccent, in: Capsule())
+            }
+            Text(word)
+                .font(.callout.weight(isPrimary ? .semibold : .medium))
+                .foregroundStyle(isPrimary ? .white : .white.opacity(0.85))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, isPrimary ? 10 : 12)
+        .padding(.vertical, 5)
+        .background(
+            isPrimary ? overlayAccent.opacity(0.24) : Color.white.opacity(0.08),
+            in: Capsule()
+        )
+        .overlay(
+            Capsule().strokeBorder(isPrimary ? overlayAccent.opacity(0.85) : Color.white.opacity(0.14))
+        )
     }
 
     private func label(for key: OnScreenKeyboardLayout.Key) -> (String, Bool) {
