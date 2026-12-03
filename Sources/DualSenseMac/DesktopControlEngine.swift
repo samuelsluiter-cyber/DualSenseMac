@@ -93,7 +93,8 @@ final class DesktopControlEngine {
     private var lastTouch: (x: Double, y: Double)?
     private var touchWasTwoFinger = false
     private var touchClickWasTwoFinger = false
-    private var overlayStickRepeatAt: TimeInterval = 0
+    private var overlayNavRepeater = OverlayNavigationRepeater()
+    private var keyboardWordTracker = KeyboardWordTracker()
     private var radialTriggerButton: ControllerButton?
     private var radialHapticAt: TimeInterval = 0
     private var volumeRepeatAt: TimeInterval = 0
@@ -360,6 +361,9 @@ final class DesktopControlEngine {
         if frontmostBundleID != bundleID { frontmostBundleID = bundleID }
         if frontmostURL != bundleURL { frontmostURL = bundleURL }
         if didChangeApp {
+            if overlays.model.screen == .keyboard {
+                resetKeyboardWord()
+            }
             rebuildEffectiveBindingsCache()
             if overlays.model.screen == .cheatSheet {
                 refreshCheatSheetModel()
@@ -1183,11 +1187,12 @@ final class DesktopControlEngine {
 
     private func openOverlay(_ screen: OverlayModel.Screen) {
         releaseEverything()
-        overlayStickRepeatAt = 0
+        overlayNavRepeater.reset()
         let model = overlays.model
         switch screen {
         case .keyboard:
             model.kbRow = 1; model.kbCol = 0; model.kbSymbols = false; model.kbShift = false
+            resetKeyboardWord()
         case .quickMenu:
             model.quickTiles = buildQuickTiles()
             model.gridIndex = 0
@@ -1224,7 +1229,7 @@ final class DesktopControlEngine {
         guard mode == .desktop, !unlock.isScreenLocked, accessibilityGranted,
               controllerInfo != nil || !hidButtons.isEmpty else { return }
         releaseEverything()
-        overlayStickRepeatAt = 0
+        overlayNavRepeater.reset()
         radialHapticAt = 0
         let model = overlays.model
         model.radialItems = DesktopControlSettings.completeRadialItems(settings.radialItems)
@@ -1250,7 +1255,8 @@ final class DesktopControlEngine {
         overlays.hide()
         radialTriggerButton = nil
         radialHapticAt = 0
-        overlayStickRepeatAt = 0
+        overlayNavRepeater.reset()
+        resetKeyboardWord()
         repeatAction.removeAll()
         nextRepeat.removeAll()
         consumed.formUnion(currentPressed) // swallow the closing press
@@ -1285,47 +1291,78 @@ final class DesktopControlEngine {
             return
         }
 
-        // Navigation: D-pad presses + left stick flicks with repeat
-        var nav = (dx: 0, dy: 0)
-        if fresh.contains(.dpadLeft) { nav.dx = -1 }
-        if fresh.contains(.dpadRight) { nav.dx = 1 }
-        if fresh.contains(.dpadUp) { nav.dy = -1 }
-        if fresh.contains(.dpadDown) { nav.dy = 1 }
+        // Navigation: D-pad presses + stick flicks with accelerating repeat
+        var freshDir = OverlayNavigationDirection.zero
+        if fresh.contains(.dpadLeft) { freshDir.dx = -1 }
+        if fresh.contains(.dpadRight) { freshDir.dx = 1 }
+        if fresh.contains(.dpadUp) { freshDir.dy = -1 }
+        if fresh.contains(.dpadDown) { freshDir.dy = 1 }
+
         let dpadHeld = snap.pressed.intersection([.dpadLeft, .dpadRight, .dpadUp, .dpadDown])
         let navStick = settings.swapSticks ? snap.rightStick : snap.leftStick
         let stick = StickMath.applyDeadzone(x: navStick.x, y: navStick.y, deadzone: 0.5)
-        if nav == (0, 0) {
-            var sdx = 0, sdy = 0
-            if abs(stick.x) > abs(stick.y) { sdx = stick.x > 0 ? 1 : (stick.x < 0 ? -1 : 0) } else { sdy = stick.y > 0 ? -1 : (stick.y < 0 ? 1 : 0) }
-            if dpadHeld.contains(.dpadLeft) { sdx = -1 } else if dpadHeld.contains(.dpadRight) { sdx = 1 }
-            if dpadHeld.contains(.dpadUp) { sdy = -1 } else if dpadHeld.contains(.dpadDown) { sdy = 1 }
-            if (sdx != 0 || sdy != 0) {
-                if now >= overlayStickRepeatAt {
-                    nav = (sdx, sdy)
-                    overlayStickRepeatAt = now + (overlayStickRepeatAt == 0 ? 0.32 : 0.11)
-                }
-            } else {
-                overlayStickRepeatAt = 0
-            }
-        } else {
-            overlayStickRepeatAt = now + 0.35
+        var heldDir = OverlayNavigationDirection.zero
+        if !dpadHeld.isEmpty {
+            if dpadHeld.contains(.dpadLeft) { heldDir.dx = -1 } else if dpadHeld.contains(.dpadRight) { heldDir.dx = 1 }
+            if dpadHeld.contains(.dpadUp) { heldDir.dy = -1 } else if dpadHeld.contains(.dpadDown) { heldDir.dy = 1 }
+        } else if abs(stick.x) > abs(stick.y) {
+            heldDir.dx = stick.x > 0 ? 1 : (stick.x < 0 ? -1 : 0)
+        } else if stick.y != 0 {
+            heldDir.dy = stick.y > 0 ? -1 : 1
         }
+        let nav = overlayNavRepeater.step(freshDirection: freshDir, heldDirection: heldDir, now: now)
 
         switch model.screen {
         case .keyboard:
-            if nav != (0, 0) { model.moveKeyboard(dx: nav.dx, dy: nav.dy); haptic(light: true) }
+            if !nav.isZero { model.moveKeyboard(dx: nav.dx, dy: nav.dy); haptic(light: true) }
             if fresh.contains(.cross) { pressKeyboardKey(model.selectedKey) }
-            if fresh.contains(.square) { synth.press(KeyCodes.delete); repeatAction[.square] = .backspace; nextRepeat[.square] = now + 0.4 }
-            if fresh.contains(.triangle) { synth.press(KeyCodes.space) }
-            if fresh.contains(.r2) || fresh.contains(.options) { synth.press(KeyCodes.returnKey) }
+            if fresh.contains(.square) {
+                synth.press(KeyCodes.delete)
+                if keyboardWordTracker.backspace() { refreshKeyboardSuggestions() }
+                haptic(light: true)
+                repeatAction[.square] = .backspace
+                nextRepeat[.square] = now + 0.4
+            }
+            if fresh.contains(.triangle) {
+                synth.press(KeyCodes.space)
+                resetKeyboardWord()
+                haptic(light: true)
+            }
+            if fresh.contains(.r2) || fresh.contains(.options) {
+                synth.press(KeyCodes.returnKey)
+                resetKeyboardWord()
+                haptic(light: true)
+            }
             if fresh.contains(.l1) { pressKeyboardKey(.shift) }
-            if fresh.contains(.r1) { model.kbSymbols.toggle(); model.kbCol = min(model.kbCol, model.keyboardRows[model.kbRow].count - 1) }
-            if fresh.contains(.l2) { synth.press(KeyCodes.leftArrow) }
+            if fresh.contains(.r1) {
+                model.kbSymbols.toggle()
+                model.kbCol = min(model.kbCol, model.keyboardRows[model.kbRow].count - 1)
+                haptic(light: true)
+            }
+            if fresh.contains(.l2) {
+                if let suggestion = model.kbSuggestions.first,
+                   let replacement = keyboardWordTracker.acceptSuggestion(suggestion) {
+                    for _ in 0..<replacement.backspaceCount {
+                        synth.press(KeyCodes.delete)
+                    }
+                    synth.type(text: replacement.textToInsert, maxUnitsPerEvent: 1)
+                    if model.kbShift && !model.kbCapsLock { model.kbShift = false }
+                    overlays.model.kbCurrentWord = ""
+                    overlays.model.kbSuggestions = []
+                    haptic()
+                } else {
+                    synth.press(KeyCodes.leftArrow)
+                    resetKeyboardWord()
+                    haptic(light: true)
+                }
+            }
             if fresh.contains(.l3) || fresh.contains(.mute) { closeOverlay(); perform(.voiceInput); return }
             if fresh.contains(.circle) || fresh.contains(.ps) { closeOverlay(); return }
             // Backspace auto-repeat
             if snap.pressed.contains(.square), let at = nextRepeat[.square], now >= at {
-                synth.press(KeyCodes.delete); nextRepeat[.square] = now + 0.06
+                synth.press(KeyCodes.delete)
+                if keyboardWordTracker.backspace() { refreshKeyboardSuggestions() }
+                nextRepeat[.square] = now + 0.06
             }
             if justReleased.contains(.square) { nextRepeat[.square] = nil; repeatAction[.square] = nil }
             // Keep mouse + scrolling available via touchpad and right stick
@@ -1337,7 +1374,7 @@ final class DesktopControlEngine {
             synth.scroll(dx: sx, dy: sy)
 
         case .quickMenu, .gameHub:
-            if nav != (0, 0) { model.moveGrid(dx: nav.dx, dy: nav.dy); haptic(light: true) }
+            if !nav.isZero { model.moveGrid(dx: nav.dx, dy: nav.dy); haptic(light: true) }
             if fresh.contains(.cross) {
                 let index = model.gridIndex
                 let isHub = model.screen == .gameHub
@@ -1432,6 +1469,30 @@ final class DesktopControlEngine {
         }
     }
 
+    private func resetKeyboardWord() {
+        keyboardWordTracker.reset()
+        overlays.model.kbCurrentWord = ""
+        overlays.model.kbSuggestions = []
+    }
+
+    private func refreshKeyboardSuggestions() {
+        let word = keyboardWordTracker.currentWord
+        overlays.model.kbCurrentWord = word
+        guard !word.isEmpty else {
+            overlays.model.kbSuggestions = []
+            return
+        }
+        // NSSpellChecker.shared must only be accessed on the main thread (engine is @MainActor).
+        let range = NSRange(location: 0, length: (word as NSString).length)
+        let raw = NSSpellChecker.shared.completions(
+            forPartialWordRange: range,
+            in: word,
+            language: "de",
+            inSpellDocumentWithTag: 0
+        ) ?? []
+        overlays.model.kbSuggestions = keyboardWordTracker.filteredSuggestions(from: raw)
+    }
+
     private func pressKeyboardKey(_ key: OnScreenKeyboardLayout.Key?) {
         guard let key else { return }
         let model = overlays.model
@@ -1439,12 +1500,21 @@ final class DesktopControlEngine {
         switch key {
         case .character(let c):
             let upper = (model.kbShift || model.kbCapsLock) && !model.kbSymbols
-            synth.type(text: upper ? c.uppercased() : c)
+            let typed = upper ? c.uppercased() : c
+            synth.type(text: typed)
             model.kbLastTyped = c
             if model.kbShift && !model.kbCapsLock { model.kbShift = false }
-        case .backspace: synth.press(KeyCodes.delete)
-        case .space: synth.press(KeyCodes.space)
-        case .enter: synth.press(KeyCodes.returnKey)
+            keyboardWordTracker.append(typed)
+            refreshKeyboardSuggestions()
+        case .backspace:
+            synth.press(KeyCodes.delete)
+            if keyboardWordTracker.backspace() { refreshKeyboardSuggestions() }
+        case .space:
+            synth.press(KeyCodes.space)
+            resetKeyboardWord()
+        case .enter:
+            synth.press(KeyCodes.returnKey)
+            resetKeyboardWord()
         case .shift:
             if model.kbCapsLock {
                 model.kbCapsLock = false; model.kbShift = false
@@ -1455,9 +1525,16 @@ final class DesktopControlEngine {
             }
         case .symbols:
             model.kbSymbols.toggle()
-        case .left: synth.press(KeyCodes.leftArrow)
-        case .right: synth.press(KeyCodes.rightArrow)
-        case .tab: synth.press(KeyCodes.tab)
+            model.kbCol = min(model.kbCol, model.keyboardRows[model.kbRow].count - 1)
+        case .left:
+            synth.press(KeyCodes.leftArrow)
+            resetKeyboardWord()
+        case .right:
+            synth.press(KeyCodes.rightArrow)
+            resetKeyboardWord()
+        case .tab:
+            synth.press(KeyCodes.tab)
+            resetKeyboardWord()
         case .dictation: closeOverlay(); perform(.voiceInput)
         case .close: closeOverlay()
         }
@@ -1683,6 +1760,8 @@ final class DesktopControlEngine {
         layerState.reset()
         radialTriggerButton = nil
         radialHapticAt = 0
+        overlayNavRepeater.reset()
+        resetKeyboardWord()
         cancelVoiceRecording()
     }
 
