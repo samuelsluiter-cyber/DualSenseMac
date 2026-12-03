@@ -724,6 +724,8 @@ public struct RadialItem: Codable, Equatable, Hashable, Sendable {
 /// Pure stick-to-segment geometry for the radial menu (0° = top, clockwise).
 public enum RadialMenuMath {
     public static let defaultDeadzone: Double = 0.5
+    public static let defaultExitDeadzone: Double = 0.40
+    public static let defaultAngularHysteresisDegrees: Double = 6.0
 
     public static let directionLabels: [String] = [
         "↑ Oben",
@@ -736,16 +738,27 @@ public enum RadialMenuMath {
         "↖ Oben links"
     ]
 
+    /// Selects the stick vector used by the radial menu, honoring `swapSticks`.
+    public static func selectionStick(
+        left: (x: Double, y: Double),
+        right: (x: Double, y: Double),
+        swapSticks: Bool
+    ) -> (x: Double, y: Double) {
+        swapSticks ? left : right
+    }
+
     /// Converts a stick vector (x right-positive, y up-positive) into a clockwise angle in `[0, 360)` where `0°` is up.
     public static func angleDegrees(x: Double, y: Double) -> Double {
+        guard x.isFinite, y.isFinite else { return 0 }
         var degrees = atan2(x, y) * 180.0 / .pi
         if degrees < 0 { degrees += 360.0 }
+        if degrees >= 360.0 { degrees = 0 }
         return degrees
     }
 
     /// Maps a clockwise angle in degrees (`0°` = top) to a segment index in `0..<count`.
     public static func segmentIndex(angleDegrees: Double, count: Int = RadialItem.slotCount) -> Int {
-        guard count > 0 else { return 0 }
+        guard count > 0, angleDegrees.isFinite else { return 0 }
         let sector = 360.0 / Double(count)
         var normalized = angleDegrees.truncatingRemainder(dividingBy: 360.0)
         if normalized < 0 { normalized += 360.0 }
@@ -760,10 +773,46 @@ public enum RadialMenuMath {
         deadzone: Double = defaultDeadzone,
         count: Int = RadialItem.slotCount
     ) -> Int? {
-        guard count > 0 else { return nil }
+        guard count > 0, x.isFinite, y.isFinite else { return nil }
         let magnitude = (x * x + y * y).squareRoot()
         guard magnitude >= deadzone else { return nil }
         return segmentIndex(angleDegrees: angleDegrees(x: x, y: y), count: count)
+    }
+
+    /// Hysteresis-stabilized segment selection for high-frequency stick polling (prevents boundary chatter and haptic spam).
+    public static func nextSegmentIndex(
+        x: Double,
+        y: Double,
+        currentIndex: Int?,
+        enterDeadzone: Double = defaultDeadzone,
+        exitDeadzone: Double = defaultExitDeadzone,
+        angularHysteresisDegrees: Double = defaultAngularHysteresisDegrees,
+        count: Int = RadialItem.slotCount
+    ) -> Int? {
+        guard count > 0, x.isFinite, y.isFinite else { return nil }
+        let magnitude = (x * x + y * y).squareRoot()
+        let effectiveEnter = max(0, enterDeadzone)
+        let effectiveExit = min(effectiveEnter, max(0, exitDeadzone))
+
+        if let current = currentIndex, (0..<count).contains(current) {
+            guard magnitude >= effectiveExit else { return nil }
+            let angle = angleDegrees(x: x, y: y)
+            let candidate = segmentIndex(angleDegrees: angle, count: count)
+            if candidate == current { return current }
+
+            let sector = 360.0 / Double(count)
+            let currentCenter = Double(current) * sector
+            var diff = abs(angle - currentCenter)
+            if diff > 180.0 { diff = 360.0 - diff }
+            let hysteresis = min(max(0, angularHysteresisDegrees), sector / 2.0)
+            if diff < (sector / 2.0) + hysteresis {
+                return current
+            }
+            return candidate
+        } else {
+            guard magnitude >= effectiveEnter else { return nil }
+            return segmentIndex(angleDegrees: angleDegrees(x: x, y: y), count: count)
+        }
     }
 }
 
@@ -1168,7 +1217,7 @@ public struct CheatSheetPresentation: Equatable, Sendable {
             .filter { $0.tap == .radialMenu || $0.hold == .radialMenu || $0.layer == .radialMenu }
             .map(\.button.shortName)
         if !radialButtons.isEmpty {
-            hints.append("Radial-Menü (\(radialButtons.joined(separator: " / "))): halten + rechter Stick (○ Abbruch)")
+            hints.append("Radial-Menü (\(radialButtons.joined(separator: " / "))): halten + \(volumeStick) (○ Abbruch)")
         }
 
         return CheatSheetPresentation(

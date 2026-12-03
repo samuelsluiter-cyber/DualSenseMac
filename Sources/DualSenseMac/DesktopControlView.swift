@@ -105,6 +105,9 @@ struct DesktopControlView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.top, 4)
+        .onChange(of: selectedSection) { _, _ in
+            hoveredRadialSlot = nil
+        }
         .sheet(item: $editingCombo) { item in
             KeyComboEditor(combo: item.combo) { result in
                 if let result { apply(.keyCombo(result), to: item.button, slot: item.slot, profileID: item.profileID) }
@@ -434,9 +437,10 @@ struct DesktopControlView: View {
         let triggerButtons = engine.settings.bindings
             .filter { $0.tap == .radialMenu || $0.hold == .radialMenu || $0.layer == .radialMenu }
             .map(\.button.shortName)
+        let radialStickLabel = engine.settings.swapSticks ? "linker Stick" : "rechter Stick"
         let triggerHint = triggerButtons.isEmpty
             ? "Lege „Radial-Menü (halten + Stick)“ oben auf eine Taste"
-            : "\(triggerButtons.joined(separator: " / ")) gedrückt halten + rechter Stick · Loslassen führt aus · Mitte / ○ bricht ab"
+            : "\(triggerButtons.joined(separator: " / ")) gedrückt halten + \(radialStickLabel) · Loslassen führt aus · Mitte / ○ bricht ab"
 
         return GroupBox {
             VStack(alignment: .leading, spacing: 10) {

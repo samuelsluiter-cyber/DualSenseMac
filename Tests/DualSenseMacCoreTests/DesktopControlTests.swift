@@ -513,13 +513,14 @@ struct DesktopControlTests {
         let fallbackBundle = CheatSheetPresentation.build(settings: settings, frontmostBundleID: "com.example.nameless", frontmostAppName: "")
         #expect(fallbackBundle.profileBadge == "App-Profil: com.example.nameless")
 
-        // Vertauschte Sticks spiegeln sich in Sticks- und Combo-Hinweis wider
+        // Vertauschte Sticks spiegeln sich in Sticks-, Combo- und Radial-Hinweis wider
         settings.swapSticks = true
         let swapped = CheatSheetPresentation.build(settings: settings, frontmostBundleID: nil)
         #expect(swapped.sticksSummary == "Rechts: Maus · Links: Scrollen")
         #expect(swapped.comboSummary.contains("linker Stick"))
+        #expect(swapped.triggerAndVoiceSummary?.contains("Radial-Menü (R3): halten + linker Stick") == true)
         #expect(global.rows.first(where: { $0.button == .r3 })?.holdLabel == "Radial-Menü")
-        #expect(global.triggerAndVoiceSummary?.contains("Radial-Menü") == true)
+        #expect(global.triggerAndVoiceSummary?.contains("Radial-Menü (R3): halten + rechter Stick") == true)
     }
 
     @Test("RadialMenuMath: Totzone ~0,5 und Winkel→Segment (0° = oben, im Uhrzeigersinn)")
@@ -667,5 +668,64 @@ struct DesktopControlTests {
         s.macros.removeAll()
         s.syncMacroReferences()
         #expect(s.radialItems[0].action == .none)
+    }
+
+    @Test("RadialMenuMath: Hysterese gegen Zittern an Totzone/Segmentgrenzen, swapSticks und NaN-Schutz")
+    func radialMenuHysteresisAndSwapSticks() {
+        // swapSticks wählt linken statt rechten Stick
+        let left = (x: 0.0, y: 1.0)
+        let right = (x: 1.0, y: 0.0)
+        let normalStick = RadialMenuMath.selectionStick(left: left, right: right, swapSticks: false)
+        let swappedStick = RadialMenuMath.selectionStick(left: left, right: right, swapSticks: true)
+        #expect(RadialMenuMath.segmentIndex(x: normalStick.x, y: normalStick.y) == 2)   // rechts
+        #expect(RadialMenuMath.segmentIndex(x: swappedStick.x, y: swappedStick.y) == 0) // oben
+
+        // Totzonen-Hysterese: Eintritt erst ab 0.50, Halten bis 0.40, Austritt unter 0.40
+        #expect(RadialMenuMath.nextSegmentIndex(x: 0, y: 0.49, currentIndex: nil) == nil)
+        #expect(RadialMenuMath.nextSegmentIndex(x: 0, y: 0.50, currentIndex: nil) == 0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: 0, y: 0.45, currentIndex: 0) == 0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: 0, y: 0.40, currentIndex: 0) == 0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: 0, y: 0.39, currentIndex: 0) == nil)
+        #expect(RadialMenuMath.nextSegmentIndex(x: 0, y: 0.45, currentIndex: nil) == nil)
+
+        // Winkel-Hysterese an 22,5°-Grenze (0 ↔ 1): leichtes Überschreiten auf 24° bleibt bei 0, erst >= 28,5° wechselt auf 1
+        func vec(degrees: Double, mag: Double = 0.9) -> (x: Double, y: Double) {
+            let rad = degrees * .pi / 180.0
+            return (sin(rad) * mag, cos(rad) * mag)
+        }
+        let border24 = vec(degrees: 24.0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: border24.x, y: border24.y, currentIndex: 0) == 0)
+        let past29 = vec(degrees: 29.0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: past29.x, y: past29.y, currentIndex: 0) == 1)
+        // Zittern zurück auf 22° bleibt stabil bei 1
+        let back22 = vec(degrees: 22.0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: back22.x, y: back22.y, currentIndex: 1) == 1)
+        let back15 = vec(degrees: 15.0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: back15.x, y: back15.y, currentIndex: 1) == 0)
+
+        // Wrap-Around über 0° / 360° (Segment 0 ↔ 7 an 337,5°-Grenze)
+        let border335 = vec(degrees: 335.0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: border335.x, y: border335.y, currentIndex: 0) == 0)
+        let past330 = vec(degrees: 330.0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: past330.x, y: past330.y, currentIndex: 0) == 7)
+        let border340 = vec(degrees: 340.0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: border340.x, y: border340.y, currentIndex: 7) == 7)
+        let past345 = vec(degrees: 345.0)
+        #expect(RadialMenuMath.nextSegmentIndex(x: past345.x, y: past345.y, currentIndex: 7) == 0)
+
+        // Nicht-finite Werte und Minimal-Negativwert nahe 0° crashen nicht und bleiben in [0, 360)
+        #expect(RadialMenuMath.angleDegrees(x: -1e-17, y: 1.0) < 360.0)
+        #expect(RadialMenuMath.segmentIndex(x: .nan, y: 1.0) == nil)
+        #expect(RadialMenuMath.nextSegmentIndex(x: .infinity, y: 0.0, currentIndex: 0) == nil)
+        #expect(RadialMenuMath.segmentIndex(angleDegrees: .nan) == 0)
+    }
+
+    @Test("R3 Standardbelegung: Tap (Mittelklick) startet nicht beim Drücken, Hold (Radial-Menü) bleibt erlaubt")
+    func r3DefaultTapVsHoldPolicy() {
+        let r3 = DesktopControlSettings().binding(for: .r3)
+        #expect(r3.tap == .middleClick)
+        #expect(r3.hold == .radialMenu)
+        #expect(!VoicePushToTalkPolicy.shouldStartImmediatelyOnPress(binding: r3))
+        #expect(VoicePushToTalkPolicy.shouldTriggerHold(binding: r3, hasActiveMomentary: false))
     }
 }
