@@ -398,4 +398,39 @@ struct VoiceInputTests {
         let firstArg = try #require(liveArgs.first)
         #expect(!firstArg.isEmpty)
     }
+
+    @Test("WhisperServerStartupPolicy bricht Port-Retry ab, sobald stopServer die Generation erhöht hat")
+    func whisperServerStartupPolicyStopsRetryOnExplicitStop() {
+        // Normale Port-Kollision bei Versuch 1 mit unveränderter Generation & lesbarem Modell → Retry erlaubt
+        #expect(WhisperServerStartupPolicy.shouldRetryAfterExit(
+            attempt: 1,
+            maxAttempts: 3,
+            startedAtGeneration: 0,
+            currentGeneration: 0,
+            modelReadable: true
+        ))
+        // Externer Stop (z. B. Schnellmodus aus / Modellwechsel / Beenden) erhöht Generation → KEIN Retry!
+        #expect(!WhisperServerStartupPolicy.shouldRetryAfterExit(
+            attempt: 1,
+            maxAttempts: 3,
+            startedAtGeneration: 0,
+            currentGeneration: 1,
+            modelReadable: true
+        ))
+        // Letzter Versuch oder fehlendes Modell → KEIN Retry
+        #expect(!WhisperServerStartupPolicy.shouldRetryAfterExit(
+            attempt: 3,
+            maxAttempts: 3,
+            startedAtGeneration: 0,
+            currentGeneration: 0,
+            modelReadable: true
+        ))
+        #expect(!WhisperServerStartupPolicy.shouldRetryAfterExit(
+            attempt: 1,
+            maxAttempts: 3,
+            startedAtGeneration: 0,
+            currentGeneration: 0,
+            modelReadable: false
+        ))
+    }
 }

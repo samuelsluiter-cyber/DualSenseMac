@@ -83,7 +83,7 @@ final class DesktopControlEngine {
     private var skipRelease: Set<ControllerButton> = []
     private var pressStart: [ControllerButton: TimeInterval] = [:]
     private var holdFired: Set<ControllerButton> = []
-    private var consumed: Set<ControllerButton> = []
+    private var consumed = ButtonConsumedTracker()
     private var activeMomentary: [ControllerButton: DesktopAction] = [:]
     private var repeatAction: [ControllerButton: DesktopAction] = [:]
     private var nextRepeat: [ControllerButton: TimeInterval] = [:]
@@ -120,7 +120,7 @@ final class DesktopControlEngine {
                 self.controllerInfo = info
             }
             if info == nil {
-                self.releaseEverything()
+                self.releaseEverything(controllerDisconnected: true)
                 if wasConnected {
                     self.overlays.hide()
                 }
@@ -138,7 +138,10 @@ final class DesktopControlEngine {
             if self.screenLocked != locked {
                 self.screenLocked = locked
             }
-            if locked { self.cancelRunningMacro() }
+            if locked {
+                self.cancelRunningMacro()
+                if self.recordingMacroID != nil { self.stopMacroRecording() }
+            }
             self.releaseEverything()
             self.overlays.hide()
             self.retuneTimer()
@@ -168,7 +171,7 @@ final class DesktopControlEngine {
     func updateHIDButtons(_ buttons: Set<ControllerButton>) {
         guard buttons != hidButtons else { return }
         hidButtons = buttons
-        wakeFromIdle()
+        wakeFromIdle(forceTick: true)
     }
 
     func start() {
@@ -207,14 +210,14 @@ final class DesktopControlEngine {
         timer.schedule(deadline: .now(), repeating: .milliseconds(sched.intervalMS), leeway: .milliseconds(sched.leewayMS))
     }
 
-    private func wakeFromIdle() {
+    private func wakeFromIdle(forceTick: Bool = false) {
         let now = ProcessInfo.processInfo.systemUptime
         lastActiveInputTime = now
         let wasIdle = isEngineIdle
         isEngineIdle = false
         input.setIdleWake(armed: false, deadzone: settings.deadzone)
         retuneTimer()
-        if wasIdle {
+        if (wasIdle || forceTick) && timer != nil {
             tick()
         }
     }
@@ -420,6 +423,7 @@ final class DesktopControlEngine {
         guard newMode != mode else { return }
         mode = newMode
         if newMode != .desktop {
+            cancelRunningMacro()
             homeFromGame = false
             homeGameApp = nil
         }
@@ -446,6 +450,8 @@ final class DesktopControlEngine {
             if trusted != accessibilityGranted {
                 accessibilityGranted = trusted
                 if !trusted {
+                    cancelRunningMacro()
+                    if recordingMacroID != nil { stopMacroRecording() }
                     releaseEverything()
                     overlays.hide()
                 }
@@ -454,8 +460,8 @@ final class DesktopControlEngine {
         }
 
         guard var snap = input.snapshot() else {
-            if !previous.pressed.isEmpty {
-                releaseEverything()
+            if !previous.pressed.isEmpty || !currentPressed.isEmpty || !consumed.buttons.isEmpty {
+                releaseEverything(controllerDisconnected: true)
             } else if synth.isHoldingCommand && now >= switcherDeadline {
                 synth.releaseHeldCommand()
             }
@@ -508,11 +514,10 @@ final class DesktopControlEngine {
 
         currentPressed = snap.pressed
 
-        // Clear "consumed" flags once a button is released – its release must not fire anything.
-        skipRelease = []
-        for b in justReleased where consumed.contains(b) {
-            consumed.remove(b)
-            skipRelease.insert(b)
+        // Clear "consumed" flags once a button is released – its release must not fire anything –
+        // and drop any stale non-pressed entries so a subsequent press is never swallowed.
+        skipRelease = consumed.beginTick(currentPressed: snap.pressed, previousPressed: previous.pressed)
+        for b in skipRelease {
             if let momentary = activeMomentary.removeValue(forKey: b) { end(momentary, button: b) }
             pressStart[b] = nil
             holdFired.remove(b)
@@ -533,7 +538,7 @@ final class DesktopControlEngine {
         // Global chord: Create + Options toggles game/desktop mode – works in every mode.
         if snap.pressed.contains(.create) && snap.pressed.contains(.options)
             && (justPressed.contains(.create) || justPressed.contains(.options)) {
-            consumed.formUnion([.create, .options])
+            consumed.markConsumed([.create, .options])
             if mode == .off {
                 update { $0.enabled = true }
             } else {
@@ -578,7 +583,7 @@ final class DesktopControlEngine {
         if snap.pressed.contains(.ps), let start = pressStart[.ps], !holdFired.contains(.ps),
            now - start >= max(settings.holdThreshold, 0.8) {
             holdFired.insert(.ps)
-            consumed.insert(.ps)
+            consumed.markConsumed(.ps)
             toggleGameMode()
             return
         }
@@ -653,7 +658,7 @@ final class DesktopControlEngine {
             let confirm = justPressed.contains(.cross)
             let cancel = justPressed.contains(.circle)
             if confirm || cancel {
-                consumed.insert(confirm ? .cross : .circle)
+                consumed.markConsumed(confirm ? .cross : .circle)
                 if cancel { synth.press(KeyCodes.escape) }
                 synth.releaseHeldCommand()
                 if confirm { haptic() }
@@ -661,12 +666,13 @@ final class DesktopControlEngine {
                 for (button, action) in repeatAction where isSwitcher(action) {
                     repeatAction[button] = nil
                     nextRepeat[button] = nil
-                    consumed.insert(button)
+                    consumed.markConsumed(button)
                 }
             }
         }
 
         for button in ControllerButton.orderedForInput {
+            guard mode == .desktop, overlays.model.screen == .none else { break }
             if consumed.contains(button) {
                 // Layer actions are consumed but may still auto-repeat while held (e.g. L1+R2 zoom)
                 if snap.pressed.contains(button), let action = repeatAction[button], let at = nextRepeat[button], now >= at {
@@ -697,7 +703,7 @@ final class DesktopControlEngine {
 
                 if layerHeld && binding.layer != .none {
                     layerState.markUsedAsModifier()
-                    consumed.insert(button) // layer press never also fires tap/hold
+                    consumed.markConsumed(button) // layer press never also fires tap/hold
                     pressStart[button] = now
                     fire(binding.layer, button: button, now: now, isMomentaryStart: true)
                     continue
@@ -942,14 +948,14 @@ final class DesktopControlEngine {
                 }
             }
             if startDelay > 0 { try? await Task.sleep(for: .seconds(startDelay)) }
-            guard let self, !Task.isCancelled, !self.unlock.isScreenLocked else { return }
+            guard let self, !Task.isCancelled, !self.unlock.isScreenLocked, self.mode == .desktop, self.accessibilityGranted else { return }
             await self.runSteps(macro.steps, depth: 0)
         }
     }
 
     private func runSteps(_ steps: [MacroStep], depth: Int) async {
         for step in steps {
-            if Task.isCancelled || unlock.isScreenLocked { return }
+            if Task.isCancelled || unlock.isScreenLocked || mode != .desktop || !accessibilityGranted { return }
             switch step {
             case .delay(let ms):
                 try? await Task.sleep(for: .milliseconds(max(0, min(ms, 60_000))))
@@ -1203,13 +1209,13 @@ final class DesktopControlEngine {
                 guard let self else { return }
                 let games = await self.library.scan()
                 self.overlays.model.games = games
-                if !games.isEmpty {
-                    self.overlays.model.gridIndex = min(self.overlays.model.gridIndex, games.count - 1)
-                } else {
-                    self.overlays.model.gridIndex = 0
-                }
                 self.overlays.model.gamesLoading = false
                 if self.overlays.model.screen == .gameHub {
+                    if !games.isEmpty {
+                        self.overlays.model.gridIndex = min(self.overlays.model.gridIndex, games.count - 1)
+                    } else {
+                        self.overlays.model.gridIndex = 0
+                    }
                     self.overlays.relayout()
                 }
             }
@@ -1259,7 +1265,7 @@ final class DesktopControlEngine {
         resetKeyboardWord()
         repeatAction.removeAll()
         nextRepeat.removeAll()
-        consumed.formUnion(currentPressed) // swallow the closing press
+        consumed.consumeCurrentlyHeld(currentPressed) // swallow the closing press
     }
 
     private func buildQuickTiles() -> [QuickMenuTile] {
@@ -1284,7 +1290,7 @@ final class DesktopControlEngine {
 
     private func handleOverlay(snap: GamepadSnapshot, justPressed: Set<ControllerButton>, justReleased: Set<ControllerButton>, now: TimeInterval, dt: Double) {
         let model = overlays.model
-        let fresh = justPressed.subtracting(consumed)
+        let fresh = justPressed.subtracting(consumed.buttons)
 
         if model.screen == .radialMenu {
             handleRadialMenu(snap: snap, fresh: fresh, now: now)
@@ -1298,7 +1304,7 @@ final class DesktopControlEngine {
         if fresh.contains(.dpadUp) { freshDir.dy = -1 }
         if fresh.contains(.dpadDown) { freshDir.dy = 1 }
 
-        let dpadHeld = snap.pressed.intersection([.dpadLeft, .dpadRight, .dpadUp, .dpadDown])
+        let dpadHeld = snap.pressed.subtracting(consumed.buttons).intersection([.dpadLeft, .dpadRight, .dpadUp, .dpadDown])
         let navStick = settings.swapSticks ? snap.rightStick : snap.leftStick
         let stick = StickMath.applyDeadzone(x: navStick.x, y: navStick.y, deadzone: 0.5)
         var heldDir = OverlayNavigationDirection.zero
@@ -1356,7 +1362,15 @@ final class DesktopControlEngine {
                     haptic(light: true)
                 }
             }
-            if fresh.contains(.l3) || fresh.contains(.mute) { closeOverlay(); perform(.voiceInput); return }
+            if fresh.contains(.l3) || fresh.contains(.mute) {
+                let voiceButton: ControllerButton = fresh.contains(.mute) ? .mute : .l3
+                closeOverlay()
+                // Preserve physical push-to-talk / toggle handoff so releasing L3/Mute stops recording.
+                consumed.remove(voiceButton)
+                voiceBegin(for: voiceButton)
+                activeMomentary[voiceButton] = .voiceInput
+                return
+            }
             if fresh.contains(.circle) || fresh.contains(.ps) { closeOverlay(); return }
             // Backspace auto-repeat
             if snap.pressed.contains(.square), let at = nextRepeat[.square], now >= at {
@@ -1661,7 +1675,13 @@ final class DesktopControlEngine {
                 if canDeliver {
                     let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
                     DiagLog.write("Füge ein in: \(front)")
+                    if self.overlays.model.screen == .keyboard {
+                        self.resetKeyboardWord()
+                    }
                     self.synth.paste(text: s.voicePressEnter ? text : text + " ", pressReturn: s.voicePressEnter)
+                } else if typeResult {
+                    self.overlays.dismissToast()
+                    return
                 }
                 let preview = text.count > 60 ? String(text.prefix(60)) + "…" : text
                 self.overlays.toast("„\(preview)“", symbol: "checkmark.bubble.fill", duration: 2.2)
@@ -1732,11 +1752,11 @@ final class DesktopControlEngine {
         for button in changedButtons {
             if repeatAction.removeValue(forKey: button) != nil {
                 nextRepeat[button] = nil
-                consumed.insert(button)
+                consumed.markConsumed(button)
             }
             if activeMomentary[button] == nil {
                 if pressStart.removeValue(forKey: button) != nil {
-                    consumed.insert(button)
+                    consumed.markConsumed(button)
                 }
                 holdFired.remove(button)
             }
@@ -1746,15 +1766,20 @@ final class DesktopControlEngine {
         }
     }
 
-    private func releaseEverything() {
+    private func releaseEverything(controllerDisconnected: Bool = false) {
         scroller.stop()
         lastScrollTarget = (0, 0)
         synth.releaseAllButtons()
         activeMomentary.removeAll()
         repeatAction.removeAll()
         nextRepeat.removeAll()
-        // Everything currently held must be released before it can fire again.
-        consumed.formUnion(currentPressed.union(previous.pressed))
+        if controllerDisconnected {
+            currentPressed.removeAll()
+            consumed.clearAll()
+        } else {
+            // Only currently held buttons must be released before they can fire again (never already-released ones).
+            consumed.consumeCurrentlyHeld(currentPressed)
+        }
         pressStart.removeAll()
         holdFired.removeAll()
         layerState.reset()
