@@ -123,6 +123,19 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     /// result (or error) to the file and quits. Used to verify speech input without touching the controller.
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
+        if args.contains("--radial-preview") {
+            // Shows the radial menu overlay for 6 s without a controller (visual check), then quits.
+            let manager = OverlayManager()
+            manager.model.radialItems = DesktopControlSettings.completeRadialItems(DesktopSettingsPersistence.load().radialItems)
+            manager.model.radialSelectedIndex = 2
+            manager.model.radialHoldMode = true
+            let which = args.firstIndex(of: "--radial-preview").flatMap { args.count > $0 + 1 ? args[$0 + 1] : nil } ?? "radial"
+            let target: OverlayModel.Screen = which == "cheat" ? .cheatSheet : which == "kbd" ? .keyboard : .radialMenu
+            let ok = manager.show(target)
+            DiagLog.write("radial-preview: show=\(ok)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { _ = manager; NSApp.terminate(nil) }
+            return
+        }
         if let idx = args.firstIndex(of: "--transcribe-selftest"), args.count > idx + 2 {
             let wav = URL(fileURLWithPath: args[idx + 1]), out = URL(fileURLWithPath: args[idx + 2])
             Task { @MainActor in

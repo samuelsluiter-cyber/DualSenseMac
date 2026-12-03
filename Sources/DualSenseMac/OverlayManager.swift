@@ -99,6 +99,7 @@ final class OverlayModel {
 final class OverlayManager {
     let model = OverlayModel()
     private var mainPanel: NSPanel?
+    private var mainHost: NSHostingController<OverlayRootView>?
     private var toastPanel: NSPanel?
     private var toastWorkItem: DispatchWorkItem?
 
@@ -137,7 +138,10 @@ final class OverlayManager {
         }
         model.screen = screen
         if mainPanel == nil {
+            let host = NSHostingController(rootView: OverlayRootView(model: model))
+            mainHost = host
             mainPanel = makePanel(OverlayRootView(model: model))
+            mainPanel?.contentViewController = host
         }
         guard let panel = mainPanel else {
             hide()
@@ -154,8 +158,18 @@ final class OverlayManager {
     }
 
     private func placeMain(_ panel: NSPanel, screen: OverlayModel.Screen, in frame: NSRect) {
-        panel.contentView?.layoutSubtreeIfNeeded()
-        let size = panel.contentView?.fittingSize ?? NSSize(width: 800, height: 400)
+        // Measure the SwiftUI content explicitly – NSHostingView.fittingSize reports 0×0 on current macOS,
+        // which left every overlay (keyboard, cheat sheet, radial menu) as an invisible zero-size window.
+        var size = mainHost?.sizeThatFits(in: NSSize(width: min(frame.width, 1300), height: frame.height)) ?? .zero
+        if size.width < 40 || size.height < 40 {
+            panel.contentView?.layoutSubtreeIfNeeded()
+            size = panel.contentView?.fittingSize ?? .zero
+        }
+        if size.width < 40 || size.height < 40 {
+            size = screen == .radialMenu ? NSSize(width: 444, height: 444) : NSSize(width: 800, height: 400)
+        }
+        size.width = min(size.width, frame.width)
+        size.height = min(size.height, frame.height)
         let origin: NSPoint
         if screen == .keyboard {
             origin = NSPoint(x: frame.midX - size.width / 2, y: frame.minY + 24)
