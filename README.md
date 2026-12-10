@@ -69,7 +69,7 @@ brew install --cask samuelsluiter-cyber/tap/dualsensemac
 
 ### Option 2: Direct Download
 
-1. Download the latest **`DualSenseMac-2.0.0-macOS-arm64.zip`** from [**GitHub Releases**](https://github.com/samuelsluiter-cyber/DualSenseMac/releases/latest).
+1. Download the latest **`DualSenseMac-2.1.0-macOS-arm64.zip`** from [**GitHub Releases**](https://github.com/samuelsluiter-cyber/DualSenseMac/releases/latest).
 2. Unzip and move **`DualSenseMac.app`** to `/Applications` or `~/Applications`.
 3. Because the release build is ad-hoc signed (no paid Apple Developer ID yet), clear the macOS quarantine flag once if Gatekeeper warns:
    ```zsh
