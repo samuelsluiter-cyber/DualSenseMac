@@ -15,22 +15,42 @@ final class DesktopControlEngine {
 
         var id: String { rawValue }
 
+        var displayName: String {
+            switch self {
+            case .desktop: return L10n.t(en: "Desktop Mode", de: "Desktopmodus", fr: "Mode Bureau")
+            case .game: return L10n.t(en: "Game Mode", de: "Spielmodus", fr: "Mode Jeu")
+            case .off: return L10n.t(en: "Off", de: "Aus", fr: "Désactivé")
+            }
+        }
+
         var shortTitle: String {
             switch self {
-            case .desktop: return "Desktop"
-            case .game: return "Spiel"
-            case .off: return "Aus"
+            case .desktop: return L10n.t(en: "Desktop", de: "Desktop", fr: "Bureau")
+            case .game: return L10n.t(en: "Game", de: "Spiel", fr: "Jeu")
+            case .off: return L10n.t(en: "Off", de: "Aus", fr: "Désactivé")
             }
         }
 
         var explanation: String {
             switch self {
             case .desktop:
-                return "Der Controller steuert Maus, Scrollen, Shortcuts und Overlays auf deinem Mac."
+                return L10n.t(
+                    en: "The controller operates the mouse, scrolling, shortcuts, and overlays on your Mac.",
+                    de: "Der Controller steuert Maus, Scrollen, Shortcuts und Overlays auf deinem Mac.",
+                    fr: "La manette contrôle la souris, le défilement, les raccourcis et les superpositions sur votre Mac."
+                )
             case .game:
-                return "Der Controller gehört komplett dem Spiel. PS lang oder Create + Options wechselt zurück."
+                return L10n.t(
+                    en: "The controller belongs entirely to the game. Hold PS or press Create + Options to switch back.",
+                    de: "Der Controller gehört komplett dem Spiel. PS lang oder Create + Options wechselt zurück.",
+                    fr: "La manette est entièrement dédiée au jeu. Maintenez PS ou appuyez sur Create + Options pour revenir."
+                )
             case .off:
-                return "Mac-Steuerung ist pausiert – nur Trigger-Effekte, Licht und Audio-Haptik bleiben aktiv."
+                return L10n.t(
+                    en: "Mac control is paused – trigger effects, lighting, and audio haptics remain active.",
+                    de: "Mac-Steuerung ist pausiert – nur Trigger-Effekte, Licht und Audio-Haptik bleiben aktiv.",
+                    fr: "Le contrôle du Mac est en pause – les effets de gâchette, l'éclairage et le retour haptique audio restent actifs."
+                )
             }
         }
 
@@ -43,10 +63,71 @@ final class DesktopControlEngine {
         }
     }
 
+    private enum ModeReason: Equatable {
+        case none
+        case disabled
+        case manual
+        case desktopOnlyApp(String)
+        case gameListApp(String)
+        case wineFrontmost
+        case detectedGame(String)
+        case frontmostApp(String)
+
+        var localizedText: String {
+            switch self {
+            case .none:
+                return ""
+            case .disabled:
+                return L10n.t(
+                    en: "Mac control disabled",
+                    de: "Mac-Steuerung deaktiviert",
+                    fr: "Contrôle du Mac désactivé"
+                )
+            case .manual:
+                return L10n.t(
+                    en: "switched manually",
+                    de: "manuell umgeschaltet",
+                    fr: "changé manuellement"
+                )
+            case .desktopOnlyApp(let app):
+                return L10n.t(
+                    en: "\(app) is marked as a desktop app",
+                    de: "\(app) ist als Desktop-App markiert",
+                    fr: "\(app) est marquée comme app de bureau"
+                )
+            case .gameListApp(let app):
+                return L10n.t(
+                    en: "\(app) is on your game list",
+                    de: "\(app) steht auf deiner Spieleliste",
+                    fr: "\(app) est dans votre liste de jeux"
+                )
+            case .wineFrontmost:
+                return L10n.t(
+                    en: "Wine/Whisky game in foreground",
+                    de: "Wine/Whisky-Spiel im Vordergrund",
+                    fr: "Jeu Wine/Whisky au premier plan"
+                )
+            case .detectedGame(let app):
+                return L10n.t(
+                    en: "\(app) is a game",
+                    de: "\(app) ist ein Spiel",
+                    fr: "\(app) est un jeu"
+                )
+            case .frontmostApp(let app):
+                return app.isEmpty ? "" : L10n.t(
+                    en: "\(app) in foreground",
+                    de: "\(app) im Vordergrund",
+                    fr: "\(app) au premier plan"
+                )
+            }
+        }
+    }
+
     // Public observable state
     private(set) var settings: DesktopControlSettings
     private(set) var mode: Mode = .desktop
-    private(set) var modeReason: String = ""
+    private var modeReasonKind: ModeReason = .none
+    var modeReason: String { modeReasonKind.localizedText }
     private(set) var accessibilityGranted = InputSynthesizer.isTrusted
     private(set) var controllerInfo: GamepadInputService.ConnectedInfo?
     private(set) var lastActionName: String = ""
@@ -152,7 +233,15 @@ final class DesktopControlEngine {
                 self.isEngineIdle = false
                 self.lastActiveInputTime = ProcessInfo.processInfo.systemUptime
                 self.input.setIdleWake(armed: false, deadzone: self.settings.deadzone)
-                self.toast("\(info?.kind.rawValue ?? "Controller") verbunden · \(self.mode.rawValue)", symbol: "gamecontroller.fill")
+                let controllerLabel = info?.kind.rawValue ?? L10n.t(en: "Controller", de: "Controller", fr: "Manette")
+                self.toast(
+                    L10n.t(
+                        en: "\(controllerLabel) connected · \(self.mode.displayName)",
+                        de: "\(controllerLabel) verbunden · \(self.mode.displayName)",
+                        fr: "\(controllerLabel) connectée · \(self.mode.displayName)"
+                    ),
+                    symbol: "gamecontroller.fill"
+                )
             }
             self.retuneTimer()
             self.onConnectionChanged?()
@@ -434,37 +523,40 @@ final class DesktopControlEngine {
         if announce && didChangeApp && mode == .desktop && controllerInfo != nil && voiceState == .idle,
            let profile = activeAppProfile {
             let label = profile.appName.isEmpty ? name : profile.appName
-            toast("Profil: \(label)", symbol: "app.badge")
+            toast(
+                L10n.t(en: "Profile: \(label)", de: "Profil: \(label)", fr: "Profil : \(label)"),
+                symbol: "app.badge"
+            )
         }
     }
 
     private func recomputeMode() {
         let newMode: Mode
-        var reason = ""
+        let reason: ModeReason
         if !settings.enabled {
             newMode = .off
-            reason = "Mac-Steuerung deaktiviert"
+            reason = .disabled
         } else if let manual = manualOverride {
             newMode = manual
-            reason = "manuell umgeschaltet"
+            reason = .manual
         } else if settings.desktopOnlyBundleIDs.contains(frontmostBundleID) {
             newMode = .desktop
-            reason = "\(frontmostName) ist als Desktop-App markiert"
+            reason = .desktopOnlyApp(frontmostName)
         } else if settings.gameModeBundleIDs.contains(frontmostBundleID) {
             newMode = .game
-            reason = "\(frontmostName) steht auf deiner Spieleliste"
+            reason = .gameListApp(frontmostName)
         } else if settings.autoGameModeForWine && wineFrontmost {
             newMode = .game
-            reason = "Wine/Whisky-Spiel im Vordergrund"
+            reason = .wineFrontmost
         } else if settings.autoGameModeForGameApps && library.isGame(bundleURL: frontmostURL, bundleID: frontmostBundleID) {
             newMode = .game
-            reason = "\(frontmostName) ist ein Spiel"
+            reason = .detectedGame(frontmostName)
         } else {
             newMode = .desktop
-            reason = frontmostName.isEmpty ? "" : "\(frontmostName) im Vordergrund"
+            reason = frontmostName.isEmpty ? .none : .frontmostApp(frontmostName)
         }
-        if modeReason != reason {
-            modeReason = reason
+        if modeReasonKind != reason {
+            modeReasonKind = reason
         }
         guard newMode != mode else { return }
         mode = newMode
@@ -478,7 +570,7 @@ final class DesktopControlEngine {
         if newMode != .desktop { overlays.hide() }
         onModeChange?(newMode)
         if settings.announceModeChanges && controllerInfo != nil {
-            toast(newMode.rawValue, symbol: newMode.symbol)
+            toast(newMode.displayName, symbol: newMode.symbol)
             haptic(.modeSwitch)
         }
     }
@@ -668,7 +760,14 @@ final class DesktopControlEngine {
         manualOverride = .desktop
         recomputeMode()
         synth.dock("com.apple.showdesktop.awake")
-        toast("Schreibtisch · PS = zurück ins Spiel", symbol: "house.fill")
+        toast(
+            L10n.t(
+                en: "Desktop · PS = back to game",
+                de: "Schreibtisch · PS = zurück ins Spiel",
+                fr: "Bureau · PS = retour au jeu"
+            ),
+            symbol: "house.fill"
+        )
     }
 
     private func returnToGame() {
@@ -905,7 +1004,12 @@ final class DesktopControlEngine {
         case .spaceRight: synth.press(KeyCodes.rightArrow, control: true)
         case .spotlight: synth.press(KeyCodes.space, command: true)
         case .notificationCenter: synth.press(45, function: true)
-        case .dictation: synth.pressFunctionTwice(); toast("Apple-Diktat", symbol: "mic.fill")
+        case .dictation:
+            synth.pressFunctionTwice()
+            toast(
+                L10n.t(en: "Apple Dictation", de: "Apple-Diktat", fr: "Dictée Apple"),
+                symbol: "mic.fill"
+            )
         case .voiceInput:
             if voice.state == .recording { finishVoice(typeResult: true) } else { voiceBegin() }
         case .screenshotTool: synth.press(23, command: true, shift: true)
@@ -966,7 +1070,12 @@ final class DesktopControlEngine {
         macroTask = nil
         macroRunToken = nil
         runningMacroName = nil
-        if showToast { toast("Makro abgebrochen", symbol: "stop.circle") }
+        if showToast {
+            toast(
+                L10n.t(en: "Macro cancelled", de: "Makro abgebrochen", fr: "Macro annulée"),
+                symbol: "stop.circle"
+            )
+        }
     }
 
     /// Runs a macro; pressing its trigger again while it runs cancels it.
@@ -977,17 +1086,35 @@ final class DesktopControlEngine {
         }
         guard let macro = settings.macros.first(where: { $0.id == id }) else { return }
         guard accessibilityGranted else {
-            overlays.toast("Makros brauchen die Bedienungshilfen-Freigabe", symbol: "lock.fill", duration: 2.5)
+            overlays.toast(
+                L10n.t(
+                    en: "Macros require Accessibility permission",
+                    de: "Makros brauchen die Bedienungshilfen-Freigabe",
+                    fr: "Les macros nécessitent l'autorisation Accessibilité"
+                ),
+                symbol: "lock.fill",
+                duration: 2.5
+            )
             return
         }
         guard !macro.steps.isEmpty else {
-            toast("Makro „\(macro.name)“ ist leer", symbol: "wand.and.stars")
+            toast(
+                L10n.t(
+                    en: "Macro “\(macro.name)” is empty",
+                    de: "Makro „\(macro.name)“ ist leer",
+                    fr: "La macro « \(macro.name) » est vide"
+                ),
+                symbol: "wand.and.stars"
+            )
             return
         }
         let token = UUID()
         macroRunToken = token
         runningMacroName = macro.name
-        toast("Makro: \(macro.name)", symbol: "wand.and.stars")
+        toast(
+            L10n.t(en: "Macro: \(macro.name)", de: "Makro: \(macro.name)", fr: "Macro : \(macro.name)"),
+            symbol: "wand.and.stars"
+        )
         DiagLog.write("Makro startet: \(macro.name) (\(macro.steps.count) Schritte)")
         macroTask = Task { @MainActor [weak self] in
             defer {
@@ -1042,7 +1169,15 @@ final class DesktopControlEngine {
     /// Starts recording keystrokes/app switches into the given macro (replaces its steps on stop).
     func startMacroRecording(into id: UUID) {
         guard accessibilityGranted else {
-            overlays.toast("Aufnahme braucht die Bedienungshilfen-Freigabe", symbol: "lock.fill", duration: 2.5)
+            overlays.toast(
+                L10n.t(
+                    en: "Recording requires Accessibility permission",
+                    de: "Aufnahme braucht die Bedienungshilfen-Freigabe",
+                    fr: "L'enregistrement nécessite l'autorisation Accessibilité"
+                ),
+                symbol: "lock.fill",
+                duration: 2.5
+            )
             return
         }
         if recordingMacroID != nil { stopMacroRecording() }
@@ -1053,7 +1188,15 @@ final class DesktopControlEngine {
             self.recordedStepCount = self.macroRecorder.steps.count
         }
         macroRecorder.start()
-        overlays.toast("Makro-Aufnahme läuft – wechsle zur Ziel-App und leg los", symbol: "record.circle", duration: 3)
+        overlays.toast(
+            L10n.t(
+                en: "Macro recording active – switch to the target app and go",
+                de: "Makro-Aufnahme läuft – wechsle zur Ziel-App und leg los",
+                fr: "Enregistrement de macro en cours – passez à l'app cible et commencez"
+            ),
+            symbol: "record.circle",
+            duration: 3
+        )
     }
 
     func stopMacroRecording(discard: Bool = false) {
@@ -1067,8 +1210,18 @@ final class DesktopControlEngine {
             }
         }
         if !discard {
-            let countLabel = steps.count == 1 ? "1 Schritt" : "\(steps.count) Schritte"
-            overlays.toast("Aufnahme gestoppt: \(countLabel)", symbol: "stop.circle", duration: 2)
+            let countLabel = steps.count == 1
+                ? L10n.t(en: "1 step", de: "1 Schritt", fr: "1 étape")
+                : L10n.t(en: "\(steps.count) steps", de: "\(steps.count) Schritte", fr: "\(steps.count) étapes")
+            overlays.toast(
+                L10n.t(
+                    en: "Recording stopped: \(countLabel)",
+                    de: "Aufnahme gestoppt: \(countLabel)",
+                    fr: "Enregistrement arrêté : \(countLabel)"
+                ),
+                symbol: "stop.circle",
+                duration: 2
+            )
         }
     }
 
@@ -1092,23 +1245,26 @@ final class DesktopControlEngine {
             perform(action)
             return action.shortLabel
         case .runMacro(let id):
-            let name = settings.macros.first(where: { $0.id == id })?.name ?? "Makro"
+            let name = settings.macros.first(where: { $0.id == id })?.name
+                ?? L10n.t(en: "Macro", de: "Makro", fr: "Macro")
             runMacro(id: id)
-            return "Makro: \(name)"
+            return L10n.t(en: "Macro: \(name)", de: "Makro: \(name)", fr: "Macro : \(name)")
         case .open(let name):
             if let url = AppFinder.find(name) {
                 launch(path: url.path)
-                return "Öffne \(url.deletingPathExtension().lastPathComponent)"
+                let appName = url.deletingPathExtension().lastPathComponent
+                return L10n.t(en: "Open \(appName)", de: "Öffne \(appName)", fr: "Ouvrir \(appName)")
             }
             if let site = VoiceCommandParser.websiteURL(for: name) {
                 NSWorkspace.shared.open(site)
-                return "Öffne \(site.host ?? name)"
+                let host = site.host ?? name
+                return L10n.t(en: "Open \(host)", de: "Öffne \(host)", fr: "Ouvrir \(host)")
             }
             return nil
         case .webSearch(let query):
             guard let url = VoiceCommandParser.searchURL(for: query) else { return nil }
             NSWorkspace.shared.open(url)
-            return "Suche: \(query)"
+            return L10n.t(en: "Search: \(query)", de: "Suche: \(query)", fr: "Recherche : \(query)")
         }
     }
 
@@ -1125,7 +1281,11 @@ final class DesktopControlEngine {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: config)
-        toast("Öffne \(url.deletingPathExtension().lastPathComponent)", symbol: "arrow.up.forward.app")
+        let appName = url.deletingPathExtension().lastPathComponent
+        toast(
+            L10n.t(en: "Opening \(appName)", de: "Öffne \(appName)", fr: "Ouverture de \(appName)"),
+            symbol: "arrow.up.forward.app"
+        )
     }
 
     // MARK: Sticks
@@ -1351,21 +1511,21 @@ final class DesktopControlEngine {
 
     private func buildQuickTiles() -> [QuickMenuTile] {
         var tiles: [QuickMenuTile] = [
-            QuickMenuTile(id: "hub", title: "Spiele-Hub", symbol: "square.grid.3x3.fill", kind: .action(.gameHub)),
-            QuickMenuTile(id: "kbd", title: "Tastatur", symbol: "keyboard", kind: .action(.onScreenKeyboard)),
+            QuickMenuTile(id: "hub", title: L10n.t(en: "Game Hub", de: "Spiele-Hub", fr: "Hub de jeux"), symbol: "square.grid.3x3.fill", kind: .action(.gameHub)),
+            QuickMenuTile(id: "kbd", title: L10n.t(en: "Keyboard", de: "Tastatur", fr: "Clavier"), symbol: "keyboard", kind: .action(.onScreenKeyboard)),
             QuickMenuTile(id: "mc", title: "Mission Control", symbol: "rectangle.3.group", kind: .action(.missionControl)),
-            QuickMenuTile(id: "game", title: mode == .game ? "Desktopmodus" : "Spielmodus", symbol: "gamecontroller.fill", kind: .action(.toggleGameMode)),
-            QuickMenuTile(id: "dict", title: "Spracheingabe", symbol: "mic.fill", kind: .action(.voiceInput)),
-            QuickMenuTile(id: "play", title: "Play / Pause", symbol: "playpause.fill", kind: .action(.media(.playPause))),
-            QuickMenuTile(id: "mute", title: "Ton aus/an", symbol: "speaker.slash.fill", kind: .action(.media(.mute))),
-            QuickMenuTile(id: "shot", title: "Bildschirmfoto", symbol: "camera.viewfinder", kind: .action(.screenshotTool)),
-            QuickMenuTile(id: "map", title: "Belegung", symbol: "list.bullet.rectangle", kind: .action(.cheatSheet)),
+            QuickMenuTile(id: "game", title: mode == .game ? Mode.desktop.displayName : Mode.game.displayName, symbol: "gamecontroller.fill", kind: .action(.toggleGameMode)),
+            QuickMenuTile(id: "dict", title: L10n.t(en: "Voice Input", de: "Spracheingabe", fr: "Dictée vocale"), symbol: "mic.fill", kind: .action(.voiceInput)),
+            QuickMenuTile(id: "play", title: L10n.t(en: "Play / Pause", de: "Play / Pause", fr: "Lecture / Pause"), symbol: "playpause.fill", kind: .action(.media(.playPause))),
+            QuickMenuTile(id: "mute", title: L10n.t(en: "Mute / Unmute", de: "Ton aus/an", fr: "Son muet/actif"), symbol: "speaker.slash.fill", kind: .action(.media(.mute))),
+            QuickMenuTile(id: "shot", title: L10n.t(en: "Screenshot", de: "Bildschirmfoto", fr: "Capture d'écran"), symbol: "camera.viewfinder", kind: .action(.screenshotTool)),
+            QuickMenuTile(id: "map", title: L10n.t(en: "Button Map", de: "Belegung", fr: "Attribution"), symbol: "list.bullet.rectangle", kind: .action(.cheatSheet)),
             QuickMenuTile(id: "dash", title: "DualSenseMac", symbol: "slider.horizontal.3", kind: .openDashboard)
         ]
         for item in settings.quickLaunch where FileManager.default.fileExists(atPath: item.path) {
             tiles.append(QuickMenuTile(id: item.id.uuidString, title: item.name, symbol: "app", kind: .app(path: item.path)))
         }
-        tiles.append(QuickMenuTile(id: "lock", title: "Sperren", symbol: "lock.fill", kind: .action(.lockScreen)))
+        tiles.append(QuickMenuTile(id: "lock", title: L10n.t(en: "Lock Screen", de: "Sperren", fr: "Verrouiller"), symbol: "lock.fill", kind: .action(.lockScreen)))
         return tiles
     }
 
@@ -1585,10 +1745,15 @@ final class DesktopControlEngine {
         }
         // NSSpellChecker.shared must only be accessed on the main thread (engine is @MainActor).
         let range = NSRange(location: 0, length: (word as NSString).length)
+        let spellLanguage: String = switch L10n.current {
+        case .en: "en"
+        case .de: "de"
+        case .fr: "fr"
+        }
         let raw = NSSpellChecker.shared.completions(
             forPartialWordRange: range,
             in: word,
-            language: "de",
+            language: spellLanguage,
             inSpellDocumentWithTag: 0
         ) ?? []
         overlays.model.kbSuggestions = keyboardWordTracker.filteredSuggestions(from: raw)
@@ -1675,7 +1840,15 @@ final class DesktopControlEngine {
                     DiagLog.write("Aufnahme läuft")
                     voiceState = .recording
                     haptic(.voiceStart, isVoiceContext: true)
-                    overlays.toast("Ich höre zu …  (loslassen oder nochmal drücken = fertig)", symbol: "mic.fill", duration: 120)
+                    overlays.toast(
+                        L10n.t(
+                            en: "Listening …  (release or press again = done)",
+                            de: "Ich höre zu …  (loslassen oder nochmal drücken = fertig)",
+                            fr: "J'écoute …  (relâcher ou appuyer à nouveau = terminé)"
+                        ),
+                        symbol: "mic.fill",
+                        duration: 120
+                    )
                 } catch {
                     voiceTrigger.reset()
                     DiagLog.write("Aufnahme-Start FEHLER: \(error.localizedDescription)")
@@ -1702,7 +1875,15 @@ final class DesktopControlEngine {
                         DiagLog.write("Aufnahme läuft")
                         self.voiceState = .recording
                         self.haptic(.voiceStart, isVoiceContext: true)
-                        self.overlays.toast("Ich höre zu …  (loslassen oder nochmal drücken = fertig)", symbol: "mic.fill", duration: 120)
+                        self.overlays.toast(
+                            L10n.t(
+                                en: "Listening …  (release or press again = done)",
+                                de: "Ich höre zu …  (loslassen oder nochmal drücken = fertig)",
+                                fr: "J'écoute …  (relâcher ou appuyer à nouveau = terminé)"
+                            ),
+                            symbol: "mic.fill",
+                            duration: 120
+                        )
                         if self.voicePendingStop {
                             self.voicePendingStop = false
                             self.finishVoice(typeResult: true)
@@ -1743,7 +1924,11 @@ final class DesktopControlEngine {
         voiceTrigger.reset()
         voicePendingStop = false
         haptic(.voiceStop, isVoiceContext: true)
-        overlays.toast("Transkribiere …", symbol: "waveform", duration: 60)
+        overlays.toast(
+            L10n.t(en: "Transcribing …", de: "Transkribiere …", fr: "Transcription …"),
+            symbol: "waveform",
+            duration: 60
+        )
         voiceState = .transcribing
         let s = settings
         Task { @MainActor in
@@ -1758,7 +1943,11 @@ final class DesktopControlEngine {
                 DiagLog.write("Transkript (Spitzenpegel \(String(format: "%.4f", self.voice.peakLevel))): „\(text)“ · tippe: \(typeResult && self.accessibilityGranted)")
                 guard !text.isEmpty else {
                     self.haptic(.error, isVoiceContext: true)
-                    self.overlays.toast("Nichts verstanden", symbol: "questionmark.bubble", duration: 1.6)
+                    self.overlays.toast(
+                        L10n.t(en: "Nothing understood", de: "Nichts verstanden", fr: "Rien compris"),
+                        symbol: "questionmark.bubble",
+                        duration: 1.6
+                    )
                     return
                 }
                 self.lastTranscript = text
@@ -1782,7 +1971,11 @@ final class DesktopControlEngine {
                     return
                 }
                 let preview = text.count > 60 ? String(text.prefix(60)) + "…" : text
-                self.overlays.toast("„\(preview)“", symbol: "checkmark.bubble.fill", duration: 2.2)
+                self.overlays.toast(
+                    L10n.t(en: "“\(preview)”", de: "„\(preview)“", fr: "« \(preview) »"),
+                    symbol: "checkmark.bubble.fill",
+                    duration: 2.2
+                )
             } catch {
                 DiagLog.write("Transkription FEHLER: \(error.localizedDescription)")
                 self.voiceError = error.localizedDescription
@@ -1812,7 +2005,15 @@ final class DesktopControlEngine {
                 DiagLog.write("Test: Aufnahme läuft")
                 self.voiceState = .recording
                 self.haptic(.voiceStart, isVoiceContext: true)
-                self.overlays.toast("Test: sprich jetzt (\(Int(seconds)) s) …", symbol: "mic.fill", duration: seconds)
+                self.overlays.toast(
+                    L10n.t(
+                        en: "Test: speak now (\(Int(seconds)) s) …",
+                        de: "Test: sprich jetzt (\(Int(seconds)) s) …",
+                        fr: "Test : parlez maintenant (\(Int(seconds)) s) …"
+                    ),
+                    symbol: "mic.fill",
+                    duration: seconds
+                )
                 try? await Task.sleep(for: .seconds(seconds))
                 if self.voiceSessionID == session && self.voice.state == .recording {
                     self.finishVoice(typeResult: false)

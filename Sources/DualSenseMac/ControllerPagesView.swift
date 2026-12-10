@@ -12,12 +12,12 @@ struct TriggersLightPageView: View {
             route: .triggersLight,
             maxWidth: 760
         ) {
-            Picker("Profil", selection: Binding(
+            Picker(L10n.t(en: "Profile", de: "Profil", fr: "Profil"), selection: Binding(
                 get: { controller.store.activeProfileID },
                 set: { controller.selectProfile($0) }
             )) {
                 ForEach(controller.store.profiles) { profile in
-                    Label(profile.name, systemImage: profile.symbolName).tag(profile.id)
+                    Label(profile.localizedName, systemImage: profile.symbolName).tag(profile.id)
                 }
             }
             .frame(width: 210)
@@ -32,10 +32,17 @@ struct TriggersLightPageView: View {
 
             if controller.globalPassthroughPaused {
                 HStack {
-                    Label("Passthrough aktiv – Custom-Trigger sind pausiert.", systemImage: "pause.circle.fill")
+                    Label(
+                        L10n.t(
+                            en: "Passthrough active – custom triggers are paused.",
+                            de: "Passthrough aktiv – Custom-Trigger sind pausiert.",
+                            fr: "Passthrough actif – les gâchettes personnalisées sont en pause."
+                        ),
+                        systemImage: "pause.circle.fill"
+                    )
                         .foregroundStyle(.orange)
                     Spacer()
-                    Button("Fortsetzen") { controller.toggleGlobalPassthrough() }
+                    Button(L10n.t(en: "Resume", de: "Fortsetzen", fr: "Reprendre")) { controller.toggleGlobalPassthrough() }
                         .controlSize(.small)
                 }
                 .padding(12)
@@ -44,10 +51,17 @@ struct TriggersLightPageView: View {
 
             if controller.udpOverrideActive {
                 HStack {
-                    Label("Aktiv gesteuert durch Wine/UDP-Mod (Port \(controller.store.udpPort))", systemImage: "antenna.radiowaves.left.and.right")
+                    Label(
+                        L10n.t(
+                            en: "Actively controlled by Wine/UDP mod (Port \(controller.store.udpPort))",
+                            de: "Aktiv gesteuert durch Wine/UDP-Mod (Port \(controller.store.udpPort))",
+                            fr: "Contrôlé activement par un mod Wine/UDP (Port \(controller.store.udpPort))"
+                        ),
+                        systemImage: "antenna.radiowaves.left.and.right"
+                    )
                         .foregroundStyle(.cyan)
                     Spacer()
-                    Button("Zurück zu Profil") {
+                    Button(L10n.t(en: "Back to Profile", de: "Zurück zu Profil", fr: "Retour au profil")) {
                         controller.clearUDPOverride()
                     }
                     .controlSize(.small)
@@ -70,19 +84,19 @@ struct TriggersLightPageView: View {
                 }
             }
 
-            SettingsGroup(header: "Schnellaktionen") {
+            SettingsGroup(header: L10n.t(en: "Quick Actions", de: "Schnellaktionen", fr: "Actions rapides")) {
                 HStack(spacing: 8) {
-                    Button("L2 → R2 kopieren") {
+                    Button(L10n.t(en: "Copy L2 → R2", de: "L2 → R2 kopieren", fr: "Copier L2 → R2")) {
                         var p = controller.activeProfile
                         p.rightTrigger = p.leftTrigger
                         controller.activeProfile = p
                     }
-                    Button("R2 → L2 kopieren") {
+                    Button(L10n.t(en: "Copy R2 → L2", de: "R2 → L2 kopieren", fr: "Copier R2 → L2")) {
                         var p = controller.activeProfile
                         p.leftTrigger = p.rightTrigger
                         controller.activeProfile = p
                     }
-                    Button("Beide aus") {
+                    Button(L10n.t(en: "Both Off", de: "Beide aus", fr: "Désactiver les deux")) {
                         var p = controller.activeProfile
                         p.leftTrigger = .off
                         p.rightTrigger = .off
@@ -92,17 +106,21 @@ struct TriggersLightPageView: View {
                     Button {
                         controller.testRumble()
                     } label: {
-                        Label("Rumble-Test", systemImage: "waveform")
+                        Label(L10n.t(en: "Test Rumble", de: "Rumble-Test", fr: "Tester les vibrations"), systemImage: "waveform")
                     }
                     .buttonStyle(.borderedProminent)
                 }
                 .padding(14)
             }
 
-            SettingsGroup(header: "Lightbar & Player-LEDs") {
+            SettingsGroup(header: L10n.t(en: "Lightbar & Player LEDs", de: "Lightbar & Player-LEDs", fr: "Barre lumineuse et LED joueur")) {
                 SettingsRow(
-                    title: "Lightbar-Farbe",
-                    subtitle: "Steuert die LED-Leiste am Touchpad (DualSense & DualShock 4)."
+                    title: L10n.t(en: "Lightbar Color", de: "Lightbar-Farbe", fr: "Couleur de la barre lumineuse"),
+                    subtitle: L10n.t(
+                        en: "Controls the LED strip around the touchpad (DualSense & DualShock 4).",
+                        de: "Steuert die LED-Leiste am Touchpad (DualSense & DualShock 4).",
+                        fr: "Contrôle la bande LED autour du pavé tactile (DualSense et DualShock 4)."
+                    )
                 ) {
                     ColorPicker("", selection: Binding(
                         get: {
@@ -127,10 +145,14 @@ struct TriggersLightPageView: View {
                 SettingsGroupDivider()
 
                 SettingsRow(
-                    title: "Player-LEDs",
-                    subtitle: "Kleine Status-LEDs unterhalb des Touchpads (DualSense)."
+                    title: L10n.t(en: "Player LEDs", de: "Player-LEDs", fr: "LED joueur"),
+                    subtitle: L10n.t(
+                        en: "Small status LEDs below the touchpad (DualSense).",
+                        de: "Kleine Status-LEDs unterhalb des Touchpads (DualSense).",
+                        fr: "Petites LED d'état sous le pavé tactile (DualSense)."
+                    )
                 ) {
-                    Picker("LEDs", selection: Binding(
+                    Picker(L10n.t(en: "LEDs", de: "LEDs", fr: "LED"), selection: Binding(
                         get: { controller.activeProfile.playerLEDMask },
                         set: {
                             var p = controller.activeProfile
@@ -138,12 +160,12 @@ struct TriggersLightPageView: View {
                             controller.activeProfile = p
                         }
                     )) {
-                        Text("Aus").tag(UInt8(0x00))
-                        Text("1 LED").tag(UInt8(0x04))
-                        Text("2 LEDs").tag(UInt8(0x0A))
-                        Text("3 LEDs").tag(UInt8(0x15))
-                        Text("4 LEDs").tag(UInt8(0x1B))
-                        Text("Alle 5").tag(UInt8(0x1F))
+                        Text(L10n.t(en: "Off", de: "Aus", fr: "Désactivées")).tag(UInt8(0x00))
+                        Text(L10n.t(en: "1 LED", de: "1 LED", fr: "1 LED")).tag(UInt8(0x04))
+                        Text(L10n.t(en: "2 LEDs", de: "2 LEDs", fr: "2 LED")).tag(UInt8(0x0A))
+                        Text(L10n.t(en: "3 LEDs", de: "3 LEDs", fr: "3 LED")).tag(UInt8(0x15))
+                        Text(L10n.t(en: "4 LEDs", de: "4 LEDs", fr: "4 LED")).tag(UInt8(0x1B))
+                        Text(L10n.t(en: "All 5", de: "Alle 5", fr: "Toutes (5)")).tag(UInt8(0x1F))
                     }
                     .labelsHidden()
                     .frame(width: 130)
@@ -154,7 +176,7 @@ struct TriggersLightPageView: View {
 
     private var leftTriggerEditor: some View {
         TriggerEditorView(
-            title: "Linker Trigger",
+            title: L10n.t(en: "Left Trigger", de: "Linker Trigger", fr: "Gâchette gauche"),
             button: .l2,
             accentColor: PS.blue,
             liveValue: controller.hidStatus.telemetry.leftTriggerValue,
@@ -171,7 +193,7 @@ struct TriggersLightPageView: View {
 
     private var rightTriggerEditor: some View {
         TriggerEditorView(
-            title: "Rechter Trigger",
+            title: L10n.t(en: "Right Trigger", de: "Rechter Trigger", fr: "Gâchette droite"),
             button: .r2,
             accentColor: .orange,
             liveValue: controller.hidStatus.telemetry.rightTriggerValue,
@@ -210,16 +232,16 @@ struct HapticsAudioPageView: View {
             FormPageHeader(route: .hapticsAudio)
 
             Section {
-                Picker("Controller-Profil", selection: Binding(
+                Picker(L10n.t(en: "Controller Profile", de: "Controller-Profil", fr: "Profil de manette"), selection: Binding(
                     get: { controller.store.activeProfileID },
                     set: { controller.selectProfile($0) }
                 )) {
                     ForEach(controller.store.profiles) { profile in
-                        Label(profile.name, systemImage: profile.symbolName).tag(profile.id)
+                        Label(profile.localizedName, systemImage: profile.symbolName).tag(profile.id)
                     }
                 }
 
-                Toggle("Audio-to-Haptics (USB Kanal 3 & 4)", isOn: Binding(
+                Toggle(L10n.t(en: "Audio-to-Haptics (USB Channels 3 & 4)", de: "Audio-to-Haptics (USB Kanal 3 & 4)", fr: "Audio vers haptique (canaux USB 3 et 4)"), isOn: Binding(
                     get: { controller.activeProfile.audioHaptics.enabled },
                     set: {
                         var p = controller.activeProfile
@@ -228,11 +250,19 @@ struct HapticsAudioPageView: View {
                     }
                 ))
 
-                LabeledContent("USB-Audiogerät") {
+                LabeledContent(L10n.t(en: "USB Audio Device", de: "USB-Audiogerät", fr: "Périphérique audio USB")) {
                     let found = controller.audioStatus.dualSenseAudioDeviceFound
                     let deviceText = found
-                        ? "\(controller.audioStatus.dualSenseDeviceName) (\(controller.audioStatus.outputChannelCount) Kanäle)"
-                        : "Kein 4-Kanal DualSense USB-Audiogerät (USB-C Kabel nötig)"
+                        ? L10n.t(
+                            en: "\(controller.audioStatus.dualSenseDeviceName) (\(controller.audioStatus.outputChannelCount) channels)",
+                            de: "\(controller.audioStatus.dualSenseDeviceName) (\(controller.audioStatus.outputChannelCount) Kanäle)",
+                            fr: "\(controller.audioStatus.dualSenseDeviceName) (\(controller.audioStatus.outputChannelCount) canaux)"
+                        )
+                        : L10n.t(
+                            en: "No 4-channel DualSense USB audio device (USB-C cable required)",
+                            de: "Kein 4-Kanal DualSense USB-Audiogerät (USB-C Kabel nötig)",
+                            fr: "Aucun périphérique audio USB DualSense 4 canaux (câble USB-C requis)"
+                        )
                     HStack(spacing: 5) {
                         Image(systemName: found ? "checkmark.circle.fill" : "cable.connector")
                             .foregroundStyle(found ? .green : .orange)
@@ -246,7 +276,7 @@ struct HapticsAudioPageView: View {
                 }
 
                 if !controller.audioStatus.captureDescription.isEmpty {
-                    LabeledContent("Audio-Tap") {
+                    LabeledContent(L10n.t(en: "Audio Tap", de: "Audio-Tap", fr: "Capture audio")) {
                         Text(controller.audioStatus.captureDescription)
                             .foregroundStyle(.secondary)
                     }
@@ -259,8 +289,8 @@ struct HapticsAudioPageView: View {
                 }
 
                 VStack(spacing: 8) {
-                    hapticMeterRow(label: "Links (Kanal 3)", level: controller.audioStatus.leftLevel, color: .cyan)
-                    hapticMeterRow(label: "Rechts (Kanal 4)", level: controller.audioStatus.rightLevel, color: PS.blue)
+                    hapticMeterRow(label: L10n.t(en: "Left (Ch 3)", de: "Links (Kanal 3)", fr: "Gauche (Canal 3)"), level: controller.audioStatus.leftLevel, color: .cyan)
+                    hapticMeterRow(label: L10n.t(en: "Right (Ch 4)", de: "Rechts (Kanal 4)", fr: "Droite (Canal 4)"), level: controller.audioStatus.rightLevel, color: PS.blue)
                 }
                 .padding(.vertical, 2)
 
@@ -269,17 +299,21 @@ struct HapticsAudioPageView: View {
                     Button {
                         controller.testAudioHapticsPulse()
                     } label: {
-                        Label("Haptik-Test (Impuls)", systemImage: "waveform")
+                        Label(L10n.t(en: "Test Haptics (Pulse)", de: "Haptik-Test (Impuls)", fr: "Tester l'haptique (impulsion)"), systemImage: "waveform")
                     }
                 }
             } header: {
-                Text("Audio-to-Haptics")
+                Text(L10n.t(en: "Audio-to-Haptics", de: "Audio-to-Haptics", fr: "Audio vers haptique"))
             } footer: {
-                FormFooterText("Wandelt Spielsound live in echtes DualSense Haptic Feedback um – komplett ohne BlackHole. Beim ersten Aktivieren fragt macOS einmalig nach der Berechtigung „Systemaudioaufnahme“. Deine normalen Kopfhörer/Boxen bleiben komplett unverändert.")
+                FormFooterText(L10n.t(
+                    en: "Converts game audio into real DualSense haptic feedback in real time – no BlackHole required. On first activation, macOS asks once for System Audio Recording permission. Your regular headphones and speakers remain completely unaffected.",
+                    de: "Wandelt Spielsound live in echtes DualSense Haptic Feedback um – komplett ohne BlackHole. Beim ersten Aktivieren fragt macOS einmalig nach der Berechtigung „Systemaudioaufnahme“. Deine normalen Kopfhörer/Boxen bleiben komplett unverändert.",
+                    fr: "Convertit le son du jeu en temps réel en véritable retour haptique DualSense, sans BlackHole. Lors de la première activation, macOS demande une seule fois l'autorisation « Enregistrement de l'audio système ». Vos écouteurs et haut-parleurs restent totalement inchangés."
+                ))
             }
 
             Section {
-                Picker("Audio-Quelle", selection: Binding(
+                Picker(L10n.t(en: "Audio Source", de: "Audio-Quelle", fr: "Source audio"), selection: Binding(
                     get: { controller.activeProfile.audioHaptics.scope },
                     set: {
                         var p = controller.activeProfile
@@ -293,47 +327,47 @@ struct HapticsAudioPageView: View {
                 }
 
                 SettingsSliderRow(
-                    title: "Gesamtstärke (Gain)",
+                    title: L10n.t(en: "Overall Gain", de: "Gesamtstärke (Gain)", fr: "Gain global"),
                     value: audioBinding(\.gain),
                     range: 0.2...3.0,
                     format: { String(format: "%.0f%%", $0 * 100) }
                 )
                 SettingsSliderRow(
-                    title: "Tiefpass-Filter (nur Bass/Impacts durchlassen)",
+                    title: L10n.t(en: "Low-Pass Filter (pass bass/impacts only)", de: "Tiefpass-Filter (nur Bass/Impacts durchlassen)", fr: "Filtre passe-bas (basses et impacts uniquement)"),
                     value: audioBinding(\.lowPassHz),
                     range: 70...400,
                     format: { "\(Int($0)) Hz" }
                 )
                 SettingsSliderRow(
-                    title: "Bass-Boost (~68 Hz Resonanz)",
+                    title: L10n.t(en: "Bass Boost (~68 Hz resonance)", de: "Bass-Boost (~68 Hz Resonanz)", fr: "Amplification des basses (résonance ~68 Hz)"),
                     value: audioBinding(\.bassBoostDB),
                     range: 0...16,
                     format: { String(format: "+%.1f dB", $0) }
                 )
                 SettingsSliderRow(
-                    title: "Noise-Gate (Rauschunterdrückung)",
+                    title: L10n.t(en: "Noise Gate (background suppression)", de: "Noise-Gate (Rauschunterdrückung)", fr: "Noise Gate (réduction du bruit)"),
                     value: audioBinding(\.noiseGate),
                     range: 0.0...0.12,
                     format: { String(format: "%.3f", $0) }
                 )
                 SettingsSliderRow(
-                    title: "Stereo-Trennung (L/R Richtungsgefühl)",
+                    title: L10n.t(en: "Stereo Separation (L/R directionality)", de: "Stereo-Trennung (L/R Richtungsgefühl)", fr: "Séparation stéréo (directionnalité G/D)"),
                     value: audioBinding(\.stereoSeparation),
                     range: 0.0...1.0,
                     format: { "\(Int($0 * 100))%" }
                 )
             } header: {
-                Text("Klang-Filter & Intensität (DSP)")
+                Text(L10n.t(en: "Sound Filters & Intensity (DSP)", de: "Klang-Filter & Intensität (DSP)", fr: "Filtres sonores et intensité (DSP)"))
             }
 
             Section {
-                Toggle("Haptisches Feedback aktiv", isOn: Binding(
+                Toggle(L10n.t(en: "Haptic Feedback Enabled", de: "Haptisches Feedback aktiv", fr: "Retour haptique activé"), isOn: Binding(
                     get: { engine.settings.hapticFeedback },
                     set: { v in engine.update { $0.hapticFeedback = v } }
                 ))
 
                 SettingsSliderRow(
-                    title: "Intensität",
+                    title: L10n.t(en: "Intensity", de: "Intensität", fr: "Intensité"),
                     value: Binding(
                         get: { engine.settings.hapticIntensity },
                         set: { v in engine.update { $0.hapticIntensity = HapticPattern.clampIntensity(v) } }
@@ -342,42 +376,42 @@ struct HapticsAudioPageView: View {
                     format: { "\(Int(($0 * 100).rounded()))%" }
                 )
 
-                Toggle("Bestätigen & Tab (Enter, L2+R2, L1+R1)", isOn: Binding(
+                Toggle(L10n.t(en: "Confirm & Tab (Return, L2+R2, L1+R1)", de: "Bestätigen & Tab (Enter, L2+R2, L1+R1)", fr: "Validation et onglets (Entrée, L2+R2, L1+R1)"), isOn: Binding(
                     get: { engine.settings.hapticOnConfirm },
                     set: { v in engine.update { $0.hapticOnConfirm = v } }
                 ))
                 .disabled(!engine.settings.hapticFeedback)
 
-                Toggle("Spracheingabe (Start, Stopp & Fehler)", isOn: Binding(
+                Toggle(L10n.t(en: "Voice Input (Start, Stop & Error)", de: "Spracheingabe (Start, Stopp & Fehler)", fr: "Dictée vocale (démarrage, arrêt et erreur)"), isOn: Binding(
                     get: { engine.settings.hapticOnVoice },
                     set: { v in engine.update { $0.hapticOnVoice = v } }
                 ))
                 .disabled(!engine.settings.hapticFeedback)
 
-                Toggle("Bildschirmrand (Cursor-Kontakt)", isOn: Binding(
+                Toggle(L10n.t(en: "Screen Edge (Cursor Contact)", de: "Bildschirmrand (Cursor-Kontakt)", fr: "Bord de l'écran (contact du curseur)"), isOn: Binding(
                     get: { engine.settings.hapticOnEdges },
                     set: { v in engine.update { $0.hapticOnEdges = v } }
                 ))
                 .disabled(!engine.settings.hapticFeedback)
 
-                Toggle("Niedriger Akkustand (unter 15 %)", isOn: Binding(
+                Toggle(L10n.t(en: "Low Battery (below 15%)", de: "Niedriger Akkustand (unter 15 %)", fr: "Batterie faible (sous 15 %)"), isOn: Binding(
                     get: { engine.settings.hapticOnBattery },
                     set: { v in engine.update { $0.hapticOnBattery = v } }
                 ))
                 .disabled(!engine.settings.hapticFeedback)
 
-                Toggle("Moduswechsel mit Vibration & Einblendung", isOn: Binding(
+                Toggle(L10n.t(en: "Announce Mode Changes (Vibration & HUD)", de: "Moduswechsel mit Vibration & Einblendung", fr: "Annoncer les changements de mode (vibration et bandeau)"), isOn: Binding(
                     get: { engine.settings.announceModeChanges },
                     set: { v in engine.update { $0.announceModeChanges = v } }
                 ))
 
                 HStack {
-                    Text("Muster zum Ausprobieren")
+                    Text(L10n.t(en: "Patterns to Preview", de: "Muster zum Ausprobieren", fr: "Motifs à essayer"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
                     if !controller.anyControllerConnected {
-                        Text("Controller verbinden zum Testen")
+                        Text(L10n.t(en: "Connect a controller to test", de: "Controller verbinden zum Testen", fr: "Connectez une manette pour tester"))
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
@@ -406,7 +440,7 @@ struct HapticsAudioPageView: View {
                         Button {
                             controller.previewHaptic(pattern)
                         } label: {
-                            Label("Abspielen", systemImage: "play.fill")
+                            Label(L10n.t(en: "Play", de: "Abspielen", fr: "Lire"), systemImage: "play.fill")
                         }
                         .controlSize(.small)
                         .disabled(!controller.anyControllerConnected)
@@ -414,9 +448,13 @@ struct HapticsAudioPageView: View {
                     .padding(.vertical, 2)
                 }
             } header: {
-                Text("Rumble-Feedback")
+                Text(L10n.t(en: "Rumble Feedback", de: "Rumble-Feedback", fr: "Retour par vibration"))
             } footer: {
-                FormFooterText("Steuert haptische Vibrationsmuster für die Mac-Steuerung. Im Spielmodus und bei aktivem Passthrough wird keine UI-Haptik an den Controller gesendet, und USB-Audio-Haptik (Kanal 3 & 4) wird nach jedem Muster wieder freigegeben.")
+                FormFooterText(L10n.t(
+                    en: "Controls haptic vibration patterns for Mac control. In Game Mode or while Passthrough is active, no UI haptics are sent to the controller, and USB Audio-to-Haptics (Channels 3 & 4) is released again after each pattern.",
+                    de: "Steuert haptische Vibrationsmuster für die Mac-Steuerung. Im Spielmodus und bei aktivem Passthrough wird keine UI-Haptik an den Controller gesendet, und USB-Audio-Haptik (Kanal 3 & 4) wird nach jedem Muster wieder freigegeben.",
+                    fr: "Contrôle les motifs de vibration haptique pour le contrôle du Mac. En mode jeu ou lorsque le Passthrough est actif, aucun retour haptique d'interface n'est envoyé à la manette, et l'audio haptique USB (canaux 3 et 4) est libéré après chaque motif."
+                ))
             }
         }
         .formStyle(.grouped)
@@ -465,55 +503,61 @@ struct GameModePageView: View {
             FormPageHeader(route: .gameMode)
 
             Section {
-                LabeledContent("Aktueller Modus") {
+                LabeledContent(L10n.t(en: "Current Mode", de: "Aktueller Modus", fr: "Mode actuel")) {
                     HStack(spacing: 10) {
                         StatusPill(
-                            text: engine.mode.rawValue,
+                            text: localizedModeTitle(engine.mode),
                             systemImage: engine.mode.symbol,
                             tint: engine.mode == .game ? .green : (engine.mode == .desktop ? PS.blue : .secondary)
                         )
-                        Button(engine.mode == .game ? "Zum Desktopmodus" : "Zum Spielmodus") {
+                        Button(engine.mode == .game
+                               ? L10n.t(en: "Switch to Desktop Mode", de: "Zum Desktopmodus", fr: "Passer en mode bureau")
+                               : L10n.t(en: "Switch to Game Mode", de: "Zum Spielmodus", fr: "Passer en mode jeu")) {
                             engine.toggleGameMode()
                         }
                         .disabled(engine.mode == .off)
                     }
                 }
 
-                Toggle("Nativer Passthrough (Trigger & Audio-Haptik pausieren)", isOn: Binding(
+                Toggle(L10n.t(en: "Native Passthrough (Pause Triggers & Audio-to-Haptics)", de: "Nativer Passthrough (Trigger & Audio-Haptik pausieren)", fr: "Passthrough natif (mettre en pause gâchettes et audio haptique)"), isOn: Binding(
                     get: { controller.globalPassthroughPaused },
                     set: { _ in controller.toggleGlobalPassthrough() }
                 ))
 
-                Picker("PS kurz im Spiel", selection: desktopBind(\.gamePSTap)) {
-                    Text("Home: Schreibtisch ⇄ zurück ins Spiel").tag(DesktopAction.gameHome)
-                    Text("Bildschirmfoto-Werkzeug").tag(DesktopAction.screenshotTool)
-                    Text("Ton aus/an").tag(DesktopAction.media(.mute))
-                    Text("Play / Pause").tag(DesktopAction.media(.playPause))
-                    Text("Apple-Diktat").tag(DesktopAction.dictation)
-                    Text("Nächstes Trigger-Profil").tag(DesktopAction.nextProfile)
-                    Text("Nichts (PS bleibt beim Spiel)").tag(DesktopAction.none)
+                Picker(L10n.t(en: "PS Short Press in Game", de: "PS kurz im Spiel", fr: "Appui court PS en jeu"), selection: desktopBind(\.gamePSTap)) {
+                    Text(L10n.t(en: "Home: Desktop ⇄ Back to Game", de: "Home: Schreibtisch ⇄ zurück ins Spiel", fr: "Accueil : Bureau ⇄ Retour au jeu")).tag(DesktopAction.gameHome)
+                    Text(L10n.t(en: "Screenshot Tool", de: "Bildschirmfoto-Werkzeug", fr: "Outil de capture d'écran")).tag(DesktopAction.screenshotTool)
+                    Text(L10n.t(en: "Mute / Unmute", de: "Ton aus/an", fr: "Couper / rétablir le son")).tag(DesktopAction.media(.mute))
+                    Text(L10n.t(en: "Play / Pause", de: "Play / Pause", fr: "Lecture / Pause")).tag(DesktopAction.media(.playPause))
+                    Text(L10n.t(en: "Apple Dictation", de: "Apple-Diktat", fr: "Dictée Apple")).tag(DesktopAction.dictation)
+                    Text(L10n.t(en: "Next Trigger Profile", de: "Nächstes Trigger-Profil", fr: "Profil de gâchettes suivant")).tag(DesktopAction.nextProfile)
+                    Text(L10n.t(en: "Nothing (Pass PS to Game)", de: "Nichts (PS bleibt beim Spiel)", fr: "Aucune action (laisser PS au jeu)")).tag(DesktopAction.none)
                 }
             } header: {
-                Text("Spielmodus & Passthrough")
+                Text(L10n.t(en: "Game Mode & Passthrough", de: "Spielmodus & Passthrough", fr: "Mode jeu et Passthrough"))
             } footer: {
-                FormFooterText("Im Spielmodus gehört der Controller komplett dem Spiel. PS-Taste lang drücken oder Create + Options wechselt jederzeit zurück. Passthrough pausiert Custom-Trigger temporär für Spiele mit nativem DualSense-Support.")
+                FormFooterText(L10n.t(
+                    en: "In Game Mode, the controller belongs entirely to the game. Hold the PS button or press Create + Options at any time to switch back. Passthrough temporarily pauses custom triggers for games with native DualSense support.",
+                    de: "Im Spielmodus gehört der Controller komplett dem Spiel. PS-Taste lang drücken oder Create + Options wechselt jederzeit zurück. Passthrough pausiert Custom-Trigger temporär für Spiele mit nativem DualSense-Support.",
+                    fr: "En mode jeu, la manette appartient entièrement au jeu. Maintenez le bouton PS ou appuyez sur Create + Options à tout moment pour revenir. Le Passthrough met temporairement en pause les gâchettes personnalisées pour les jeux compatibles nativement avec la DualSense."
+                ))
             }
 
             Section {
-                Toggle("Spiele automatisch erkennen (App-Kategorie „Spiele“, Steam)", isOn: desktopBind(\.autoGameModeForGameApps))
-                Toggle("Wine / Whisky / CrossOver-Spiele automatisch", isOn: desktopBind(\.autoGameModeForWine))
+                Toggle(L10n.t(en: "Automatically detect games (Games category, Steam)", de: "Spiele automatisch erkennen (App-Kategorie „Spiele“, Steam)", fr: "Détecter automatiquement les jeux (catégorie Jeux, Steam)"), isOn: desktopBind(\.autoGameModeForGameApps))
+                Toggle(L10n.t(en: "Auto-detect Wine / Whisky / CrossOver games", de: "Wine / Whisky / CrossOver-Spiele automatisch", fr: "Détecter automatiquement les jeux Wine / Whisky / CrossOver"), isOn: desktopBind(\.autoGameModeForWine))
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Aktive App")
+                        Text(L10n.t(en: "Active App", de: "Aktive App", fr: "App active"))
                         Text(engine.frontmostName.isEmpty ? "–" : engine.frontmostName)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Als Spiel merken") { engine.addCurrentAppToGameList() }
+                    Button(L10n.t(en: "Mark as Game", de: "Als Spiel merken", fr: "Marquer comme jeu")) { engine.addCurrentAppToGameList() }
                         .disabled(engine.frontmostBundleID.isEmpty)
-                    Button("Immer Desktop") {
+                    Button(L10n.t(en: "Always Desktop", de: "Immer Desktop", fr: "Toujours bureau")) {
                         let id = engine.frontmostBundleID
                         guard !id.isEmpty else { return }
                         engine.update {
@@ -524,28 +568,28 @@ struct GameModePageView: View {
                     .disabled(engine.frontmostBundleID.isEmpty)
                 }
             } header: {
-                Text("Automatische Erkennung")
+                Text(L10n.t(en: "Automatic Detection", de: "Automatische Erkennung", fr: "Détection automatique"))
             }
 
             Section {
-                bundleRows(keyPath: \.gameModeBundleIDs, emptyText: "Keine manuell hinterlegten Spiele.")
+                bundleRows(keyPath: \.gameModeBundleIDs, emptyText: L10n.t(en: "No manually added games.", de: "Keine manuell hinterlegten Spiele.", fr: "Aucun jeu ajouté manuellement."))
             } header: {
-                Text("Immer Spielmodus")
+                Text(L10n.t(en: "Always Game Mode", de: "Immer Spielmodus", fr: "Toujours en mode jeu"))
             }
 
             Section {
-                bundleRows(keyPath: \.desktopOnlyBundleIDs, emptyText: "Keine manuell hinterlegten Desktop-Apps.")
+                bundleRows(keyPath: \.desktopOnlyBundleIDs, emptyText: L10n.t(en: "No manually added desktop apps.", de: "Keine manuell hinterlegten Desktop-Apps.", fr: "Aucune app de bureau ajoutée manuellement."))
             } header: {
-                Text("Immer Desktopmodus (z. B. Browser für Cloud-Gaming)")
+                Text(L10n.t(en: "Always Desktop Mode (e.g., Browser for Cloud Gaming)", de: "Immer Desktopmodus (z. B. Browser für Cloud-Gaming)", fr: "Toujours en mode bureau (ex. navigateur pour le cloud gaming)"))
             }
 
             Section {
-                Picker("Aktives Controller-Profil", selection: Binding(
+                Picker(L10n.t(en: "Active Controller Profile", de: "Aktives Controller-Profil", fr: "Profil de manette actif"), selection: Binding(
                     get: { controller.store.activeProfileID },
                     set: { controller.selectProfile($0) }
                 )) {
                     ForEach(controller.store.profiles) { profile in
-                        Label(profile.name, systemImage: profile.symbolName).tag(profile.id)
+                        Label(profile.localizedName, systemImage: profile.symbolName).tag(profile.id)
                     }
                 }
 
@@ -560,7 +604,7 @@ struct GameModePageView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: profile.symbolName)
                                     .foregroundStyle(isSelected ? .white : accentText)
-                                Text(profile.name)
+                                Text(profile.localizedName)
                                     .font(.callout.weight(isSelected ? .semibold : .regular))
                                     .foregroundStyle(isSelected ? .white : .primary)
                                     .lineLimit(1)
@@ -592,24 +636,24 @@ struct GameModePageView: View {
                     Button {
                         controller.createNewProfile()
                     } label: {
-                        Label("Neues Profil", systemImage: "plus")
+                        Label(L10n.t(en: "New Profile", de: "Neues Profil", fr: "Nouveau profil"), systemImage: "plus")
                     }
                     Button {
                         controller.duplicateActiveProfile()
                     } label: {
-                        Label("Duplizieren", systemImage: "doc.on.doc")
+                        Label(L10n.t(en: "Duplicate", de: "Duplizieren", fr: "Dupliquer"), systemImage: "doc.on.doc")
                     }
                     Spacer()
                     if controller.store.profiles.count > 1 {
                         Button(role: .destructive) {
                             controller.deleteProfile(controller.activeProfile.id)
                         } label: {
-                            Label("Aktives Profil löschen", systemImage: "trash")
+                            Label(L10n.t(en: "Delete Active Profile", de: "Aktives Profil löschen", fr: "Supprimer le profil actif"), systemImage: "trash")
                         }
                     }
                 }
 
-                TextField("Profilname", text: Binding(
+                TextField(L10n.t(en: "Profile Name", de: "Profilname", fr: "Nom du profil"), text: Binding(
                     get: { controller.activeProfile.name },
                     set: {
                         var p = controller.activeProfile
@@ -618,49 +662,53 @@ struct GameModePageView: View {
                     }
                 ))
 
-                Toggle("Auto-Switch bei Spiel-/App-Wechsel aktiv", isOn: Binding(
+                Toggle(L10n.t(en: "Auto-Switch on Game/App Change", de: "Auto-Switch bei Spiel-/App-Wechsel aktiv", fr: "Changement automatique selon le jeu ou l'app"), isOn: Binding(
                     get: { controller.store.autoSwitchEnabled },
                     set: { controller.setAutoSwitch(enabled: $0) }
                 ))
 
-                Toggle("Trigger beim Beenden der App zurücksetzen", isOn: Binding(
+                Toggle(L10n.t(en: "Reset Triggers on App Quit", de: "Trigger beim Beenden der App zurücksetzen", fr: "Réinitialiser les gâchettes à la fermeture de l'app"), isOn: Binding(
                     get: { controller.store.resetTriggersOnQuit },
                     set: { controller.setResetOnQuit($0) }
                 ))
 
-                Picker("Fallback-Profil (Desktop)", selection: Binding(
+                Picker(L10n.t(en: "Fallback Profile (Desktop)", de: "Fallback-Profil (Desktop)", fr: "Profil par défaut (Bureau)"), selection: Binding(
                     get: { controller.store.defaultFallbackProfileID },
                     set: { controller.setDefaultFallbackProfile($0) }
                 )) {
                     ForEach(controller.store.profiles) { p in
-                        Text(p.name).tag(p.id)
+                        Text(p.localizedName).tag(p.id)
                     }
                 }
 
                 HStack(spacing: 10) {
                     IconTile(systemName: NavigationRoute.keyMapping.symbolName, color: PS.routeColor(for: .keyMapping), size: 22, cornerRadius: 6)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("App-Profile (Tasten)")
+                        Text(L10n.t(en: "App Profiles (Buttons)", de: "App-Profile (Tasten)", fr: "Profils d'app (boutons)"))
                             .font(.callout.weight(.medium))
-                        Text("Eigene Tastenbelegungen pro Mac-App (z. B. Spotify, VLC) legst du unter Tastenbelegung an.")
+                        Text(L10n.t(
+                            en: "Create custom button mappings per Mac app (e.g., Spotify, VLC) under Button Mapping.",
+                            de: "Eigene Tastenbelegungen pro Mac-App (z. B. Spotify, VLC) legst du unter Tastenbelegung an.",
+                            fr: "Créez des mappages de boutons dédiés par app Mac (ex. Spotify, VLC) dans Attribution des touches."
+                        ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    Button("Öffnen") {
+                    Button(L10n.t(en: "Open", de: "Öffnen", fr: "Ouvrir")) {
                         navigateToRoute(.keyMapping)
                     }
                     .controlSize(.small)
                 }
             } header: {
-                Text("Controller-Profile (Trigger, Licht, Haptik)")
+                Text(L10n.t(en: "Controller Profiles (Triggers, Light, Haptics)", de: "Controller-Profile (Trigger, Licht, Haptik)", fr: "Profils de manette (gâchettes, lumière, haptique)"))
             }
 
             Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Erkanntes Ziel")
+                        Text(L10n.t(en: "Detected Target", de: "Erkanntes Ziel", fr: "Cible détectée"))
                         Text(controller.wineSnapshot.primaryDisplayTarget)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -669,7 +717,7 @@ struct GameModePageView: View {
                     Button {
                         controller.addRuleForCurrentGameToActiveProfile()
                     } label: {
-                        Label("Aktives Spiel übernehmen", systemImage: "wand.and.stars")
+                        Label(L10n.t(en: "Use Active Game", de: "Aktives Spiel übernehmen", fr: "Utiliser le jeu actif"), systemImage: "wand.and.stars")
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -683,10 +731,10 @@ struct GameModePageView: View {
                     .labelsHidden()
                     .frame(width: 145)
 
-                    TextField("z. B. Cyberpunk2077.exe oder eldenring.exe", text: $newRulePattern)
+                    TextField(L10n.t(en: "e.g. Cyberpunk2077.exe or eldenring.exe", de: "z. B. Cyberpunk2077.exe oder eldenring.exe", fr: "ex. Cyberpunk2077.exe ou eldenring.exe"), text: $newRulePattern)
                         .textFieldStyle(.roundedBorder)
 
-                    Button("Hinzufügen") {
+                    Button(L10n.t(en: "Add", de: "Hinzufügen", fr: "Ajouter")) {
                         let trimmed = newRulePattern.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else { return }
                         var p = controller.activeProfile
@@ -698,7 +746,11 @@ struct GameModePageView: View {
                 }
 
                 if controller.activeProfile.matchRules.isEmpty {
-                    Text("Noch keine Regeln – dieses Profil wird manuell gewählt.")
+                    Text(L10n.t(
+                        en: "No rules yet – this profile is selected manually.",
+                        de: "Noch keine Regeln – dieses Profil wird manuell gewählt.",
+                        fr: "Aucune règle pour le moment – ce profil est sélectionné manuellement."
+                    ))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -720,10 +772,25 @@ struct GameModePageView: View {
                     }
                 }
             } header: {
-                Text("Auto-Switch-Regeln für „\(controller.activeProfile.name)“")
+                Text(L10n.t(
+                    en: "Auto-Switch Rules for “\(controller.activeProfile.localizedName)”",
+                    de: "Auto-Switch-Regeln für „\(controller.activeProfile.localizedName)“",
+                    fr: "Règles de bascule auto pour « \(controller.activeProfile.localizedName) »"
+                ))
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func localizedModeTitle(_ mode: DesktopControlEngine.Mode) -> String {
+        switch mode {
+        case .desktop:
+            return L10n.t(en: "Desktop Mode", de: "Desktopmodus", fr: "Mode bureau")
+        case .game:
+            return L10n.t(en: "Game Mode", de: "Spielmodus", fr: "Mode jeu")
+        case .off:
+            return L10n.t(en: "Off", de: "Aus", fr: "Désactivé")
+        }
     }
 
     @ViewBuilder
@@ -760,16 +827,16 @@ struct WineModsPageView: View {
             FormPageHeader(route: .wineMods)
 
             Section {
-                Picker("Controller-Profil", selection: Binding(
+                Picker(L10n.t(en: "Controller Profile", de: "Controller-Profil", fr: "Profil de manette"), selection: Binding(
                     get: { controller.store.activeProfileID },
                     set: { controller.selectProfile($0) }
                 )) {
                     ForEach(controller.store.profiles) { profile in
-                        Label(profile.name, systemImage: profile.symbolName).tag(profile.id)
+                        Label(profile.localizedName, systemImage: profile.symbolName).tag(profile.id)
                     }
                 }
 
-                Picker("Trigger-Verhalten in diesem Profil", selection: Binding(
+                Picker(L10n.t(en: "Trigger Behavior in This Profile", de: "Trigger-Verhalten in diesem Profil", fr: "Comportement des gâchettes dans ce profil"), selection: Binding(
                     get: { controller.activeProfile.wineBehavior },
                     set: {
                         var p = controller.activeProfile
@@ -785,7 +852,11 @@ struct WineModsPageView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.shield.fill")
                         .foregroundStyle(.green)
-                    Text("Non-Exclusive HID: DualSenseMac blockiert niemals deine Eingaben in Wine, Whisky oder Steam.")
+                    Text(L10n.t(
+                        en: "Non-Exclusive HID: DualSenseMac never blocks your input in Wine, Whisky, or Steam.",
+                        de: "Non-Exclusive HID: DualSenseMac blockiert niemals deine Eingaben in Wine, Whisky oder Steam.",
+                        fr: "HID non exclusif : DualSenseMac ne bloque jamais vos entrées dans Wine, Whisky ou Steam."
+                    ))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
@@ -793,7 +864,7 @@ struct WineModsPageView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } header: {
-                Text("Wine / Whisky HID-Kompatibilität")
+                Text(L10n.t(en: "Wine / Whisky HID Compatibility", de: "Wine / Whisky HID-Kompatibilität", fr: "Compatibilité HID Wine / Whisky"))
             } footer: {
                 FormFooterText(controller.activeProfile.wineBehavior.description)
             }
@@ -801,11 +872,19 @@ struct WineModsPageView: View {
             Section {
                 HStack {
                     Text(controller.wineSnapshot.activeWineProcesses.isEmpty
-                         ? "Aktuell läuft kein Windows-Spiel unter Wine/Whisky."
-                         : "\(controller.wineSnapshot.activeWineProcesses.count) aktive Wine-Prozesse")
+                         ? L10n.t(
+                             en: "No Windows game is currently running under Wine/Whisky.",
+                             de: "Aktuell läuft kein Windows-Spiel unter Wine/Whisky.",
+                             fr: "Aucun jeu Windows n'est actuellement exécuté sous Wine/Whisky."
+                         )
+                         : L10n.t(
+                             en: "\(controller.wineSnapshot.activeWineProcesses.count) active Wine processes",
+                             de: "\(controller.wineSnapshot.activeWineProcesses.count) aktive Wine-Prozesse",
+                             fr: "\(controller.wineSnapshot.activeWineProcesses.count) processus Wine actifs"
+                         ))
                         .foregroundStyle(controller.wineSnapshot.activeWineProcesses.isEmpty ? .secondary : .primary)
                     Spacer()
-                    Button("Neu scannen") { controller.refreshHardware() }
+                    Button(L10n.t(en: "Rescan", de: "Neu scannen", fr: "Analyser à nouveau")) { controller.refreshHardware() }
                 }
 
                 ForEach(controller.wineSnapshot.activeWineProcesses) { proc in
@@ -814,7 +893,7 @@ struct WineModsPageView: View {
                         Text(proc.exeName).font(.callout.monospaced().bold())
                         Text("PID \(proc.pid)").font(.caption).foregroundStyle(.secondary)
                         Spacer()
-                        Button("+ Als Regel") {
+                        Button(L10n.t(en: "+ Add Rule", de: "+ Als Regel", fr: "+ Comme règle")) {
                             var p = controller.activeProfile
                             if !p.matchRules.contains(where: { $0.type == .wineExe && $0.pattern.lowercased() == proc.exeName.lowercased() }) {
                                 p.matchRules.append(AppMatchRule(type: .wineExe, pattern: proc.exeName))
@@ -825,22 +904,22 @@ struct WineModsPageView: View {
                     }
                 }
             } header: {
-                Text("Laufende Wine / Windows .exe Spiele")
+                Text(L10n.t(en: "Running Wine / Windows .exe Games", de: "Laufende Wine / Windows .exe Spiele", fr: "Jeux Wine / Windows .exe en cours"))
             }
 
             Section {
-                Toggle("UDP-Server aktiv", isOn: Binding(
+                Toggle(L10n.t(en: "UDP Server Enabled", de: "UDP-Server aktiv", fr: "Serveur UDP activé"), isOn: Binding(
                     get: { controller.store.udpServerEnabled },
                     set: { controller.setUDPServer(enabled: $0) }
                 ))
 
                 HStack {
-                    Text("Port")
+                    Text(L10n.t(en: "Port", de: "Port", fr: "Port"))
                     Spacer()
                     TextField("6969", text: $udpPortText)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 84)
-                    Button("Übernehmen") {
+                    Button(L10n.t(en: "Apply", de: "Übernehmen", fr: "Appliquer")) {
                         if let p = UInt16(udpPortText), p > 1024 {
                             controller.setUDPServer(enabled: controller.store.udpServerEnabled, port: p)
                         }
@@ -852,15 +931,19 @@ struct WineModsPageView: View {
                         .fill(controller.udpStatus.isListening ? Color.green : Color.secondary)
                         .frame(width: 8, height: 8)
                     Text(controller.udpStatus.isListening
-                         ? "Lauscht auf 127.0.0.1:\(controller.udpStatus.port) • Empfangene Pakete: \(controller.udpStatus.packetCount)"
-                         : "Gestoppt")
+                         ? L10n.t(
+                             en: "Listening on 127.0.0.1:\(controller.udpStatus.port) • Received packets: \(controller.udpStatus.packetCount)",
+                             de: "Lauscht auf 127.0.0.1:\(controller.udpStatus.port) • Empfangene Pakete: \(controller.udpStatus.packetCount)",
+                             fr: "À l'écoute sur 127.0.0.1:\(controller.udpStatus.port) • Paquets reçus : \(controller.udpStatus.packetCount)"
+                         )
+                         : L10n.t(en: "Stopped", de: "Gestoppt", fr: "Arrêté"))
                         .font(.callout)
                     Spacer()
-                    Button("Test-Paket senden") {
+                    Button(L10n.t(en: "Send Test Packet", de: "Test-Paket senden", fr: "Envoyer un paquet test")) {
                         controller.sendUDPTestPacket()
                     }
                     if controller.udpOverrideActive {
-                        Button("Override löschen") {
+                        Button(L10n.t(en: "Clear Override", de: "Override löschen", fr: "Effacer le remplacement")) {
                             controller.clearUDPOverride()
                         }
                     }
@@ -882,14 +965,22 @@ struct WineModsPageView: View {
                     }
                 }
             } header: {
-                Text("DSX / DualSenseY UDP-Bridge (für NexusMods in Wine)")
+                Text(L10n.t(en: "DSX / DualSenseY UDP Bridge (for NexusMods in Wine)", de: "DSX / DualSenseY UDP-Bridge (für NexusMods in Wine)", fr: "Pont UDP DSX / DualSenseY (pour NexusMods dans Wine)"))
             } footer: {
-                FormFooterText("Windows-Mods in Wine senden Telemetrie an 127.0.0.1:\(controller.store.udpPort) – DualSenseMac führt sie direkt am Mac aus.")
+                FormFooterText(L10n.t(
+                    en: "Windows mods in Wine send telemetry to 127.0.0.1:\(controller.store.udpPort) – DualSenseMac executes them directly on your Mac.",
+                    de: "Windows-Mods in Wine senden Telemetrie an 127.0.0.1:\(controller.store.udpPort) – DualSenseMac führt sie direkt am Mac aus.",
+                    fr: "Les mods Windows dans Wine envoient leur télémétrie vers 127.0.0.1:\(controller.store.udpPort) – DualSenseMac les exécute directement sur votre Mac."
+                ))
             }
 
             Section {
                 if controller.wineSnapshot.whiskyBottles.isEmpty {
-                    Text("Keine Whisky/CrossOver Bottles gefunden.")
+                    Text(L10n.t(
+                        en: "No Whisky/CrossOver bottles found.",
+                        de: "Keine Whisky/CrossOver Bottles gefunden.",
+                        fr: "Aucune bouteille Whisky/CrossOver trouvée."
+                    ))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -911,12 +1002,12 @@ struct WineModsPageView: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundStyle(.green)
-                                    Text("DSX Port-Datei OK")
+                                    Text(L10n.t(en: "DSX Port File OK", de: "DSX Port-Datei OK", fr: "Fichier de port DSX OK"))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                             } else {
-                                Button("DSX Port-Datei anlegen") {
+                                Button(L10n.t(en: "Create DSX Port File", de: "DSX Port-Datei anlegen", fr: "Créer le fichier de port DSX")) {
                                     controller.installDSXPortFile(in: bottle)
                                 }
                                 .controlSize(.small)
@@ -925,7 +1016,7 @@ struct WineModsPageView: View {
                     }
                 }
             } header: {
-                Text("Erkannte Whisky / CrossOver Bottles")
+                Text(L10n.t(en: "Detected Whisky / CrossOver Bottles", de: "Erkannte Whisky / CrossOver Bottles", fr: "Bouteilles Whisky / CrossOver détectées"))
             }
         }
         .formStyle(.grouped)

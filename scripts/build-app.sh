@@ -40,7 +40,13 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>de</string>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>de</string>
+        <string>fr</string>
+    </array>
     <key>CFBundleDisplayName</key>
     <string>DualSenseMac</string>
     <key>CFBundleExecutable</key>
@@ -68,13 +74,31 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
     <key>LSUIElement</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>DualSenseMac nimmt deine Stimme auf, solange du die Sprechen-Taste am Controller drückst, und wandelt sie lokal auf deinem Mac mit Whisper in Text um.</string>
+    <string>DualSenseMac records your voice while you press the controller's voice button and transcribes it locally on your Mac using Whisper.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>DualSenseMac verbindet sich mit deinem DualSense- oder DualShock-4-Controller über Bluetooth.</string>
+    <string>DualSenseMac connects to your DualSense or DualShock 4 controller via Bluetooth.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>DualSenseMac greift Spiel- und Systemaudio ab, um es live als Haptic Feedback über USB-C (Kanäle 3 &amp; 4) an deinen DualSense-Controller zu senden.</string>
+    <string>DualSenseMac captures game and system audio to stream live haptic feedback over USB-C (channels 3 &amp; 4) to your DualSense controller.</string>
 </dict>
 </plist>
+EOF
+
+# Localized macOS permission prompts (EN / DE / FR)
+mkdir -p "$RESOURCES_DIR/en.lproj" "$RESOURCES_DIR/de.lproj" "$RESOURCES_DIR/fr.lproj"
+cat > "$RESOURCES_DIR/en.lproj/InfoPlist.strings" << 'EOF'
+"NSMicrophoneUsageDescription" = "DualSenseMac records your voice while you press the controller's voice button and transcribes it locally on your Mac using Whisper.";
+"NSBluetoothAlwaysUsageDescription" = "DualSenseMac connects to your DualSense or DualShock 4 controller via Bluetooth.";
+"NSAudioCaptureUsageDescription" = "DualSenseMac captures game and system audio to stream live haptic feedback over USB-C (channels 3 & 4) to your DualSense controller.";
+EOF
+cat > "$RESOURCES_DIR/de.lproj/InfoPlist.strings" << 'EOF'
+"NSMicrophoneUsageDescription" = "DualSenseMac nimmt deine Stimme auf, solange du die Sprechen-Taste am Controller drückst, und wandelt sie lokal auf deinem Mac mit Whisper in Text um.";
+"NSBluetoothAlwaysUsageDescription" = "DualSenseMac verbindet sich mit deinem DualSense- oder DualShock-4-Controller über Bluetooth.";
+"NSAudioCaptureUsageDescription" = "DualSenseMac greift Spiel- und Systemaudio ab, um es live als Haptic Feedback über USB-C (Kanäle 3 & 4) an deinen DualSense-Controller zu senden.";
+EOF
+cat > "$RESOURCES_DIR/fr.lproj/InfoPlist.strings" << 'EOF'
+"NSMicrophoneUsageDescription" = "DualSenseMac enregistre votre voix lorsque vous appuyez sur la touche vocale de la manette et la transcrit localement sur votre Mac avec Whisper.";
+"NSBluetoothAlwaysUsageDescription" = "DualSenseMac se connecte à votre manette DualSense ou DualShock 4 en Bluetooth.";
+"NSAudioCaptureUsageDescription" = "DualSenseMac capture l'audio des jeux et du système pour envoyer un retour haptique en direct par USB-C (canaux 3 et 4) à votre manette DualSense.";
 EOF
 
 echo "==> 5/5 Signieren & verifizieren..."

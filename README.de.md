@@ -68,6 +68,7 @@ Die Belegung ist unter **Mac-Steuerung → Belegung** frei anpassbar (inkl. eige
 * **Energiesparen**:
   * Adaptiver Polling-Timer: 120 Hz nur bei aktiver Desktop-Steuerung; nach 1 s Ruhe taktet die App automatisch herunter (20 Hz Desktop-Idle, 10 Hz Spielmodus-Idle, 2 Hz aus, 0,5 Hz ohne Controller) und wacht bei jeder Eingabe sofort wieder auf.
   * HID-Telemetrie-Filter drosselt Analog-Updates im Leerlauf, lässt PS-/Mute-Flanken aber sofort durch; Wine-Scanner und `whisper-server` pausieren bzw. beenden sich im Leerlauf selbstständig.
+* **Mehrsprachige Oberfläche (English, Deutsch, Français)**: Erkennt die macOS-Systemsprache automatisch und lässt sich jederzeit live ohne Neustart über das Globus-Symbol in der Symbolleiste, die Menüleiste oder unter **Allgemein → Sprache** umschalten. Integrierte Sprachbefehle funktionieren ebenfalls auf Deutsch, Englisch und Französisch.
 * **Schlank in der Menüleiste**: Kein Dock-Symbol (`LSUIElement`), Fenster jederzeit über das Menüleisten-Icon erreichbar. Haptisches Feedback und HUD-Einblendungen optional abschaltbar.
 
 ## Adaptive Trigger, Audio-Haptik & Wine / Whisky

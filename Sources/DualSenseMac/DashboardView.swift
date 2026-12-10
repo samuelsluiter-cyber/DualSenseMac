@@ -34,18 +34,52 @@ struct DashboardView: View {
                             Button {
                                 controller.toggleGlobalPassthrough()
                             } label: {
-                                Label("Passthrough aktiv", systemImage: "pause.circle.fill")
+                                Label(
+                                    L10n.t(en: "Passthrough Active", de: "Passthrough aktiv", fr: "Passthrough actif"),
+                                    systemImage: "pause.circle.fill"
+                                )
                             }
                             .tint(.orange)
-                            .help("Passthrough beenden und Custom-Trigger fortsetzen")
+                            .help(L10n.t(
+                                en: "End passthrough and resume custom triggers",
+                                de: "Passthrough beenden und Custom-Trigger fortsetzen",
+                                fr: "Quitter le passthrough et reprendre les gâchettes personnalisées"
+                            ))
                         }
+
+                        Menu {
+                            ForEach(AppLanguage.allCases) { lang in
+                                Button {
+                                    AppLocalization.shared.selection = lang
+                                } label: {
+                                    if AppLocalization.shared.selection == lang {
+                                        Label(lang.displayName, systemImage: "checkmark")
+                                    } else {
+                                        Text(lang.displayName)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "globe")
+                        }
+                        .help(L10n.t(en: "Change language", de: "Sprache ändern", fr: "Changer la langue"))
+                        .accessibilityLabel(L10n.t(en: "Language", de: "Sprache", fr: "Langue"))
 
                         Button {
                             controller.refreshHardware()
                         } label: {
                             Image(systemName: "arrow.clockwise")
                         }
-                        .help("Hardware & Wine-Prozesse neu scannen")
+                        .help(L10n.t(
+                            en: "Rescan hardware & Wine processes",
+                            de: "Hardware & Wine-Prozesse neu scannen",
+                            fr: "Réanalyser le matériel et les processus Wine"
+                        ))
+                        .accessibilityLabel(L10n.t(
+                            en: "Rescan hardware",
+                            de: "Hardware neu scannen",
+                            fr: "Réanalyser le matériel"
+                        ))
                     }
                 }
         }
@@ -186,7 +220,11 @@ private struct SidebarControllerCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Übersicht, \(summary.accessibilitySummary)")
+        .accessibilityLabel(L10n.t(
+            en: "Overview, \(summary.accessibilitySummary)",
+            de: "Übersicht, \(summary.accessibilitySummary)",
+            fr: "Aperçu, \(summary.accessibilitySummary)"
+        ))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
         .onHover { isHovered = $0 }
     }

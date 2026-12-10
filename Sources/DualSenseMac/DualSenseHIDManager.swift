@@ -20,7 +20,11 @@ public final class DualSenseHIDManager: @unchecked Sendable {
         public var connected: Bool = false
         public var model: ControllerModel = .dualSense
         public var transport: ConnectionTransport = .unknown
-        public var productName: String = "Kein DualSense verbunden"
+        public var productName: String = L10n.t(
+            en: "No DualSense connected",
+            de: "Kein DualSense verbunden",
+            fr: "Aucune DualSense connectée"
+        )
         public var telemetry: DualSenseTelemetry = DualSenseTelemetry()
         public var lastWriteError: String? = nil
         public var reportsSentCount: UInt64 = 0
@@ -248,7 +252,11 @@ public final class DualSenseHIDManager: @unchecked Sendable {
             let openResult = IOHIDManagerOpen(wrapped.raw, IOOptionBits(kIOHIDOptionsTypeNone))
             if openResult != kIOReturnSuccess, let strongSelf = self {
                 strongSelf.ioQueue.async {
-                    strongSelf.lastError = "IOHIDManagerOpen Fehler: 0x\(String(openResult, radix: 16))"
+                    strongSelf.lastError = L10n.t(
+                        en: "IOHIDManagerOpen error: 0x\(String(openResult, radix: 16))",
+                        de: "IOHIDManagerOpen Fehler: 0x\(String(openResult, radix: 16))",
+                        fr: "Erreur IOHIDManagerOpen : 0x\(String(openResult, radix: 16))"
+                    )
                     strongSelf.emitStatusLocked()
                 }
             }
@@ -282,7 +290,11 @@ public final class DualSenseHIDManager: @unchecked Sendable {
             // Open non-exclusive so Wine / Steam / macOS games keep full button/stick input!
             let openStatus = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
             if openStatus != kIOReturnSuccess {
-                self.lastError = "Controller öffnen fehlgeschlagen (Code 0x\(String(openStatus, radix: 16))). Input-Monitoring prüfen."
+                self.lastError = L10n.t(
+                    en: "Failed to open controller (code 0x\(String(openStatus, radix: 16))). Check Input Monitoring permissions.",
+                    de: "Controller öffnen fehlgeschlagen (Code 0x\(String(openStatus, radix: 16))). Input-Monitoring prüfen.",
+                    fr: "Impossible d'ouvrir la manette (code 0x\(String(openStatus, radix: 16))). Vérifiez l'autorisation Surveillance de l'entrée."
+                )
                 self.emitStatusLocked()
                 return
             }
@@ -413,7 +425,11 @@ public final class DualSenseHIDManager: @unchecked Sendable {
                 emitStatusLocked()
             }
         } else {
-            lastError = "HID-Write fehlgeschlagen (0x\(String(result, radix: 16)))"
+            lastError = L10n.t(
+                en: "HID write failed (0x\(String(result, radix: 16)))",
+                de: "HID-Write fehlgeschlagen (0x\(String(result, radix: 16)))",
+                fr: "Échec d'écriture HID (0x\(String(result, radix: 16)))"
+            )
             emitStatusLocked()
         }
     }
@@ -423,7 +439,13 @@ public final class DualSenseHIDManager: @unchecked Sendable {
             connected: activeDevice != nil,
             model: activeModel,
             transport: activeTransport,
-            productName: activeDevice != nil ? activeProductName : "Kein DualSense verbunden",
+            productName: activeDevice != nil
+                ? activeProductName
+                : L10n.t(
+                    en: "No DualSense connected",
+                    de: "Kein DualSense verbunden",
+                    fr: "Aucune DualSense connectée"
+                ),
             telemetry: lastTelemetry,
             lastWriteError: lastError,
             reportsSentCount: reportsSent

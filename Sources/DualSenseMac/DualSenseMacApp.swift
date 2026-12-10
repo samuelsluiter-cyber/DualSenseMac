@@ -10,7 +10,7 @@ struct DualSenseMacApp: App {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        Window("DualSense für Mac", id: "main") {
+        Window("DualSenseMac", id: "main") {
             DashboardView(controller: controller)
                 .onAppear {
                     appDelegate.controller = controller
@@ -79,7 +79,7 @@ private struct MenuBarPanelView: View {
                 )
 
             // 2. Mode Segmented Picker (Desktop / Spiel / Aus)
-            Picker("Modus", selection: Binding(
+            Picker(L10n.t(en: "Mode", de: "Modus", fr: "Mode"), selection: Binding(
                 get: { engine.mode },
                 set: { engine.setMode($0) }
             )) {
@@ -89,11 +89,11 @@ private struct MenuBarPanelView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .accessibilityLabel("Steuerungsmodus")
+            .accessibilityLabel(L10n.t(en: "Control Mode", de: "Steuerungsmodus", fr: "Mode de contrôle"))
 
             // 3. Mac-Steuerung Toggle
             HStack {
-                Text("Mac-Steuerung")
+                Text(L10n.t(en: "Mac Control", de: "Mac-Steuerung", fr: "Contrôle Mac"))
                     .font(.callout.weight(.medium))
                 Spacer()
                 Toggle("", isOn: Binding(
@@ -109,7 +109,7 @@ private struct MenuBarPanelView: View {
             // 4. 3 Quick Action Buttons
             HStack(spacing: 8) {
                 MenuBarQuickActionButton(
-                    title: "Belegung",
+                    title: L10n.t(en: "Bindings", de: "Belegung", fr: "Touches"),
                     systemImage: "list.bullet.rectangle",
                     isActive: false
                 ) {
@@ -118,7 +118,9 @@ private struct MenuBarPanelView: View {
                 }
 
                 MenuBarQuickActionButton(
-                    title: engine.voiceState == .recording ? "Stopp" : "Sprache",
+                    title: engine.voiceState == .recording
+                        ? L10n.t(en: "Stop", de: "Stopp", fr: "Arrêter")
+                        : L10n.t(en: "Voice", de: "Sprache", fr: "Voix"),
                     systemImage: engine.voiceState == .recording ? "stop.circle.fill" : "mic.fill",
                     isActive: engine.voiceState == .recording
                 ) {
@@ -127,7 +129,7 @@ private struct MenuBarPanelView: View {
                 }
 
                 MenuBarQuickActionButton(
-                    title: "Einstellungen",
+                    title: L10n.t(en: "Settings", de: "Einstellungen", fr: "Réglages"),
                     systemImage: "gearshape.fill",
                     isActive: false
                 ) {
@@ -146,10 +148,10 @@ private struct MenuBarPanelView: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Text("Mehr")
+                    Text(L10n.t(en: "More", de: "Mehr", fr: "Plus"))
                         .font(.callout.weight(.medium))
                     Spacer()
-                    Text(controller.activeProfile.name)
+                    Text(controller.activeProfile.localizedName)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -169,7 +171,7 @@ private struct MenuBarPanelView: View {
                     controller.shutdownCleanly()
                     NSApp.terminate(nil)
                 } label: {
-                    Label("Beenden", systemImage: "power")
+                    Label(L10n.t(en: "Quit", de: "Beenden", fr: "Quitter"), systemImage: "power")
                         .font(.callout)
                 }
                 .buttonStyle(.borderless)
@@ -188,7 +190,7 @@ private struct MenuBarPanelView: View {
     private var moreContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Text("Aktiv:")
+                Text(L10n.t(en: "Active:", de: "Aktiv:", fr: "Actif :"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(controller.wineSnapshot.primaryDisplayTarget)
@@ -199,7 +201,7 @@ private struct MenuBarPanelView: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Controller-Profile")
+                Text(L10n.t(en: "Controller Profiles", de: "Controller-Profile", fr: "Profils de manette"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
@@ -213,7 +215,7 @@ private struct MenuBarPanelView: View {
                                 .font(.caption.weight(.semibold))
                                 .frame(width: 14)
                                 .foregroundStyle(isSelected ? .white : PS.adaptiveBlue(for: colorScheme))
-                            Text(profile.name)
+                            Text(profile.localizedName)
                                 .font(.callout)
                                 .foregroundStyle(isSelected ? .white : .primary)
                                 .lineLimit(1)
@@ -238,7 +240,11 @@ private struct MenuBarPanelView: View {
                 get: { controller.activeProfile.audioHaptics.enabled },
                 set: { _ in controller.toggleAudioHaptics() }
             )) {
-                Text("Audio-to-Haptics (USB Kanal 3 & 4)")
+                Text(L10n.t(
+                    en: "Audio-to-Haptics (USB Ch. 3 & 4)",
+                    de: "Audio-to-Haptics (USB Kanal 3 & 4)",
+                    fr: "Audio-vers-haptique (USB can. 3 & 4)"
+                ))
                     .font(.caption)
             }
             .toggleStyle(.switch)
@@ -248,7 +254,11 @@ private struct MenuBarPanelView: View {
                 get: { controller.globalPassthroughPaused },
                 set: { _ in controller.toggleGlobalPassthrough() }
             )) {
-                Text("Passthrough (Trigger pausieren)")
+                Text(L10n.t(
+                    en: "Passthrough (Pause Triggers)",
+                    de: "Passthrough (Trigger pausieren)",
+                    fr: "Passthrough (Pause gâchettes)"
+                ))
                     .font(.caption)
             }
             .toggleStyle(.switch)
@@ -257,11 +267,31 @@ private struct MenuBarPanelView: View {
             Button {
                 controller.testAudioHapticsPulse()
             } label: {
-                Label("Haptik-Test (Impuls)", systemImage: "waveform")
+                Label(
+                    L10n.t(en: "Haptics Test (Pulse)", de: "Haptik-Test (Impuls)", fr: "Test haptique (impulsion)"),
+                    systemImage: "waveform"
+                )
                     .font(.caption.weight(.medium))
                     .frame(maxWidth: .infinity)
             }
             .controlSize(.small)
+
+            Divider()
+
+            Picker(
+                L10n.t(en: "Language", de: "Sprache", fr: "Langue"),
+                selection: Binding(
+                    get: { AppLocalization.shared.selection },
+                    set: { AppLocalization.shared.selection = $0 }
+                )
+            ) {
+                ForEach(AppLanguage.allCases) { lang in
+                    Text(lang.displayName).tag(lang)
+                }
+            }
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .font(.caption)
         }
     }
 }
@@ -335,19 +365,23 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
             let which = args.firstIndex(of: "--radial-preview").flatMap { args.count > $0 + 1 ? args[$0 + 1] : nil } ?? "radial"
             switch which {
             case "toast":
-                manager.toast("Spielmodus aktiviert", symbol: "gamecontroller.fill", duration: 6.0)
+                manager.toast(
+                    L10n.t(en: "Game Mode Enabled", de: "Spielmodus aktiviert", fr: "Mode jeu activé"),
+                    symbol: "gamecontroller.fill",
+                    duration: 6.0
+                )
                 DiagLog.write("radial-preview: toast")
             case "quick":
                 manager.model.quickTiles = [
-                    QuickMenuTile(id: "hub", title: "Spiele-Hub", symbol: "square.grid.3x3.fill", kind: .action(.gameHub)),
-                    QuickMenuTile(id: "kbd", title: "Tastatur", symbol: "keyboard", kind: .action(.onScreenKeyboard)),
+                    QuickMenuTile(id: "hub", title: L10n.t(en: "Game Hub", de: "Spiele-Hub", fr: "Hub de jeux"), symbol: "square.grid.3x3.fill", kind: .action(.gameHub)),
+                    QuickMenuTile(id: "kbd", title: L10n.t(en: "Keyboard", de: "Tastatur", fr: "Clavier"), symbol: "keyboard", kind: .action(.onScreenKeyboard)),
                     QuickMenuTile(id: "mc", title: "Mission Control", symbol: "rectangle.3.group", kind: .action(.missionControl)),
-                    QuickMenuTile(id: "game", title: "Spielmodus", symbol: "gamecontroller.fill", kind: .action(.toggleGameMode)),
-                    QuickMenuTile(id: "dict", title: "Spracheingabe", symbol: "mic.fill", kind: .action(.voiceInput)),
-                    QuickMenuTile(id: "play", title: "Play / Pause", symbol: "playpause.fill", kind: .action(.media(.playPause))),
-                    QuickMenuTile(id: "mute", title: "Ton aus/an", symbol: "speaker.slash.fill", kind: .action(.media(.mute))),
-                    QuickMenuTile(id: "shot", title: "Bildschirmfoto", symbol: "camera.viewfinder", kind: .action(.screenshotTool)),
-                    QuickMenuTile(id: "map", title: "Belegung", symbol: "list.bullet.rectangle", kind: .action(.cheatSheet)),
+                    QuickMenuTile(id: "game", title: L10n.t(en: "Game Mode", de: "Spielmodus", fr: "Mode jeu"), symbol: "gamecontroller.fill", kind: .action(.toggleGameMode)),
+                    QuickMenuTile(id: "dict", title: L10n.t(en: "Voice Input", de: "Spracheingabe", fr: "Dictée vocale"), symbol: "mic.fill", kind: .action(.voiceInput)),
+                    QuickMenuTile(id: "play", title: L10n.t(en: "Play / Pause", de: "Play / Pause", fr: "Lecture / Pause"), symbol: "playpause.fill", kind: .action(.media(.playPause))),
+                    QuickMenuTile(id: "mute", title: L10n.t(en: "Mute / Unmute", de: "Ton aus/an", fr: "Couper le son"), symbol: "speaker.slash.fill", kind: .action(.media(.mute))),
+                    QuickMenuTile(id: "shot", title: L10n.t(en: "Screenshot", de: "Bildschirmfoto", fr: "Capture d'écran"), symbol: "camera.viewfinder", kind: .action(.screenshotTool)),
+                    QuickMenuTile(id: "map", title: L10n.t(en: "Bindings", de: "Belegung", fr: "Touches"), symbol: "list.bullet.rectangle", kind: .action(.cheatSheet)),
                     QuickMenuTile(id: "dash", title: "DualSenseMac", symbol: "slider.horizontal.3", kind: .openDashboard)
                 ]
                 manager.model.gridIndex = 1
@@ -358,8 +392,12 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
                 let ok = manager.show(.cheatSheet)
                 DiagLog.write("radial-preview: cheat show=\(ok)")
             case "kbd":
-                manager.model.kbCurrentWord = "Hall"
-                manager.model.kbSuggestions = ["Hallo", "Halle", "Halten"]
+                manager.model.kbCurrentWord = L10n.t(en: "Hel", de: "Hall", fr: "Bonj")
+                manager.model.kbSuggestions = [
+                    L10n.t(en: "Hello", de: "Hallo", fr: "Bonjour"),
+                    L10n.t(en: "Help", de: "Halle", fr: "Bonsoir"),
+                    L10n.t(en: "Held", de: "Halten", fr: "Bonne")
+                ]
                 let ok = manager.show(.keyboard)
                 DiagLog.write("radial-preview: kbd show=\(ok)")
             default:

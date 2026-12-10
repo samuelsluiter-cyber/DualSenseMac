@@ -220,21 +220,21 @@ struct ButtonGlyph: View {
 
     private var secondaryName: String? {
         switch button {
-        case .cross: return "Kreuz"
-        case .circle: return "Kreis"
-        case .square: return "Quadrat"
-        case .triangle: return "Dreieck"
-        case .dpadUp: return "Steuerkreuz ↑"
-        case .dpadDown: return "Steuerkreuz ↓"
-        case .dpadLeft: return "Steuerkreuz ←"
-        case .dpadRight: return "Steuerkreuz →"
-        case .l3: return "Stick links"
-        case .r3: return "Stick rechts"
+        case .cross: return L10n.t(en: "Cross", de: "Kreuz", fr: "Croix")
+        case .circle: return L10n.t(en: "Circle", de: "Kreis", fr: "Cercle")
+        case .square: return L10n.t(en: "Square", de: "Quadrat", fr: "Carré")
+        case .triangle: return L10n.t(en: "Triangle", de: "Dreieck", fr: "Triangle")
+        case .dpadUp: return L10n.t(en: "D-Pad ↑", de: "Steuerkreuz ↑", fr: "Croix dir. ↑")
+        case .dpadDown: return L10n.t(en: "D-Pad ↓", de: "Steuerkreuz ↓", fr: "Croix dir. ↓")
+        case .dpadLeft: return L10n.t(en: "D-Pad ←", de: "Steuerkreuz ←", fr: "Croix dir. ←")
+        case .dpadRight: return L10n.t(en: "D-Pad →", de: "Steuerkreuz →", fr: "Croix dir. →")
+        case .l3: return L10n.t(en: "Left Stick", de: "Stick links", fr: "Stick gauche")
+        case .r3: return L10n.t(en: "Right Stick", de: "Stick rechts", fr: "Stick droit")
         case .options: return "Options"
         case .create: return "Create / Share"
-        case .ps: return "PS-Taste"
-        case .touchpadClick: return "Touchpad-Klick"
-        case .mute: return "Mikrofon-Taste"
+        case .ps: return L10n.t(en: "PS Button", de: "PS-Taste", fr: "Touche PS")
+        case .touchpadClick: return L10n.t(en: "Touchpad Click", de: "Touchpad-Klick", fr: "Clic pavé tactile")
+        case .mute: return L10n.t(en: "Mic Button", de: "Mikrofon-Taste", fr: "Touche micro")
         case .l1, .r1, .l2, .r2: return nil
         }
     }
@@ -609,7 +609,13 @@ struct BatteryRingView: View {
             }
         }
         .frame(width: size, height: size)
-        .accessibilityLabel(percent.map { "Akku \($0) Prozent\(isCharging ? ", lädt" : "")" } ?? "Akku unbekannt")
+        .accessibilityLabel(
+            percent.map { pct in
+                isCharging
+                    ? L10n.t(en: "Battery \(pct) percent, charging", de: "Akku \(pct) Prozent, lädt", fr: "Batterie \(pct) pour cent, en charge")
+                    : L10n.t(en: "Battery \(pct) percent", de: "Akku \(pct) Prozent", fr: "Batterie \(pct) pour cent")
+            } ?? L10n.t(en: "Battery unknown", de: "Akku unbekannt", fr: "Batterie inconnue")
+        )
     }
 }
 
@@ -691,12 +697,14 @@ struct ControllerStatusSummaryView: View {
 
     var controllerName: String {
         if controller.hidConnected {
-            return controller.hidModel.rawValue
+            return controller.hidModel.displayName
         }
         if let info = controller.desktop.controllerInfo {
-            return info.kind.rawValue
+            return info.kind == .other
+                ? L10n.t(en: "Controller", de: "Controller", fr: "Manette")
+                : info.kind.rawValue
         }
-        return "Kein Controller"
+        return L10n.t(en: "No Controller", de: "Kein Controller", fr: "Aucune manette")
     }
 
     private var transportLabel: String {
@@ -704,10 +712,10 @@ struct ControllerStatusSummaryView: View {
             switch controller.hidTransport {
             case .usb: return "USB"
             case .bluetooth: return "Bluetooth"
-            case .unknown: return "Verbunden"
+            case .unknown: return L10n.t(en: "Connected", de: "Verbunden", fr: "Connectée")
             }
         }
-        return "Verbunden"
+        return L10n.t(en: "Connected", de: "Verbunden", fr: "Connectée")
     }
 
     private var batteryPercent: Int? {
@@ -728,11 +736,19 @@ struct ControllerStatusSummaryView: View {
 
     var accessibilitySummary: String {
         if !connected {
-            return "Kein Controller verbunden"
+            return L10n.t(
+                en: "No controller connected",
+                de: "Kein Controller verbunden",
+                fr: "Aucune manette connectée"
+            )
         }
         var parts = [controllerName, transportLabel]
         if let pct = batteryPercent {
-            parts.append("Akku \(pct) Prozent\(isCharging ? ", lädt" : "")")
+            parts.append(
+                isCharging
+                    ? L10n.t(en: "Battery \(pct) percent, charging", de: "Akku \(pct) Prozent, lädt", fr: "Batterie \(pct) pour cent, en charge")
+                    : L10n.t(en: "Battery \(pct) percent", de: "Akku \(pct) Prozent", fr: "Batterie \(pct) pour cent")
+            )
         }
         return parts.joined(separator: ", ")
     }
@@ -782,7 +798,7 @@ struct ControllerStatusSummaryView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 } else {
-                    Text("Nicht verbunden")
+                    Text(L10n.t(en: "Not Connected", de: "Nicht verbunden", fr: "Non connectée"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

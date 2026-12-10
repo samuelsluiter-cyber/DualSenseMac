@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import DualSenseMacCore
 
 /// Finds installed games (macOS "Games" category apps, Steam games, launchers) for the Spiele-Hub
 /// and answers "is this app a game?" for the automatic game mode.
@@ -52,9 +53,11 @@ final class GameLibraryScanner {
 
     func scan() async -> [GameEntry] {
         let home = FileManager.default.homeDirectoryForCurrentUser
+        let applicationsLabel = L10n.t(en: "Applications", de: "Programme", fr: "Applications")
+        let launcherLabel = L10n.t(en: "Launcher", de: "Launcher", fr: "Lanceur")
         let roots: [(URL, String)] = [
-            (URL(fileURLWithPath: "/Applications"), "Programme"),
-            (home.appendingPathComponent("Applications"), "Programme"),
+            (URL(fileURLWithPath: "/Applications"), applicationsLabel),
+            (home.appendingPathComponent("Applications"), applicationsLabel),
             (URL(fileURLWithPath: "/System/Applications"), "macOS")
         ]
         let steamCommon = home.appendingPathComponent("Library/Application Support/Steam/steamapps/common")
@@ -99,10 +102,10 @@ final class GameLibraryScanner {
             let isLauncher = bundleID.map { Self.launcherBundleIDs.contains($0) || Self.knownGameBundleIDs.contains($0) } ?? false
             guard !source.isEmpty || isLauncher else { continue }
             guard seen.insert(path).inserted else { continue }
-            entries.append(GameEntry(name: name, path: path, source: isLauncher && source.isEmpty ? "Launcher" : source))
+            entries.append(GameEntry(name: name, path: path, source: isLauncher && source.isEmpty ? launcherLabel : source))
         }
         return entries.sorted { lhs, rhs in
-            if (lhs.source == "Launcher") != (rhs.source == "Launcher") { return lhs.source == "Launcher" }
+            if (lhs.source == launcherLabel) != (rhs.source == launcherLabel) { return lhs.source == launcherLabel }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
     }

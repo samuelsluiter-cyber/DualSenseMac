@@ -65,10 +65,18 @@ public final class AudioHapticsEngine: @unchecked Sendable {
 
     public struct Status: Equatable, Sendable {
         public var dualSenseAudioDeviceFound: Bool = false
-        public var dualSenseDeviceName: String = "Kein DualSense USB-Audio gefunden"
+        public var dualSenseDeviceName: String = L10n.t(
+            en: "No DualSense USB audio found",
+            de: "Kein DualSense USB-Audio gefunden",
+            fr: "Aucun audio USB DualSense détecté"
+        )
         public var outputChannelCount: Int = 0
         public var isRunning: Bool = false
-        public var captureDescription: String = "Inaktiv"
+        public var captureDescription: String = L10n.t(
+            en: "Inactive",
+            de: "Inaktiv",
+            fr: "Inactif"
+        )
         public var leftLevel: Float = 0
         public var rightLevel: Float = 0
         public var lastError: String? = nil
@@ -83,7 +91,11 @@ public final class AudioHapticsEngine: @unchecked Sendable {
 
     // CoreAudio handles
     private var dualSenseDeviceID: AudioDeviceID = kAudioObjectUnknown
-    private var dualSenseDeviceName: String = "Kein DualSense USB-Audio gefunden"
+    private var dualSenseDeviceName: String = L10n.t(
+        en: "No DualSense USB audio found",
+        de: "Kein DualSense USB-Audio gefunden",
+        fr: "Aucun audio USB DualSense détecté"
+    )
     private var dualSenseChannelCount: Int = 0
     private var dualSenseSampleRate: Double = 48_000
     private var tapSampleRate: Double = 48_000
@@ -107,7 +119,7 @@ public final class AudioHapticsEngine: @unchecked Sendable {
     private var peakRight: Float = 0
     private var meterTimer: DispatchSourceTimer?
     private var lastError: String?
-    private var currentCaptureDesc: String = "Inaktiv"
+    private var currentCaptureDesc: String = L10n.t(en: "Inactive", de: "Inaktiv", fr: "Inactif")
     private var lastEmittedStatus: Status?
 
     public var onStatusChange: (@Sendable (Status) -> Void)?
@@ -163,7 +175,11 @@ public final class AudioHapticsEngine: @unchecked Sendable {
             guard let self else { return }
             self.discoverDualSenseAudioDeviceLocked()
             guard self.dualSenseDeviceID != kAudioObjectUnknown else {
-                self.lastError = "DualSense USB-Audiogerät nicht gefunden. Bitte per USB-C Kabel verbinden."
+                self.lastError = L10n.t(
+                    en: "DualSense USB audio device not found. Please connect via USB-C cable.",
+                    de: "DualSense USB-Audiogerät nicht gefunden. Bitte per USB-C Kabel verbinden.",
+                    fr: "Périphérique audio USB DualSense introuvable. Veuillez le connecter par câble USB-C."
+                )
                 self.emitStatusLocked()
                 return
             }
@@ -185,7 +201,11 @@ public final class AudioHapticsEngine: @unchecked Sendable {
                     self.emitStatusLocked()
                 }
             } catch {
-                self.lastError = "Haptik-Test fehlgeschlagen: \(error.localizedDescription)"
+                self.lastError = L10n.t(
+                    en: "Haptic test failed: \(error.localizedDescription)",
+                    de: "Haptik-Test fehlgeschlagen: \(error.localizedDescription)",
+                    fr: "Échec du test haptique : \(error.localizedDescription)"
+                )
                 self.emitStatusLocked()
             }
         }
@@ -214,7 +234,11 @@ public final class AudioHapticsEngine: @unchecked Sendable {
         }
 
         var bestDevice: AudioDeviceID = kAudioObjectUnknown
-        var bestName = "Kein DualSense USB-Audio gefunden"
+        var bestName = L10n.t(
+            en: "No DualSense USB audio found",
+            de: "Kein DualSense USB-Audio gefunden",
+            fr: "Aucun audio USB DualSense détecté"
+        )
         var bestChannels = 0
         var bestSampleRate: Double = 48_000
 
@@ -245,8 +269,16 @@ public final class AudioHapticsEngine: @unchecked Sendable {
     private func startLocked() {
         discoverDualSenseAudioDeviceLocked()
         guard dualSenseDeviceID != kAudioObjectUnknown else {
-            lastError = "Kein 4-Kanal DualSense USB-Audiogerät gefunden. Bitte per USB-C anschließen."
-            currentCaptureDesc = "Warte auf USB-DualSense"
+            lastError = L10n.t(
+                en: "No 4-channel DualSense USB audio device found. Please connect via USB-C.",
+                de: "Kein 4-Kanal DualSense USB-Audiogerät gefunden. Bitte per USB-C anschließen.",
+                fr: "Aucun périphérique audio USB DualSense à 4 canaux détecté. Veuillez le connecter par USB-C."
+            )
+            currentCaptureDesc = L10n.t(
+                en: "Waiting for USB DualSense",
+                de: "Warte auf USB-DualSense",
+                fr: "En attente d'une DualSense USB"
+            )
             return
         }
 
@@ -265,7 +297,7 @@ public final class AudioHapticsEngine: @unchecked Sendable {
         } catch {
             stopLocked()
             lastError = error.localizedDescription
-            currentCaptureDesc = "Fehler beim Start"
+            currentCaptureDesc = L10n.t(en: "Startup failed", de: "Fehler beim Start", fr: "Échec du démarrage")
         }
     }
 
@@ -275,7 +307,7 @@ public final class AudioHapticsEngine: @unchecked Sendable {
         isStreaming = false
         peakLeft = 0
         peakRight = 0
-        currentCaptureDesc = "Inaktiv"
+        currentCaptureDesc = L10n.t(en: "Inactive", de: "Inaktiv", fr: "Inactif")
 
         stopOutputLocked()
         stopTapLocked()
@@ -292,15 +324,24 @@ public final class AudioHapticsEngine: @unchecked Sendable {
                 exclude.append(ownObj)
             }
             tapDesc = CATapDescription(stereoGlobalTapButExcludeProcesses: exclude)
-            currentCaptureDesc = "Gesamtes Mac-Audio"
+            currentCaptureDesc = L10n.t(en: "All Mac audio", de: "Gesamtes Mac-Audio", fr: "Tout l'audio du Mac")
 
         case .activeGameOrWine, .wineOnly:
             let processObjects = targetPIDs.compactMap { translatePIDToAudioProcessObject($0) }
             if !processObjects.isEmpty {
                 tapDesc = CATapDescription(stereoMixdownOfProcesses: processObjects)
+                let count = processObjects.count
                 currentCaptureDesc = config.scope == .wineOnly
-                    ? "Nur Wine/Whisky (\(processObjects.count) Prozess\(processObjects.count == 1 ? "" : "e"))"
-                    : "Aktives Spiel / Wine (\(processObjects.count) Audio-Prozess\(processObjects.count == 1 ? "" : "e"))"
+                    ? L10n.t(
+                        en: "Wine/Whisky only (\(count) \(count == 1 ? "process" : "processes"))",
+                        de: "Nur Wine/Whisky (\(count) Prozess\(count == 1 ? "" : "e"))",
+                        fr: "Wine/Whisky uniquement (\(count) processus)"
+                    )
+                    : L10n.t(
+                        en: "Active game / Wine (\(count) audio \(count == 1 ? "process" : "processes"))",
+                        de: "Aktives Spiel / Wine (\(count) Audio-Prozess\(count == 1 ? "" : "e"))",
+                        fr: "Jeu actif / Wine (\(count) processus audio)"
+                    )
             } else {
                 // Fallback to system audio when no specific game audio process is active yet
                 var exclude: [AudioObjectID] = []
@@ -308,7 +349,11 @@ public final class AudioHapticsEngine: @unchecked Sendable {
                     exclude.append(ownObj)
                 }
                 tapDesc = CATapDescription(stereoGlobalTapButExcludeProcesses: exclude)
-                currentCaptureDesc = "Fallback: System-Audio (kein Spiel-Audio-Prozess erkannt)"
+                currentCaptureDesc = L10n.t(
+                    en: "Fallback: System audio (no game audio process detected)",
+                    de: "Fallback: System-Audio (kein Spiel-Audio-Prozess erkannt)",
+                    fr: "Secours : audio système (aucun processus audio de jeu détecté)"
+                )
             }
         }
 
@@ -320,7 +365,11 @@ public final class AudioHapticsEngine: @unchecked Sendable {
         let tapStatus = AudioHardwareCreateProcessTap(tapDesc, &newTapID)
         guard tapStatus == noErr, newTapID != kAudioObjectUnknown else {
             throw makeCoreAudioError(
-                "System-Audio-Tap fehlgeschlagen (OSStatus \(tapStatus)). Bitte unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirm- & Systemaudioaufnahme erlauben.",
+                L10n.t(
+                    en: "System audio tap failed (OSStatus \(tapStatus)). Please allow Screen & System Audio Recording in System Settings → Privacy & Security.",
+                    de: "System-Audio-Tap fehlgeschlagen (OSStatus \(tapStatus)). Bitte unter Systemeinstellungen → Datenschutz & Sicherheit → Bildschirm- & Systemaudioaufnahme erlauben.",
+                    fr: "Échec de la capture audio système (OSStatus \(tapStatus)). Veuillez autoriser « Enregistrement de l'écran et de l'audio du système » dans Réglages Système → Confidentialité et sécurité."
+                ),
                 status: tapStatus
             )
         }
@@ -362,7 +411,14 @@ public final class AudioHapticsEngine: @unchecked Sendable {
         guard aggStatus == noErr, newAggID != kAudioObjectUnknown else {
             AudioHardwareDestroyProcessTap(newTapID)
             self.processTapID = kAudioObjectUnknown
-            throw makeCoreAudioError("Audio-Aggregate konnte nicht erstellt werden (OSStatus \(aggStatus))", status: aggStatus)
+            throw makeCoreAudioError(
+                L10n.t(
+                    en: "Could not create audio aggregate device (OSStatus \(aggStatus))",
+                    de: "Audio-Aggregate konnte nicht erstellt werden (OSStatus \(aggStatus))",
+                    fr: "Impossible de créer le périphérique audio agrégé (OSStatus \(aggStatus))"
+                ),
+                status: aggStatus
+            )
         }
         self.aggregateTapDeviceID = newAggID
 
@@ -400,19 +456,40 @@ public final class AudioHapticsEngine: @unchecked Sendable {
         }
 
         guard createProcStatus == noErr, let validProcID = procID else {
-            throw makeCoreAudioError("Tap IOProc konnte nicht registriert werden (OSStatus \(createProcStatus))", status: createProcStatus)
+            throw makeCoreAudioError(
+                L10n.t(
+                    en: "Could not register tap IOProc (OSStatus \(createProcStatus))",
+                    de: "Tap IOProc konnte nicht registriert werden (OSStatus \(createProcStatus))",
+                    fr: "Impossible d'enregistrer l'IOProc de capture (OSStatus \(createProcStatus))"
+                ),
+                status: createProcStatus
+            )
         }
         self.tapIOProcID = validProcID
 
         let startStatus = AudioDeviceStart(newAggID, validProcID)
         guard startStatus == noErr else {
-            throw makeCoreAudioError("Tap konnte nicht gestartet werden (OSStatus \(startStatus))", status: startStatus)
+            throw makeCoreAudioError(
+                L10n.t(
+                    en: "Could not start audio tap (OSStatus \(startStatus))",
+                    de: "Tap konnte nicht gestartet werden (OSStatus \(startStatus))",
+                    fr: "Impossible de démarrer la capture audio (OSStatus \(startStatus))"
+                ),
+                status: startStatus
+            )
         }
     }
 
     private func startDualSenseOutputOnlyLocked() throws {
         guard dualSenseDeviceID != kAudioObjectUnknown else {
-            throw makeCoreAudioError("DualSense Audiogerät fehlt", status: -1)
+            throw makeCoreAudioError(
+                L10n.t(
+                    en: "DualSense audio device missing",
+                    de: "DualSense Audiogerät fehlt",
+                    fr: "Périphérique audio DualSense introuvable"
+                ),
+                status: -1
+            )
         }
 
         stopOutputLocked()
@@ -525,7 +602,14 @@ public final class AudioHapticsEngine: @unchecked Sendable {
         }
 
         guard status == noErr, let validOutID = outProcID else {
-            throw makeCoreAudioError("DualSense Audio-Output IOProc fehlgeschlagen (OSStatus \(status))", status: status)
+            throw makeCoreAudioError(
+                L10n.t(
+                    en: "DualSense audio output IOProc failed (OSStatus \(status))",
+                    de: "DualSense Audio-Output IOProc fehlgeschlagen (OSStatus \(status))",
+                    fr: "Échec de l'IOProc de sortie audio DualSense (OSStatus \(status))"
+                ),
+                status: status
+            )
         }
         self.outputIOProcID = validOutID
 
@@ -533,7 +617,14 @@ public final class AudioHapticsEngine: @unchecked Sendable {
         guard startStatus == noErr else {
             AudioDeviceDestroyIOProcID(dualSenseDeviceID, validOutID)
             self.outputIOProcID = nil
-            throw makeCoreAudioError("DualSense 4-Kanal Audio-Start fehlgeschlagen (OSStatus \(startStatus))", status: startStatus)
+            throw makeCoreAudioError(
+                L10n.t(
+                    en: "DualSense 4-channel audio start failed (OSStatus \(startStatus))",
+                    de: "DualSense 4-Kanal Audio-Start fehlgeschlagen (OSStatus \(startStatus))",
+                    fr: "Échec du démarrage audio 4 canaux DualSense (OSStatus \(startStatus))"
+                ),
+                status: startStatus
+            )
         }
     }
 
@@ -580,7 +671,13 @@ public final class AudioHapticsEngine: @unchecked Sendable {
         let quantizedR = (peakRight * 200).rounded() / 200
         let status = Status(
             dualSenseAudioDeviceFound: dualSenseDeviceID != kAudioObjectUnknown,
-            dualSenseDeviceName: dualSenseDeviceName,
+            dualSenseDeviceName: dualSenseDeviceID != kAudioObjectUnknown
+                ? dualSenseDeviceName
+                : L10n.t(
+                    en: "No DualSense USB audio found",
+                    de: "Kein DualSense USB-Audio gefunden",
+                    fr: "Aucun audio USB DualSense détecté"
+                ),
             outputChannelCount: dualSenseChannelCount,
             isRunning: isStreaming,
             captureDescription: currentCaptureDesc,

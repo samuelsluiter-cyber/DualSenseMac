@@ -49,7 +49,11 @@ public final class UDPModBridge: @unchecked Sendable {
             self.currentPort = port
 
             guard let nwPort = NWEndpoint.Port(rawValue: port) else {
-                self.lastError = "Ungültiger Port: \(port)"
+                self.lastError = L10n.t(
+                    en: "Invalid port: \(port)",
+                    de: "Ungültiger Port: \(port)",
+                    fr: "Port invalide : \(port)"
+                )
                 self.emitStatusLocked()
                 return
             }
@@ -65,11 +69,19 @@ public final class UDPModBridge: @unchecked Sendable {
                     case .ready:
                         self.isListening = true
                         self.lastError = nil
-                        self.appendLogLocked("UDP-Server aktiv auf 127.0.0.1:\(port)")
+                        self.appendLogLocked(L10n.t(
+                            en: "UDP server active on 127.0.0.1:\(port)",
+                            de: "UDP-Server aktiv auf 127.0.0.1:\(port)",
+                            fr: "Serveur UDP actif sur 127.0.0.1:\(port)"
+                        ))
                         self.emitStatusLocked()
                     case .failed(let error):
                         self.isListening = false
-                        self.lastError = "UDP-Fehler: \(error.localizedDescription)"
+                        self.lastError = L10n.t(
+                            en: "UDP error: \(error.localizedDescription)",
+                            de: "UDP-Fehler: \(error.localizedDescription)",
+                            fr: "Erreur UDP : \(error.localizedDescription)"
+                        )
                         self.emitStatusLocked()
                     case .cancelled:
                         self.isListening = false
@@ -87,7 +99,11 @@ public final class UDPModBridge: @unchecked Sendable {
                 self.listener = listener
             } catch {
                 self.isListening = false
-                self.lastError = "UDP-Start fehlgeschlagen: \(error.localizedDescription)"
+                self.lastError = L10n.t(
+                    en: "UDP start failed: \(error.localizedDescription)",
+                    de: "UDP-Start fehlgeschlagen: \(error.localizedDescription)",
+                    fr: "Échec du démarrage UDP : \(error.localizedDescription)"
+                )
                 self.emitStatusLocked()
             }
         }
@@ -162,11 +178,20 @@ public final class UDPModBridge: @unchecked Sendable {
                 if !actions.isEmpty {
                     self.packetCount &+= 1
                     self.lastPacketTime = Date()
-                    self.appendLogLocked("Mod-Paket #\(self.packetCount): \(actions.count) Befehl(e)")
+                    let count = actions.count
+                    self.appendLogLocked(L10n.t(
+                        en: "Mod packet #\(self.packetCount): \(count) \(count == 1 ? "command" : "commands")",
+                        de: "Mod-Paket #\(self.packetCount): \(count) Befehl(e)",
+                        fr: "Paquet mod n°\(self.packetCount) : \(count) \(count == 1 ? "commande" : "commandes")"
+                    ))
                     self.emitStatusLocked()
                     self.onActionsReceived?(actions)
                 } else {
-                    self.appendLogLocked("Unbekanntes UDP-Paket (\(data.count) Bytes)")
+                    self.appendLogLocked(L10n.t(
+                        en: "Unknown UDP packet (\(data.count) bytes)",
+                        de: "Unbekanntes UDP-Paket (\(data.count) Bytes)",
+                        fr: "Paquet UDP inconnu (\(data.count) octets)"
+                    ))
                     self.emitStatusLocked()
                 }
             }

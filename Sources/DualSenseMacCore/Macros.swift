@@ -14,8 +14,10 @@ public enum MacroStep: Codable, Equatable, Hashable, Sendable {
     public var displayName: String {
         switch self {
         case .action(let a): return a.displayName
-        case .text(let t): return "Text: „\(t)“"
-        case .delay(let ms): return String(format: "Pause %.1f s", Double(ms) / 1000)
+        case .text(let t): return L10n.t(en: "Text: “\(t)”", de: "Text: „\(t)“", fr: "Texte : « \(t) »")
+        case .delay(let ms):
+            let seconds = String(format: "%.1f", Double(ms) / 1000)
+            return L10n.t(en: "Pause \(seconds) s", de: "Pause \(seconds) s", fr: "Pause \(seconds) s")
         }
     }
 
@@ -55,19 +57,32 @@ public struct Macro: Codable, Equatable, Identifiable, Sendable {
         voicePhrase = try c.decodeIfPresent(String.self, forKey: .voicePhrase) ?? ""
     }
 
-    /// Ready-made examples for the „Vorlage“ menu.
+    /// Ready-made examples for the templates menu.
     public static var templates: [Macro] {
         [
             Macro(name: "YouTube", steps: [.action(.openURL("https://www.youtube.com"))], voicePhrase: "youtube"),
-            Macro(name: "Neuer Tab + Suche", steps: [
-                .action(.newTab), .delay(milliseconds: 250), .text("wetter heute"), .action(.enter)
-            ]),
-            Macro(name: "Fenster aufräumen", steps: [
-                .action(.keyCombo(KeyCombo(4, command: true, option: true))) // ⌥⌘H – andere ausblenden
-            ], voicePhrase: "aufräumen"),
-            Macro(name: "Screenshot ins Clipboard", steps: [
-                .action(.keyCombo(KeyCombo(21, command: true, control: true, shift: true))) // ⌃⇧⌘4
-            ])
+            Macro(
+                name: L10n.t(en: "New Tab + Search", de: "Neuer Tab + Suche", fr: "Nouvel onglet + recherche"),
+                steps: [
+                    .action(.newTab),
+                    .delay(milliseconds: 250),
+                    .text(L10n.t(en: "weather today", de: "wetter heute", fr: "météo aujourd'hui")),
+                    .action(.enter)
+                ]
+            ),
+            Macro(
+                name: L10n.t(en: "Tidy Windows", de: "Fenster aufräumen", fr: "Ranger les fenêtres"),
+                steps: [
+                    .action(.keyCombo(KeyCombo(4, command: true, option: true))) // ⌥⌘H – hide others
+                ],
+                voicePhrase: L10n.t(en: "tidy up", de: "aufräumen", fr: "ranger")
+            ),
+            Macro(
+                name: L10n.t(en: "Screenshot to Clipboard", de: "Screenshot ins Clipboard", fr: "Capture dans le presse-papiers"),
+                steps: [
+                    .action(.keyCombo(KeyCombo(21, command: true, control: true, shift: true))) // ⌃⇧⌘4
+                ]
+            )
         ]
     }
 }
@@ -144,76 +159,151 @@ public enum VoiceCommandParser {
         }
         let s = String(String.UnicodeScalarView(cleaned))
         var words = s.split(whereSeparator: \.isWhitespace).map(String.init)
-        while let first = words.first, ["bitte", "hey", "ok", "okay", "computer", "mac", "äh", "ähm"].contains(first) { words.removeFirst() }
-        while let last = words.last, ["bitte", "danke"].contains(last) { words.removeLast() }
+        while let first = words.first, ["bitte", "hey", "ok", "okay", "computer", "mac", "äh", "ähm", "please", "um", "uh", "euh", "salut", "dis"].contains(first) { words.removeFirst() }
+        while let last = words.last, ["bitte", "danke", "please", "thanks", "merci"].contains(last) { words.removeLast() }
         return words.joined(separator: " ")
     }
 
-    /// Exact phrases → actions (only used when the whole utterance matches).
+    /// Exact phrases → actions (only used when the whole utterance matches). Supports German, English, and French.
     public static let builtIns: [String: DesktopAction] = {
         var m: [String: DesktopAction] = [:]
         func add(_ action: DesktopAction, _ phrases: String...) { for p in phrases { m[p] = action } }
-        add(.newTab, "neuer tab", "neuen tab", "neues tab", "tab öffnen", "neuen tab öffnen")
-        add(.closeTab, "tab schließen", "tab zu", "schließe tab", "schließ den tab", "tab zumachen")
-        add(.reopenTab, "tab wiederherstellen", "tab zurück")
-        add(.closeWindow, "fenster schließen", "schließe fenster", "fenster zu")
-        add(.browserBack, "zurück", "geh zurück", "gehe zurück", "seite zurück")
-        add(.browserForward, "vorwärts", "seite vor")
-        add(.reload, "neu laden", "aktualisieren", "seite neu laden")
-        add(.tabNext, "nächster tab")
-        add(.tabPrevious, "vorheriger tab", "letzter tab")
-        add(.addressBar, "adressleiste")
-        add(.copy, "kopieren", "kopiere das")
-        add(.paste, "einfügen", "füge ein")
-        add(.cut, "ausschneiden")
-        add(.undo, "rückgängig", "rückgängig machen")
-        add(.keyCombo(KeyCombo(16, command: true, shift: true)), "wiederholen", "wiederherstellen")
-        add(.selectAll, "alles markieren", "alles auswählen")
-        add(.keyCombo(KeyCombo(1, command: true)), "speichern", "speicher das")
-        add(.keyCombo(KeyCombo(3, command: true)), "suchen", "finden")
-        add(.keyCombo(KeyCombo(45, command: true)), "neues fenster")
-        add(.enter, "enter", "absenden", "senden", "abschicken", "bestätigen")
-        add(.escape, "escape", "abbrechen")
-        add(.media(.volumeUp), "lauter")
-        add(.media(.volumeDown), "leiser")
-        add(.media(.mute), "stumm", "ton aus", "ton an", "stummschalten")
-        add(.media(.playPause), "pause", "play", "abspielen", "weiter abspielen", "stopp", "stop")
-        add(.media(.next), "nächster titel", "nächstes lied", "nächster song", "skip")
-        add(.media(.previous), "vorheriger titel", "letztes lied", "vorheriges lied")
-        add(.fullscreen, "vollbild", "vollbildmodus")
-        add(.minimize, "minimieren", "fenster minimieren")
-        add(.showDesktop, "schreibtisch", "desktop", "zeig den schreibtisch")
-        add(.missionControl, "mission control", "alle fenster")
-        add(.screenshotTool, "bildschirmfoto", "screenshot")
-        add(.lockScreen, "bildschirm sperren", "mac sperren", "sperren")
+        add(.newTab,
+            "neuer tab", "neuen tab", "neues tab", "tab öffnen", "neuen tab öffnen",
+            "new tab", "open tab", "open new tab",
+            "nouvel onglet", "ouvrir onglet", "ouvrir un nouvel onglet")
+        add(.closeTab,
+            "tab schließen", "tab zu", "schließe tab", "schließ den tab", "tab zumachen",
+            "close tab", "close this tab",
+            "fermer onglet", "fermer l'onglet", "ferme l'onglet")
+        add(.reopenTab,
+            "tab wiederherstellen", "tab zurück",
+            "reopen tab", "reopen closed tab",
+            "rouvrir onglet", "rouvrir l'onglet")
+        add(.closeWindow,
+            "fenster schließen", "schließe fenster", "fenster zu",
+            "close window", "close this window",
+            "fermer fenêtre", "fermer la fenêtre")
+        add(.browserBack,
+            "zurück", "geh zurück", "gehe zurück", "seite zurück",
+            "back", "go back", "page back",
+            "retour", "page précédente")
+        add(.browserForward,
+            "vorwärts", "seite vor",
+            "forward", "go forward", "page forward",
+            "avancer", "page suivante")
+        add(.reload,
+            "neu laden", "aktualisieren", "seite neu laden",
+            "reload", "refresh", "reload page", "refresh page",
+            "recharger", "actualiser", "recharger la page")
+        add(.tabNext,
+            "nächster tab", "next tab", "onglet suivant")
+        add(.tabPrevious,
+            "vorheriger tab", "letzter tab", "previous tab", "onglet précédent")
+        add(.addressBar,
+            "adressleiste", "address bar", "barre d'adresse")
+        add(.copy,
+            "kopieren", "kopiere das", "copy", "copy that", "copier")
+        add(.paste,
+            "einfügen", "füge ein", "paste", "coller")
+        add(.cut,
+            "ausschneiden", "cut", "couper")
+        add(.undo,
+            "rückgängig", "rückgängig machen", "undo", "annuler")
+        add(.keyCombo(KeyCombo(16, command: true, shift: true)),
+            "wiederholen", "wiederherstellen", "redo", "rétablir")
+        add(.selectAll,
+            "alles markieren", "alles auswählen", "select all", "tout sélectionner")
+        add(.keyCombo(KeyCombo(1, command: true)),
+            "speichern", "speicher das", "save", "enregistrer", "sauvegarder")
+        add(.keyCombo(KeyCombo(3, command: true)),
+            "suchen", "finden", "find", "rechercher")
+        add(.keyCombo(KeyCombo(45, command: true)),
+            "neues fenster", "new window", "nouvelle fenêtre")
+        add(.enter,
+            "enter", "absenden", "senden", "abschicken", "bestätigen",
+            "return", "submit", "send", "confirm",
+            "entrée", "envoyer", "valider", "confirmer")
+        add(.escape,
+            "escape", "abbrechen", "cancel", "échap", "annuler action")
+        add(.media(.volumeUp),
+            "lauter", "volume up", "louder", "plus fort", "monter le son")
+        add(.media(.volumeDown),
+            "leiser", "volume down", "quieter", "moins fort", "baisser le son")
+        add(.media(.mute),
+            "stumm", "ton aus", "ton an", "stummschalten",
+            "mute", "unmute", "toggle mute",
+            "muet", "couper le son", "activer le son")
+        add(.media(.playPause),
+            "pause", "play", "abspielen", "weiter abspielen", "stopp", "stop",
+            "resume", "play pause", "lecture", "reprendre")
+        add(.media(.next),
+            "nächster titel", "nächstes lied", "nächster song", "skip",
+            "next track", "next song", "piste suivante", "chanson suivante")
+        add(.media(.previous),
+            "vorheriger titel", "letztes lied", "vorheriges lied",
+            "previous track", "previous song", "piste précédente", "chanson précédente")
+        add(.fullscreen,
+            "vollbild", "vollbildmodus", "fullscreen", "full screen", "plein écran")
+        add(.minimize,
+            "minimieren", "fenster minimieren", "minimize", "minimize window", "réduire", "réduire la fenêtre")
+        add(.showDesktop,
+            "schreibtisch", "desktop", "zeig den schreibtisch",
+            "show desktop", "afficher le bureau", "bureau")
+        add(.missionControl,
+            "mission control", "alle fenster", "all windows", "toutes les fenêtres")
+        add(.screenshotTool,
+            "bildschirmfoto", "screenshot", "take screenshot", "capture d'écran")
+        add(.lockScreen,
+            "bildschirm sperren", "mac sperren", "sperren",
+            "lock screen", "lock mac", "verrouiller l'écran", "verrouiller le mac")
         add(.spotlight, "spotlight")
-        add(.quitApp, "app beenden", "programm beenden")
-        add(.onScreenKeyboard, "tastatur", "bildschirmtastatur")
-        add(.gameHub, "spiele", "meine spiele", "spiele hub")
-        add(.zoomIn, "zoom rein", "größer", "vergrößern")
-        add(.zoomOut, "zoom raus", "kleiner", "verkleinern")
-        add(.media(.brightnessUp), "heller")
-        add(.media(.brightnessDown), "dunkler")
+        add(.quitApp,
+            "app beenden", "programm beenden", "quit app", "quit application", "quitter l'app", "quitter l'application")
+        add(.onScreenKeyboard,
+            "tastatur", "bildschirmtastatur", "keyboard", "on screen keyboard", "clavier", "clavier virtuel")
+        add(.gameHub,
+            "spiele", "meine spiele", "spiele hub", "games", "my games", "game hub", "jeux", "mes jeux", "hub de jeux")
+        add(.zoomIn,
+            "zoom rein", "größer", "vergrößern", "zoom in", "zoomer")
+        add(.zoomOut,
+            "zoom raus", "kleiner", "verkleinern", "zoom out", "dézoomer")
+        add(.media(.brightnessUp),
+            "heller", "brightness up", "brighter", "plus lumineux")
+        add(.media(.brightnessDown),
+            "dunkler", "brightness down", "dimmer", "moins lumineux")
         return m
     }()
 
-    /// Well-known websites for „Öffne YouTube“ when no app with that name is installed.
+    /// Well-known websites for „Öffne YouTube“ / "Open YouTube" / "Ouvre YouTube" when no app with that name is installed.
     public static let websites: [String: String] = [
         "youtube": "https://www.youtube.com", "google": "https://www.google.com",
         "netflix": "https://www.netflix.com", "twitch": "https://www.twitch.tv",
         "reddit": "https://www.reddit.com", "github": "https://github.com",
         "gmail": "https://mail.google.com", "chatgpt": "https://chatgpt.com",
-        "claude": "https://claude.ai", "amazon": "https://www.amazon.de",
-        "wikipedia": "https://de.wikipedia.org", "instagram": "https://www.instagram.com",
+        "claude": "https://claude.ai", "amazon": "https://www.amazon.com",
+        "wikipedia": "https://www.wikipedia.org", "instagram": "https://www.instagram.com",
         "x": "https://x.com", "twitter": "https://x.com", "disney plus": "https://www.disneyplus.com",
         "prime video": "https://www.primevideo.com", "spotify": "https://open.spotify.com",
         "whatsapp": "https://web.whatsapp.com", "maps": "https://maps.google.com",
         "google maps": "https://maps.google.com"
     ]
 
-    private static let openPrefixes = ["öffne die app ", "öffne ", "öffnen ", "öffnet ", "starte ", "start ", "open ", "gehe zu ", "geh zu ", "geh auf ", "zeig mir "]
-    private static let searchPrefixes = ["suche nach ", "such nach ", "suche im internet nach ", "google nach ", "google ", "googel ", "googlen ", "suche "]
-    private static let macroPrefixes = ["starte makro ", "starte das makro ", "makro starten ", "führe makro ", "makro ", "macro "]
+    private static let openPrefixes = [
+        "öffne die app ", "öffne ", "öffnen ", "öffnet ", "starte ", "start ", "gehe zu ", "geh zu ", "geh auf ", "zeig mir ",
+        "open the app ", "open app ", "open ", "launch ", "go to ", "show me ",
+        "ouvre l'app ", "ouvrir l'app ", "ouvre ", "ouvrir ", "lance ", "lancer ", "va sur ", "aller sur "
+    ]
+    private static let searchPrefixes = [
+        "suche nach ", "such nach ", "suche im internet nach ", "google nach ", "google ", "googel ", "googlen ", "suche ",
+        "search for ", "search the web for ", "search ", "look up ",
+        "cherche ", "chercher ", "recherche ", "rechercher "
+    ]
+    private static let macroPrefixes = [
+        "starte makro ", "starte das makro ", "makro starten ", "führe makro ", "makro ",
+        "run macro ", "start macro ", "execute macro ", "macro ",
+        "lance macro ", "lancer macro ", "exécute macro ", "exécuter macro "
+    ]
 
     /// Returns a command if the *whole* utterance is one; otherwise nil (→ dictate it as text).
     public static func parse(_ text: String, macros: [Macro]) -> VoiceCommand? {
@@ -247,18 +337,22 @@ public enum VoiceCommandParser {
         // 4. Open app / website (max 4 words for the name)
         for prefix in openPrefixes where n.hasPrefix(prefix) {
             var rest = String(n.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
-            for article in ["mal ", "die ", "den ", "das ", "app ", "programm "] where rest.hasPrefix(article) { rest.removeFirst(article.count) }
+            for article in ["mal ", "die ", "den ", "das ", "app ", "programm ", "the ", "le ", "la ", "les ", "l'"] where rest.hasPrefix(article) { rest.removeFirst(article.count) }
             for suffix in [" app", " auf", " öffnen"] where rest.hasSuffix(suffix) { rest.removeLast(suffix.count) }
             if !rest.isEmpty && rest.split(separator: " ").count <= 4 { return .open(rest) }
         }
         return nil
     }
 
-    /// URL for a spoken site name („youtube“, „spiegel.de“, „heise punkt de“), if it looks like one.
+    /// URL for a spoken site name („youtube“, „spiegel.de“, „heise punkt de“, "example dot com"), if it looks like one.
     public static func websiteURL(for name: String) -> URL? {
         let n = normalize(name)
         if let known = websites[n] { return URL(string: known) }
-        let domain = n.replacingOccurrences(of: " punkt ", with: ".").replacingOccurrences(of: " ", with: "")
+        let domain = n
+            .replacingOccurrences(of: " punkt ", with: ".")
+            .replacingOccurrences(of: " dot ", with: ".")
+            .replacingOccurrences(of: " point ", with: ".")
+            .replacingOccurrences(of: " ", with: "")
         guard domain.contains("."), !domain.hasPrefix("."), !domain.hasSuffix("."), !domain.contains("..") else {
             return nil
         }

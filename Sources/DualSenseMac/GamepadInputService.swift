@@ -29,6 +29,15 @@ final class GamepadInputService {
         case dualShock = "DualShock 4"
         case xbox = "Xbox"
         case other = "Controller"
+
+        var displayName: String {
+            switch self {
+            case .dualSense: return "DualSense"
+            case .dualShock: return "DualShock 4"
+            case .xbox: return "Xbox"
+            case .other: return L10n.t(en: "Controller", de: "Controller", fr: "Manette")
+            }
+        }
     }
 
     struct ConnectedInfo: Equatable {
@@ -66,7 +75,7 @@ final class GamepadInputService {
     var info: ConnectedInfo? {
         guard let controller else { return nil }
         var info = ConnectedInfo()
-        info.name = controller.vendorName ?? "Controller"
+        info.name = controller.vendorName ?? L10n.t(en: "Controller", de: "Controller", fr: "Manette")
         info.kind = Self.kind(of: controller)
         if let battery = controller.battery {
             info.batteryPercent = Int((battery.batteryLevel * 100).rounded())

@@ -31,7 +31,7 @@
 
 macOS supports PlayStation controllers at a basic level, but leaves the best hardware features unused — no custom Adaptive Triggers, no Audio-to-Haptics, no desktop control, and flaky controller handling in Wine / CrossOver / Whisky games.
 
-**DualSenseMac** is a lightweight, zero-dependency **Swift 6 / SwiftUI** menu-bar app built natively for Apple Silicon & macOS 15+ that unlocks the full hardware over **USB-C or Bluetooth** (backed by 78 unit tests covering HID reports, CRC-32, DSP, and UDP protocol parsing).
+**DualSenseMac** is a lightweight, zero-dependency **Swift 6 / SwiftUI** menu-bar app built natively for Apple Silicon & macOS 15+ that unlocks the full hardware over **USB-C or Bluetooth** (backed by 83 unit tests covering HID reports, CRC-32, DSP, localization, and UDP protocol parsing).
 
 ---
 
@@ -54,6 +54,7 @@ macOS supports PlayStation controllers at a basic level, but leaves the best har
 - **Per-App Profiles & Live Macro Recorder:** Automatic foreground-app switching (with presets for Spotify, VLC, IINA, or any installed app) plus live keyboard/shortcut macro recording.
 - **Local Voice Dictation & Voice Commands (`whisper.cpp`):** Hold the DualSense Mute button or `L3` for 100 % offline speech-to-text (including fast `whisper-server` mode) — zero cloud, zero Apple Dictation.
 - **Automatic Game Mode & Quick Menu:** Detects native Mac games, Steam, and Wine/CrossOver automatically; press `PS` to jump between your game and desktop with mouse control.
+- **Multi-Language UI (English, Deutsch, Français):** Automatically matches your macOS language (defaulting to English) and lets you switch live at any time via the toolbar globe menu, menu bar, or *General → Language*. Built-in voice commands also work in English, German, and French.
 - **Power-Aware & Unobtrusive:** Lives cleanly in the menu bar (`LSUIElement`), scales down from 120 Hz to 0.5 Hz when idle.
 
 ---
@@ -90,7 +91,7 @@ cd DualSenseMac
 ./scripts/build-app.sh
 ```
 
-This runs all **78 unit tests** (`swift test`), compiles the Release binary, generates the app icon, signs the bundle, and installs to `~/Applications/DualSenseMac.app`.
+This runs all **83 unit tests** (`swift test`), compiles the Release binary, generates the app icon, signs the bundle, and installs to `~/Applications/DualSenseMac.app`.
 
 ---
 

@@ -38,9 +38,9 @@ public enum NavigationRoute: String, CaseIterable, Identifiable, Codable, Sendab
         public var title: String? {
             switch self {
             case .primary: return nil
-            case .macControl: return "Mac-Steuerung"
-            case .controller: return "Controller"
-            case .gaming: return "Spielen"
+            case .macControl: return L10n.t(en: "Mac Control", de: "Mac-Steuerung", fr: "Contrôle Mac")
+            case .controller: return L10n.t(en: "Controller", de: "Controller", fr: "Manette")
+            case .gaming: return L10n.t(en: "Gaming", de: "Spielen", fr: "Jeu")
             case .system: return nil
             }
         }
@@ -68,33 +68,88 @@ public enum NavigationRoute: String, CaseIterable, Identifiable, Codable, Sendab
 
     public var title: String {
         switch self {
-        case .overview: return "Übersicht"
-        case .mouseScroll: return "Maus & Scrollen"
-        case .keyMapping: return "Tastenbelegung"
-        case .quickAccess: return "Schnellzugriff"
-        case .voice: return "Sprache"
-        case .macros: return "Makros"
-        case .triggersLight: return "Trigger & Licht"
-        case .hapticsAudio: return "Haptik & Audio"
-        case .gameMode: return "Spielmodus"
-        case .wineMods: return "Wine & Mods"
-        case .general: return "Allgemein"
+        case .overview: return L10n.t(en: "Overview", de: "Übersicht", fr: "Aperçu")
+        case .mouseScroll: return L10n.t(en: "Mouse & Scrolling", de: "Maus & Scrollen", fr: "Souris & défilement")
+        case .keyMapping: return L10n.t(en: "Button Mapping", de: "Tastenbelegung", fr: "Attribution des touches")
+        case .quickAccess: return L10n.t(en: "Quick Access", de: "Schnellzugriff", fr: "Accès rapide")
+        case .voice: return L10n.t(en: "Voice", de: "Sprache", fr: "Voix")
+        case .macros: return L10n.t(en: "Macros", de: "Makros", fr: "Macros")
+        case .triggersLight: return L10n.t(en: "Triggers & Light", de: "Trigger & Licht", fr: "Gâchettes & lumière")
+        case .hapticsAudio: return L10n.t(en: "Haptics & Audio", de: "Haptik & Audio", fr: "Haptique & audio")
+        case .gameMode: return L10n.t(en: "Game Mode", de: "Spielmodus", fr: "Mode jeu")
+        case .wineMods: return L10n.t(en: "Wine & Mods", de: "Wine & Mods", fr: "Wine & mods")
+        case .general: return L10n.t(en: "General", de: "Allgemein", fr: "Général")
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .overview: return "Controller-Status, Modus und Schnellzugriff"
-        case .mouseScroll: return "Cursor-Geschwindigkeit, Totzone, Scrollen und Touchpad"
-        case .keyMapping: return "Globale Belegung, L1-Ebene und App-Profile"
-        case .quickAccess: return "Radial-Menü, Schnellmenü-Apps, Spiele-Hub und Overlays"
-        case .voice: return "Lokale Spracheingabe mit Whisper – komplett auf deinem Mac"
-        case .macros: return "Tastenabfolgen, Text, Apps und eigene Sprachbefehle"
-        case .triggersLight: return "Adaptive Trigger für L2 & R2, Lightbar und Player-LEDs"
-        case .hapticsAudio: return "Audio-to-Haptics über USB und haptisches Feedback"
-        case .gameMode: return "Automatische Spielerkennung, Controller-Profile und Passthrough"
-        case .wineMods: return "Wine/Whisky HID-Verhalten, UDP-Bridge und Bottle-Setup"
-        case .general: return "Autostart, HUD, Entsperren und Diagnose"
+        case .overview:
+            return L10n.t(
+                en: "Controller status, mode, and quick access",
+                de: "Controller-Status, Modus und Schnellzugriff",
+                fr: "État de la manette, mode et accès rapide"
+            )
+        case .mouseScroll:
+            return L10n.t(
+                en: "Cursor speed, deadzone, scrolling, and touchpad",
+                de: "Cursor-Geschwindigkeit, Totzone, Scrollen und Touchpad",
+                fr: "Vitesse du curseur, zone morte, défilement et pavé tactile"
+            )
+        case .keyMapping:
+            return L10n.t(
+                en: "Global bindings, L1 layer, and per-app profiles",
+                de: "Globale Belegung, L1-Ebene und App-Profile",
+                fr: "Raccourcis globaux, couche L1 et profils par app"
+            )
+        case .quickAccess:
+            return L10n.t(
+                en: "Radial menu, quick launch apps, game hub, and overlays",
+                de: "Radial-Menü, Schnellmenü-Apps, Spiele-Hub und Overlays",
+                fr: "Menu radial, lancement rapide, hub de jeux et superpositions"
+            )
+        case .voice:
+            return L10n.t(
+                en: "Local voice input with Whisper — 100% on your Mac",
+                de: "Lokale Spracheingabe mit Whisper – komplett auf deinem Mac",
+                fr: "Dictée vocale locale avec Whisper — 100 % sur votre Mac"
+            )
+        case .macros:
+            return L10n.t(
+                en: "Key sequences, text, apps, and custom voice commands",
+                de: "Tastenabfolgen, Text, Apps und eigene Sprachbefehle",
+                fr: "Séquences de touches, texte, apps et commandes vocales"
+            )
+        case .triggersLight:
+            return L10n.t(
+                en: "Adaptive triggers for L2 & R2, lightbar, and player LEDs",
+                de: "Adaptive Trigger für L2 & R2, Lightbar und Player-LEDs",
+                fr: "Gâchettes adaptatives L2 & R2, barre lumineuse et LED joueur"
+            )
+        case .hapticsAudio:
+            return L10n.t(
+                en: "Audio-to-Haptics over USB and haptic feedback",
+                de: "Audio-to-Haptics über USB und haptisches Feedback",
+                fr: "Audio-vers-haptique par USB et retour haptique"
+            )
+        case .gameMode:
+            return L10n.t(
+                en: "Automatic game detection, controller profiles, and passthrough",
+                de: "Automatische Spielerkennung, Controller-Profile und Passthrough",
+                fr: "Détection automatique des jeux, profils manette et passthrough"
+            )
+        case .wineMods:
+            return L10n.t(
+                en: "Wine/Whisky HID behavior, UDP bridge, and bottle setup",
+                de: "Wine/Whisky HID-Verhalten, UDP-Bridge und Bottle-Setup",
+                fr: "Comportement HID Wine/Whisky, pont UDP et bouteilles"
+            )
+        case .general:
+            return L10n.t(
+                en: "Language, launch at login, HUD, unlock, and diagnostics",
+                de: "Sprache, Autostart, HUD, Entsperren und Diagnose",
+                fr: "Langue, démarrage, HUD, déverrouillage et diagnostic"
+            )
         }
     }
 

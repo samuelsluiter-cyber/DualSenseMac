@@ -66,33 +66,88 @@ public enum HapticPattern: String, CaseIterable, Identifiable, Codable, Hashable
 
     public var displayName: String {
         switch self {
-        case .tick: return "Tick"
-        case .click: return "Klick"
-        case .confirm: return "Bestätigen (Enter)"
-        case .tab: return "Tab"
-        case .modeSwitch: return "Moduswechsel"
-        case .error: return "Fehler"
-        case .voiceStart: return "Spracheingabe Start"
-        case .voiceStop: return "Spracheingabe Stopp"
-        case .macroDone: return "Makro fertig"
-        case .edge: return "Bildschirmrand"
-        case .lowBattery: return "Akku schwach"
+        case .tick: return L10n.t(en: "Tick", de: "Tick", fr: "Tic")
+        case .click: return L10n.t(en: "Click", de: "Klick", fr: "Clic")
+        case .confirm: return L10n.t(en: "Confirm (Enter)", de: "Bestätigen (Enter)", fr: "Confirmer (Entrée)")
+        case .tab: return L10n.t(en: "Tab", de: "Tab", fr: "Tabulation")
+        case .modeSwitch: return L10n.t(en: "Mode Switch", de: "Moduswechsel", fr: "Changement de mode")
+        case .error: return L10n.t(en: "Error", de: "Fehler", fr: "Erreur")
+        case .voiceStart: return L10n.t(en: "Voice Input Start", de: "Spracheingabe Start", fr: "Début dictée vocale")
+        case .voiceStop: return L10n.t(en: "Voice Input Stop", de: "Spracheingabe Stopp", fr: "Fin dictée vocale")
+        case .macroDone: return L10n.t(en: "Macro Finished", de: "Makro fertig", fr: "Macro terminée")
+        case .edge: return L10n.t(en: "Screen Edge", de: "Bildschirmrand", fr: "Bord de l'écran")
+        case .lowBattery: return L10n.t(en: "Low Battery", de: "Akku schwach", fr: "Batterie faible")
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .tick: return "Sehr leicht – Navigation & Radial-Segmentwechsel"
-        case .click: return "Kurz – Klicks, Shortcuts & Ausführen"
-        case .confirm: return "Zwei kräftige Stöße – Enter & L2+R2"
-        case .tab: return "Kräftig rechts-betont – Tab & L1+R1"
-        case .modeSwitch: return "Aufsteigend in 3 Stufen – Desktop ⇄ Spiel"
-        case .error: return "Zweimal lang-tief links – Fehler & nichts verstanden"
-        case .voiceStart: return "Kurz ansteigend – Aufnahme startet"
-        case .voiceStop: return "Kurz abfallend – Aufnahme stoppt"
-        case .macroDone: return "Doppel-Tick – Makro abgeschlossen"
-        case .edge: return "Ganz leicht – Cursor erreicht Bildschirmrand"
-        case .lowBattery: return "Drei langsame Pulse – Akkustand unter 15 %"
+        case .tick:
+            return L10n.t(
+                en: "Very light — navigation & radial segment changes",
+                de: "Sehr leicht – Navigation & Radial-Segmentwechsel",
+                fr: "Très léger — navigation et changement de segment radial"
+            )
+        case .click:
+            return L10n.t(
+                en: "Short — clicks, shortcuts & executing actions",
+                de: "Kurz – Klicks, Shortcuts & Ausführen",
+                fr: "Court — clics, raccourcis et exécution"
+            )
+        case .confirm:
+            return L10n.t(
+                en: "Two strong pulses — Enter & L2+R2",
+                de: "Zwei kräftige Stöße – Enter & L2+R2",
+                fr: "Deux fortes impulsions — Entrée et L2+R2"
+            )
+        case .tab:
+            return L10n.t(
+                en: "Strong right-weighted pulse — Tab & L1+R1",
+                de: "Kräftig rechts-betont – Tab & L1+R1",
+                fr: "Impulsion forte à droite — Tab et L1+R1"
+            )
+        case .modeSwitch:
+            return L10n.t(
+                en: "Rising in 3 steps — Desktop ⇄ Game",
+                de: "Aufsteigend in 3 Stufen – Desktop ⇄ Spiel",
+                fr: "Croissant en 3 paliers — Bureau ⇄ Jeu"
+            )
+        case .error:
+            return L10n.t(
+                en: "Two long deep pulses left — errors & not understood",
+                de: "Zweimal lang-tief links – Fehler & nichts verstanden",
+                fr: "Deux longues impulsions graves à gauche — erreurs et incompréhension"
+            )
+        case .voiceStart:
+            return L10n.t(
+                en: "Short rising pulse — recording starts",
+                de: "Kurz ansteigend – Aufnahme startet",
+                fr: "Courte montée — début de l'enregistrement"
+            )
+        case .voiceStop:
+            return L10n.t(
+                en: "Short falling pulse — recording stops",
+                de: "Kurz abfallend – Aufnahme stoppt",
+                fr: "Courte descente — fin de l'enregistrement"
+            )
+        case .macroDone:
+            return L10n.t(
+                en: "Double tick — macro completed",
+                de: "Doppel-Tick – Makro abgeschlossen",
+                fr: "Double tic — macro terminée"
+            )
+        case .edge:
+            return L10n.t(
+                en: "Very subtle — cursor hits screen edge",
+                de: "Ganz leicht – Cursor erreicht Bildschirmrand",
+                fr: "Très subtil — le curseur atteint le bord de l'écran"
+            )
+        case .lowBattery:
+            return L10n.t(
+                en: "Three slow pulses — battery below 15%",
+                de: "Drei langsame Pulse – Akkustand unter 15 %",
+                fr: "Trois impulsions lentes — batterie sous 15 %"
+            )
         }
     }
 

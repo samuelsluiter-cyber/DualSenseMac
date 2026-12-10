@@ -19,12 +19,28 @@ public enum ConnectionTransport: String, Codable, Sendable, Equatable {
     case usb = "USB"
     case bluetooth = "Bluetooth"
     case unknown = "Unbekannt"
+
+    public var displayName: String {
+        switch self {
+        case .usb: return "USB"
+        case .bluetooth: return "Bluetooth"
+        case .unknown: return L10n.t(en: "Unknown", de: "Unbekannt", fr: "Inconnu")
+        }
+    }
 }
 
 public enum ControllerModel: String, Codable, Sendable, Equatable {
     case dualSense = "DualSense"
     case dualSenseEdge = "DualSense Edge"
     case unknown = "DualSense (Unbekannt)"
+
+    public var displayName: String {
+        switch self {
+        case .dualSense: return "DualSense"
+        case .dualSenseEdge: return "DualSense Edge"
+        case .unknown: return L10n.t(en: "DualSense (Unknown)", de: "DualSense (Unbekannt)", fr: "DualSense (Inconnu)")
+        }
+    }
 
     public static func from(productID: Int) -> ControllerModel {
         switch productID {
@@ -56,31 +72,81 @@ public enum TriggerEffectMode: String, Codable, CaseIterable, Identifiable, Send
 
     public var displayName: String {
         switch self {
-        case .off: return "Aus (Normal)"
-        case .feedback: return "Widerstand (Feedback)"
-        case .slopeFeedback: return "Progressiv (Gas / Bremse)"
-        case .weapon: return "Waffen-Druckpunkt"
-        case .vibration: return "Automatik / Vibration"
-        case .bow: return "Bogen (Spannung + Snap)"
-        case .machine: return "Maschinengewehr"
-        case .galloping: return "Galopp / Pulsierend"
-        case .rigid: return "Harter Anschlag (Rigid)"
-        case .customZones: return "10-Zonen-Kurve (Custom)"
+        case .off: return L10n.t(en: "Off (Normal)", de: "Aus (Normal)", fr: "Désactivé (Normal)")
+        case .feedback: return L10n.t(en: "Resistance (Feedback)", de: "Widerstand (Feedback)", fr: "Résistance (Retour)")
+        case .slopeFeedback: return L10n.t(en: "Progressive (Throttle / Brake)", de: "Progressiv (Gas / Bremse)", fr: "Progressif (Accélérateur / Frein)")
+        case .weapon: return L10n.t(en: "Weapon Breakpoint", de: "Waffen-Druckpunkt", fr: "Point de rupture (Arme)")
+        case .vibration: return L10n.t(en: "Automatic / Vibration", de: "Automatik / Vibration", fr: "Automatique / Vibration")
+        case .bow: return L10n.t(en: "Bow (Tension + Snap)", de: "Bogen (Spannung + Snap)", fr: "Arc (Tension + relâchement)")
+        case .machine: return L10n.t(en: "Machine Gun", de: "Maschinengewehr", fr: "Mitrailleuse")
+        case .galloping: return L10n.t(en: "Galloping / Pulsing", de: "Galopp / Pulsierend", fr: "Galop / Pulsation")
+        case .rigid: return L10n.t(en: "Hard Stop (Rigid)", de: "Harter Anschlag (Rigid)", fr: "Butée ferme (Rigide)")
+        case .customZones: return L10n.t(en: "10-Zone Curve (Custom)", de: "10-Zonen-Kurve (Custom)", fr: "Courbe 10 zones (Personnalisé)")
         }
     }
 
     public var shortDescription: String {
         switch self {
-        case .off: return "Kein Widerstand, normaler Trigger."
-        case .feedback: return "Gleichmäßiger Widerstand ab Startposition."
-        case .slopeFeedback: return "Steigender Widerstand – ideal für Gaspedal & Bremse."
-        case .weapon: return "Spürbare Wand mit knackigem Druckpunkt (Abzug)."
-        case .vibration: return "Schnelles Rattern ab Startposition (SMG / Bohrer)."
-        case .bow: return "Zunehmende Spannung mit starkem Rückzug-Gefühl."
-        case .machine: return "Schweres mechanisches Stottern zwischen zwei Stärken."
-        case .galloping: return "Rhythmischer Doppelpuls über den Triggerweg."
-        case .rigid: return "Massiver, durchgehender Gegendruck ab Startpunkt."
-        case .customZones: return "Frei einstellbare Stärke (0–8) für jede der 10 Zonen."
+        case .off:
+            return L10n.t(
+                en: "No resistance, standard trigger.",
+                de: "Kein Widerstand, normaler Trigger.",
+                fr: "Aucune résistance, gâchette normale."
+            )
+        case .feedback:
+            return L10n.t(
+                en: "Consistent resistance from the start position.",
+                de: "Gleichmäßiger Widerstand ab Startposition.",
+                fr: "Résistance constante à partir de la position de départ."
+            )
+        case .slopeFeedback:
+            return L10n.t(
+                en: "Increasing resistance — ideal for throttle and brake pedals.",
+                de: "Steigender Widerstand – ideal für Gaspedal & Bremse.",
+                fr: "Résistance croissante — idéal pour l'accélérateur et le frein."
+            )
+        case .weapon:
+            return L10n.t(
+                en: "Tactile wall with a crisp trigger break.",
+                de: "Spürbare Wand mit knackigem Druckpunkt (Abzug).",
+                fr: "Mur tactile avec un point de rupture net (détente)."
+            )
+        case .vibration:
+            return L10n.t(
+                en: "Rapid vibration from the start position (SMG / drill).",
+                de: "Schnelles Rattern ab Startposition (SMG / Bohrer).",
+                fr: "Vibration rapide dès la position de départ (PM / perceuse)."
+            )
+        case .bow:
+            return L10n.t(
+                en: "Building tension with a strong pullback feel.",
+                de: "Zunehmende Spannung mit starkem Rückzug-Gefühl.",
+                fr: "Tension croissante avec un fort effet de rappel."
+            )
+        case .machine:
+            return L10n.t(
+                en: "Heavy mechanical stutter alternating between two forces.",
+                de: "Schweres mechanisches Stottern zwischen zwei Stärken.",
+                fr: "Saccade mécanique lourde entre deux intensités."
+            )
+        case .galloping:
+            return L10n.t(
+                en: "Rhythmic double pulse across the trigger travel.",
+                de: "Rhythmischer Doppelpuls über den Triggerweg.",
+                fr: "Double impulsion rythmique le long de la course."
+            )
+        case .rigid:
+            return L10n.t(
+                en: "Heavy, continuous counter-pressure from the start point.",
+                de: "Massiver, durchgehender Gegendruck ab Startpunkt.",
+                fr: "Contre-pression massive et continue dès le point de départ."
+            )
+        case .customZones:
+            return L10n.t(
+                en: "Freely adjustable strength (0–8) for each of the 10 zones.",
+                de: "Frei einstellbare Stärke (0–8) für jede der 10 Zonen.",
+                fr: "Force réglable librement (0–8) pour chacune des 10 zones."
+            )
         }
     }
 }

@@ -67,7 +67,11 @@ public final class AppController {
         guard !store.profiles.isEmpty else { return }
         let next = (activeProfileIndex + 1) % store.profiles.count
         selectProfile(store.profiles[next].id)
-        showBanner("Profil: \(activeProfile.name)")
+        showBanner(L10n.t(
+            en: "Profile: \(activeProfile.localizedName)",
+            de: "Profil: \(activeProfile.localizedName)",
+            fr: "Profil : \(activeProfile.localizedName)"
+        ))
     }
 
     private func setupDesktopControl() {
@@ -131,7 +135,7 @@ public final class AppController {
         pushCurrentStateToHardware()
     }
 
-    public func createNewProfile(name: String = "Neues Profil") {
+    public func createNewProfile(name: String = L10n.t(en: "New Profile", de: "Neues Profil", fr: "Nouveau profil")) {
         let profile = ControllerProfile(
             name: name,
             symbolName: "slider.horizontal.3",
@@ -149,7 +153,8 @@ public final class AppController {
     public func duplicateActiveProfile() {
         var copy = activeProfile
         copy.id = UUID()
-        copy.name = "\(copy.name) (Kopie)"
+        let copySuffix = L10n.t(en: "Copy", de: "Kopie", fr: "Copie")
+        copy.name = "\(copy.name) (\(copySuffix))"
         copy.isBuiltIn = false
         store.profiles.append(copy)
         selectProfile(copy.id)
@@ -175,7 +180,11 @@ public final class AppController {
             if !profile.matchRules.contains(where: { $0.type == .wineExe && $0.pattern.lowercased() == exe.lowercased() }) {
                 profile.matchRules.append(rule)
                 activeProfile = profile
-                showBanner("Wine-Regel hinzugefügt: \(exe)")
+                showBanner(L10n.t(
+                    en: "Wine rule added: \(exe)",
+                    de: "Wine-Regel hinzugefügt: \(exe)",
+                    fr: "Règle Wine ajoutée : \(exe)"
+                ))
             }
         } else if !wineSnapshot.frontmostBundleID.isEmpty {
             let bid = wineSnapshot.frontmostBundleID
@@ -184,7 +193,11 @@ public final class AppController {
                 if !profile.matchRules.contains(where: { $0.type == .bundleID && $0.pattern == bid }) {
                     profile.matchRules.append(rule)
                     activeProfile = profile
-                    showBanner("Mac-App-Regel hinzugefügt: \(wineSnapshot.frontmostAppName)")
+                    showBanner(L10n.t(
+                        en: "Mac app rule added: \(wineSnapshot.frontmostAppName)",
+                        de: "Mac-App-Regel hinzugefügt: \(wineSnapshot.frontmostAppName)",
+                        fr: "Règle d'app Mac ajoutée : \(wineSnapshot.frontmostAppName)"
+                    ))
                 }
             }
         } else if !wineSnapshot.frontmostAppName.isEmpty {
@@ -192,7 +205,11 @@ public final class AppController {
             let rule = AppMatchRule(type: .macAppName, pattern: name)
             profile.matchRules.append(rule)
             activeProfile = profile
-            showBanner("App-Regel hinzugefügt: \(name)")
+            showBanner(L10n.t(
+                en: "App rule added: \(name)",
+                de: "App-Regel hinzugefügt: \(name)",
+                fr: "Règle d'app ajoutée : \(name)"
+            ))
         }
     }
 
@@ -255,9 +272,17 @@ public final class AppController {
     public func installDSXPortFile(in bottle: WineGameDetector.WhiskyBottleInfo) {
         do {
             let url = try wineDetector.installDSXPortFile(in: bottle, port: store.udpPort)
-            showBanner("Port-Datei erstellt: \(url.lastPathComponent) in „\(bottle.name)“")
+            showBanner(L10n.t(
+                en: "Port file created: \(url.lastPathComponent) in “\(bottle.name)”",
+                de: "Port-Datei erstellt: \(url.lastPathComponent) in „\(bottle.name)“",
+                fr: "Fichier de port créé : \(url.lastPathComponent) dans « \(bottle.name) »"
+            ))
         } catch {
-            showBanner("Fehler: \(error.localizedDescription)")
+            showBanner(L10n.t(
+                en: "Error: \(error.localizedDescription)",
+                de: "Fehler: \(error.localizedDescription)",
+                fr: "Erreur : \(error.localizedDescription)"
+            ))
         }
     }
 

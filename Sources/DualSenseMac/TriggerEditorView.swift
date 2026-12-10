@@ -19,7 +19,11 @@ struct TriggerEditorView: View {
                 Text(title)
                     .font(.headline)
                 Spacer()
-                Text("Live: \(Int(Double(liveValue) / 255.0 * 100))%")
+                Text(L10n.t(
+                    en: "Live: \(Int(Double(liveValue) / 255.0 * 100))%",
+                    de: "Live: \(Int(Double(liveValue) / 255.0 * 100))%",
+                    fr: "En direct : \(Int(Double(liveValue) / 255.0 * 100)) %"
+                ))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -32,7 +36,7 @@ struct TriggerEditorView: View {
             )
             .frame(height: 68)
 
-            Picker("Modus", selection: Binding(
+            Picker(L10n.t(en: "Mode", de: "Modus", fr: "Mode"), selection: Binding(
                 get: { config.mode },
                 set: { newMode in
                     var updated = config
@@ -72,54 +76,62 @@ struct TriggerEditorView: View {
     private var parameterControls: some View {
         switch config.mode {
         case .off:
-            Text("Trigger verhält sich komplett neutral.")
+            Text(L10n.t(
+                en: "Trigger behaves completely neutrally.",
+                de: "Trigger verhält sich komplett neutral.",
+                fr: "La gâchette reste totalement neutre."
+            ))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
         case .feedback, .rigid:
-            intSlider("Startposition (Zone)", value: $config.startPosition, range: 0...9)
-            intSlider("Widerstand", value: $config.strength, range: 1...8)
+            intSlider(L10n.t(en: "Start Position (Zone)", de: "Startposition (Zone)", fr: "Position de départ (zone)"), value: $config.startPosition, range: 0...9)
+            intSlider(L10n.t(en: "Resistance", de: "Widerstand", fr: "Résistance"), value: $config.strength, range: 1...8)
 
         case .slopeFeedback:
-            intSlider("Startzone", value: clampedStartBinding, range: config.validStartPositionRange)
-            intSlider("Endzone", value: $config.endPosition, range: config.validEndPositionRange)
-            intSlider("Start-Stärke", value: $config.strength, range: config.validStrengthRange)
-            intSlider("End-Stärke", value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
+            intSlider(L10n.t(en: "Start Zone", de: "Startzone", fr: "Zone de départ"), value: clampedStartBinding, range: config.validStartPositionRange)
+            intSlider(L10n.t(en: "End Zone", de: "Endzone", fr: "Zone de fin"), value: $config.endPosition, range: config.validEndPositionRange)
+            intSlider(L10n.t(en: "Start Strength", de: "Start-Stärke", fr: "Force initiale"), value: $config.strength, range: config.validStrengthRange)
+            intSlider(L10n.t(en: "End Strength", de: "End-Stärke", fr: "Force finale"), value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
 
         case .weapon:
-            intSlider("Wand-Start (Zone)", value: clampedStartBinding, range: config.validStartPositionRange)
-            intSlider("Druckpunkt / Break", value: $config.endPosition, range: config.validEndPositionRange)
-            intSlider("Abzugs-Härte", value: $config.strength, range: config.validStrengthRange)
+            intSlider(L10n.t(en: "Wall Start (Zone)", de: "Wand-Start (Zone)", fr: "Début du mur (zone)"), value: clampedStartBinding, range: config.validStartPositionRange)
+            intSlider(L10n.t(en: "Breakpoint", de: "Druckpunkt / Break", fr: "Point de rupture"), value: $config.endPosition, range: config.validEndPositionRange)
+            intSlider(L10n.t(en: "Trigger Weight", de: "Abzugs-Härte", fr: "Dureté de détente"), value: $config.strength, range: config.validStrengthRange)
 
         case .vibration:
-            intSlider("Startposition (Zone)", value: $config.startPosition, range: config.validStartPositionRange)
-            intSlider("Vibrations-Stärke", value: $config.strength, range: config.validStrengthRange)
-            intSlider("Frequenz (Hz)", value: $config.frequency, range: 4...60)
+            intSlider(L10n.t(en: "Start Position (Zone)", de: "Startposition (Zone)", fr: "Position de départ (zone)"), value: $config.startPosition, range: config.validStartPositionRange)
+            intSlider(L10n.t(en: "Vibration Strength", de: "Vibrations-Stärke", fr: "Intensité de vibration"), value: $config.strength, range: config.validStrengthRange)
+            intSlider(L10n.t(en: "Frequency (Hz)", de: "Frequenz (Hz)", fr: "Fréquence (Hz)"), value: $config.frequency, range: 4...60)
 
         case .bow:
-            intSlider("Startzone", value: clampedStartBinding, range: config.validStartPositionRange)
-            intSlider("Endzone", value: $config.endPosition, range: config.validEndPositionRange)
-            intSlider("Spannkraft", value: $config.strength, range: config.validStrengthRange)
-            intSlider("Rückzug / Snap", value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
+            intSlider(L10n.t(en: "Start Zone", de: "Startzone", fr: "Zone de départ"), value: clampedStartBinding, range: config.validStartPositionRange)
+            intSlider(L10n.t(en: "End Zone", de: "Endzone", fr: "Zone de fin"), value: $config.endPosition, range: config.validEndPositionRange)
+            intSlider(L10n.t(en: "Draw Force", de: "Spannkraft", fr: "Tension"), value: $config.strength, range: config.validStrengthRange)
+            intSlider(L10n.t(en: "Snap-Back", de: "Rückzug / Snap", fr: "Relâchement"), value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
 
         case .machine:
-            intSlider("Startzone", value: clampedStartBinding, range: config.validStartPositionRange)
-            intSlider("Endzone", value: $config.endPosition, range: config.validEndPositionRange)
-            intSlider("Amplitude A", value: $config.strength, range: config.validStrengthRange)
-            intSlider("Amplitude B", value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
-            intSlider("Frequenz (Hz)", value: $config.frequency, range: 4...60)
-            intSlider("Periode", value: $config.period, range: 0...15)
+            intSlider(L10n.t(en: "Start Zone", de: "Startzone", fr: "Zone de départ"), value: clampedStartBinding, range: config.validStartPositionRange)
+            intSlider(L10n.t(en: "End Zone", de: "Endzone", fr: "Zone de fin"), value: $config.endPosition, range: config.validEndPositionRange)
+            intSlider(L10n.t(en: "Amplitude A", de: "Amplitude A", fr: "Amplitude A"), value: $config.strength, range: config.validStrengthRange)
+            intSlider(L10n.t(en: "Amplitude B", de: "Amplitude B", fr: "Amplitude B"), value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
+            intSlider(L10n.t(en: "Frequency (Hz)", de: "Frequenz (Hz)", fr: "Fréquence (Hz)"), value: $config.frequency, range: 4...60)
+            intSlider(L10n.t(en: "Period", de: "Periode", fr: "Période"), value: $config.period, range: 0...15)
 
         case .galloping:
-            intSlider("Startzone", value: clampedStartBinding, range: config.validStartPositionRange)
-            intSlider("Endzone", value: $config.endPosition, range: config.validEndPositionRange)
-            intSlider("Impuls 1", value: clampedStrengthBinding, range: config.validStrengthRange)
-            intSlider("Impuls 2", value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
-            intSlider("Frequenz (Hz)", value: $config.frequency, range: 4...45)
+            intSlider(L10n.t(en: "Start Zone", de: "Startzone", fr: "Zone de départ"), value: clampedStartBinding, range: config.validStartPositionRange)
+            intSlider(L10n.t(en: "End Zone", de: "Endzone", fr: "Zone de fin"), value: $config.endPosition, range: config.validEndPositionRange)
+            intSlider(L10n.t(en: "Pulse 1", de: "Impuls 1", fr: "Impulsion 1"), value: clampedStrengthBinding, range: config.validStrengthRange)
+            intSlider(L10n.t(en: "Pulse 2", de: "Impuls 2", fr: "Impulsion 2"), value: $config.secondaryStrength, range: config.validSecondaryStrengthRange)
+            intSlider(L10n.t(en: "Frequency (Hz)", de: "Frequenz (Hz)", fr: "Fréquence (Hz)"), value: $config.frequency, range: 4...45)
 
         case .customZones:
             VStack(alignment: .leading, spacing: 6) {
-                Text("10 Zonen (0 = aus, 8 = max)")
+                Text(L10n.t(
+                    en: "10 zones (0 = off, 8 = max)",
+                    de: "10 Zonen (0 = aus, 8 = max)",
+                    fr: "10 zones (0 = désactivé, 8 = max)"
+                ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 6) {

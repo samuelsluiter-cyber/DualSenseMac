@@ -139,7 +139,11 @@ final class VoiceInputService {
         let currentPID = getpid()
         if let args = readCommandLineArguments(for: record.pid),
            WhisperServerOrphanGuard.matchesOwnedServer(record: record, commandLineArguments: args, currentPID: currentPID) {
-            DiagLog.write("Verwaister whisper-server erkannt (PID \(record.pid), Port \(record.port)) → beende")
+            DiagLog.write(L10n.t(
+                en: "Orphaned whisper-server detected (PID \(record.pid), port \(record.port)) → terminating",
+                de: "Verwaister whisper-server erkannt (PID \(record.pid), Port \(record.port)) → beende",
+                fr: "whisper-server orphelin détecté (PID \(record.pid), port \(record.port)) → arrêt"
+            ))
             _ = Darwin.kill(record.pid, SIGTERM)
             let deadline = ContinuousClock.now + .milliseconds(1500)
             while ContinuousClock.now < deadline {
@@ -150,7 +154,11 @@ final class VoiceInputService {
             }
             if Darwin.kill(record.pid, 0) == 0 {
                 _ = Darwin.kill(record.pid, SIGKILL)
-                DiagLog.write("Verwaister whisper-server (PID \(record.pid)) per SIGKILL beendet")
+                DiagLog.write(L10n.t(
+                    en: "Orphaned whisper-server (PID \(record.pid)) terminated via SIGKILL",
+                    de: "Verwaister whisper-server (PID \(record.pid)) per SIGKILL beendet",
+                    fr: "whisper-server orphelin (PID \(record.pid)) arrêté par SIGKILL"
+                ))
             }
         }
         try? FileManager.default.removeItem(at: pidFileURL)
@@ -185,7 +193,11 @@ final class VoiceInputService {
             }
         }
         if deletedCount > 0 {
-            DiagLog.write("Temp-Cleanup: \(deletedCount) verwaiste WAV-Datei(en) entfernt")
+            DiagLog.write(L10n.t(
+                en: "Temp cleanup: removed \(deletedCount) orphaned WAV file(s)",
+                de: "Temp-Cleanup: \(deletedCount) verwaiste WAV-Datei(en) entfernt",
+                fr: "Nettoyage temporaire : \(deletedCount) fichier(s) WAV orphelin(s) supprimé(s)"
+            ))
         }
     }
 
@@ -280,16 +292,20 @@ final class VoiceInputService {
         )
 
         guard duration >= 0.30, activity.hasSpeech else {
-            DiagLog.write(
-                "Aufnahme verworfen · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Sprach-Frames: \(activity.speechFrames)/\(activity.totalFrames) (\(Int((activity.speechDuration * 1000).rounded())) ms) · Rauschboden-RMS: \(String(format: "%.4f", activity.noiseFloorRMS)) · Schwelle: \(String(format: "%.4f", activity.speechThresholdRMS)) · Peak-Frame-RMS: \(String(format: "%.4f", activity.peakFrameRMS)) · Roh-Peak: \(String(format: "%.4f", rawPeakSample))\(convNote)"
-            )
+            DiagLog.write(L10n.t(
+                en: "Recording discarded · Device: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Speech frames: \(activity.speechFrames)/\(activity.totalFrames) (\(Int((activity.speechDuration * 1000).rounded())) ms) · Noise floor RMS: \(String(format: "%.4f", activity.noiseFloorRMS)) · Threshold: \(String(format: "%.4f", activity.speechThresholdRMS)) · Peak frame RMS: \(String(format: "%.4f", activity.peakFrameRMS)) · Raw peak: \(String(format: "%.4f", rawPeakSample))\(convNote)",
+                de: "Aufnahme verworfen · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Sprach-Frames: \(activity.speechFrames)/\(activity.totalFrames) (\(Int((activity.speechDuration * 1000).rounded())) ms) · Rauschboden-RMS: \(String(format: "%.4f", activity.noiseFloorRMS)) · Schwelle: \(String(format: "%.4f", activity.speechThresholdRMS)) · Peak-Frame-RMS: \(String(format: "%.4f", activity.peakFrameRMS)) · Roh-Peak: \(String(format: "%.4f", rawPeakSample))\(convNote)",
+                fr: "Enregistrement ignoré · Appareil : \(result.activeDeviceDescription) · Échantillons : \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Trames vocales : \(activity.speechFrames)/\(activity.totalFrames) (\(Int((activity.speechDuration * 1000).rounded())) ms) · Bruit de fond RMS : \(String(format: "%.4f", activity.noiseFloorRMS)) · Seuil : \(String(format: "%.4f", activity.speechThresholdRMS)) · Crête trame RMS : \(String(format: "%.4f", activity.peakFrameRMS)) · Crête brute : \(String(format: "%.4f", rawPeakSample))\(convNote)"
+            ))
             return ""
         }
 
         let normalized = VoiceAudioDSP.normalizeInt16PCM(result.pcm, targetPeak: 0.5, maxGain: 20.0)
-        DiagLog.write(
-            "Aufnahme bereit · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Sprach-Frames: \(activity.speechFrames)/\(activity.totalFrames) (\(Int((activity.speechDuration * 1000).rounded())) ms) · Rauschboden-RMS: \(String(format: "%.4f", activity.noiseFloorRMS)) · Peak-Frame-RMS: \(String(format: "%.4f", activity.peakFrameRMS)) · Roh-Peak: \(String(format: "%.4f", normalized.rawPeak)) · Verstärkung: \(String(format: "%.1f", normalized.gain))×\(convNote)"
-        )
+        DiagLog.write(L10n.t(
+            en: "Recording ready · Device: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Speech frames: \(activity.speechFrames)/\(activity.totalFrames) (\(Int((activity.speechDuration * 1000).rounded())) ms) · Noise floor RMS: \(String(format: "%.4f", activity.noiseFloorRMS)) · Peak frame RMS: \(String(format: "%.4f", activity.peakFrameRMS)) · Raw peak: \(String(format: "%.4f", normalized.rawPeak)) · Gain: \(String(format: "%.1f", normalized.gain))×\(convNote)",
+            de: "Aufnahme bereit · Gerät: \(result.activeDeviceDescription) · Samples: \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Sprach-Frames: \(activity.speechFrames)/\(activity.totalFrames) (\(Int((activity.speechDuration * 1000).rounded())) ms) · Rauschboden-RMS: \(String(format: "%.4f", activity.noiseFloorRMS)) · Peak-Frame-RMS: \(String(format: "%.4f", activity.peakFrameRMS)) · Roh-Peak: \(String(format: "%.4f", normalized.rawPeak)) · Verstärkung: \(String(format: "%.1f", normalized.gain))×\(convNote)",
+            fr: "Enregistrement prêt · Appareil : \(result.activeDeviceDescription) · Échantillons : \(result.sampleCount) (\(String(format: "%.2f", duration)) s) · Trames vocales : \(activity.speechFrames)/\(activity.totalFrames) (\(Int((activity.speechDuration * 1000).rounded())) ms) · Bruit de fond RMS : \(String(format: "%.4f", activity.noiseFloorRMS)) · Crête trame RMS : \(String(format: "%.4f", activity.peakFrameRMS)) · Crête brute : \(String(format: "%.4f", normalized.rawPeak)) · Gain : \(String(format: "%.1f", normalized.gain))×\(convNote)"
+        ))
 
         let wavData = QueueRecorder.makeWAVData(pcm: normalized.pcm, sampleRate: result.sampleRate)
         guard let model = Self.resolvedModelPath(configuredPath: modelPath) else {
@@ -312,10 +328,18 @@ final class VoiceInputService {
                     prompt: prompt
                 )
                 let elapsed = ProcessInfo.processInfo.systemUptime - transcribeStarted
-                DiagLog.write("Transkribiert via whisper-server in \(String(format: "%.2f", elapsed)) s\(vadModel != nil ? " (VAD)" : "")")
+                DiagLog.write(L10n.t(
+                    en: "Transcribed via whisper-server in \(String(format: "%.2f", elapsed)) s\(vadModel != nil ? " (VAD)" : "")",
+                    de: "Transkribiert via whisper-server in \(String(format: "%.2f", elapsed)) s\(vadModel != nil ? " (VAD)" : "")",
+                    fr: "Transcrit via whisper-server en \(String(format: "%.2f", elapsed)) s\(vadModel != nil ? " (VAD)" : "")"
+                ))
                 return Self.clean(raw)
             } catch {
-                DiagLog.write("whisper-server fehlgeschlagen (\(error.localizedDescription)) → Fallback auf whisper-cli")
+                DiagLog.write(L10n.t(
+                    en: "whisper-server failed (\(error.localizedDescription)) → falling back to whisper-cli",
+                    de: "whisper-server fehlgeschlagen (\(error.localizedDescription)) → Fallback auf whisper-cli",
+                    fr: "Échec de whisper-server (\(error.localizedDescription)) → bascule vers whisper-cli"
+                ))
             }
         }
 
@@ -332,23 +356,37 @@ final class VoiceInputService {
         )
         let raw = try await Self.run(cli, args, timeout: 90)
         let elapsed = ProcessInfo.processInfo.systemUptime - transcribeStarted
-        DiagLog.write("Transkribiert via whisper-cli in \(String(format: "%.2f", elapsed)) s\(vadModel != nil ? " (VAD)" : "")")
+        DiagLog.write(L10n.t(
+            en: "Transcribed via whisper-cli in \(String(format: "%.2f", elapsed)) s\(vadModel != nil ? " (VAD)" : "")",
+            de: "Transkribiert via whisper-cli in \(String(format: "%.2f", elapsed)) s\(vadModel != nil ? " (VAD)" : "")",
+            fr: "Transcrit via whisper-cli en \(String(format: "%.2f", elapsed)) s\(vadModel != nil ? " (VAD)" : "")"
+        ))
         return Self.clean(raw)
     }
 
     /// Diagnostics: transcribes a WAV file 2× via whisper-server (cold + warm) and 1× via whisper-cli.
     func selfTestTranscribe(wavData: Data, language: String, prompt: String) async -> String {
         var report = ""
-        guard let model = Self.resolvedModelPath(configuredPath: nil) else { return "kein Modell\n" }
+        guard let model = Self.resolvedModelPath(configuredPath: nil) else {
+            return L10n.t(en: "no model\n", de: "kein Modell\n", fr: "aucun modèle\n")
+        }
         if let serverBin = Self.serverPath {
-            for label in ["server-kalt", "server-warm"] {
+            let labels = [
+                L10n.t(en: "server-cold", de: "server-kalt", fr: "serveur-froid"),
+                L10n.t(en: "server-warm", de: "server-warm", fr: "serveur-chaud")
+            ]
+            for label in labels {
                 let t0 = ProcessInfo.processInfo.systemUptime
                 do {
                     let raw = try await serverManager.transcribe(wavData: wavData, serverPath: serverBin, modelPath: model,
                                                                  vadModelPath: Self.findVADModel(), language: language, prompt: prompt)
                     report += String(format: "%@ %.2fs: %@\n", label, ProcessInfo.processInfo.systemUptime - t0, Self.clean(raw))
                 } catch {
-                    report += "\(label) FEHLER: \(error.localizedDescription)\n"
+                    report += L10n.t(
+                        en: "\(label) ERROR: \(error.localizedDescription)\n",
+                        de: "\(label) FEHLER: \(error.localizedDescription)\n",
+                        fr: "\(label) ERREUR : \(error.localizedDescription)\n"
+                    )
                 }
             }
         }
@@ -363,7 +401,11 @@ final class VoiceInputService {
                 let raw = try await Self.run(cli, args, timeout: 90)
                 report += String(format: "cli %.2fs: %@\n", ProcessInfo.processInfo.systemUptime - t0, Self.clean(raw))
             } catch {
-                report += "cli FEHLER: \(error.localizedDescription)\n"
+                report += L10n.t(
+                    en: "cli ERROR: \(error.localizedDescription)\n",
+                    de: "cli FEHLER: \(error.localizedDescription)\n",
+                    fr: "cli ERREUR : \(error.localizedDescription)\n"
+                )
             }
         }
         return report
@@ -385,7 +427,11 @@ final class VoiceInputService {
     /// Stops the background whisper-server immediately to free RAM (safe during app shutdown).
     func stopServer() {
         if serverManager.terminateImmediately() {
-            DiagLog.write("whisper-server beendet (manuell / App-Ende)")
+            DiagLog.write(L10n.t(
+                en: "whisper-server stopped (manual / app exit)",
+                de: "whisper-server beendet (manuell / App-Ende)",
+                fr: "whisper-server arrêté (manuel / fermeture de l'app)"
+            ))
         }
     }
 
@@ -472,12 +518,42 @@ final class VoiceInputService {
 
         var errorDescription: String? {
             switch self {
-            case .noMicPermission: return "Mikrofon nicht erlaubt (Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon)"
-            case .noMicrophone: return "Kein Mikrofon gefunden"
-            case .noWhisper: return "whisper-cli fehlt – im Terminal: brew install whisper-cpp"
-            case .noModel: return "Kein Whisper-Modell gefunden – unter Mac-Steuerung → Sprache laden"
-            case .timeout: return "Transkription hat zu lange gedauert"
-            case .whisperFailed(let code): return "Whisper-Fehler (Code \(code))"
+            case .noMicPermission:
+                return L10n.t(
+                    en: "Microphone not permitted (System Settings → Privacy & Security → Microphone)",
+                    de: "Mikrofon nicht erlaubt (Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon)",
+                    fr: "Micro non autorisé (Réglages Système → Confidentialité et sécurité → Micro)"
+                )
+            case .noMicrophone:
+                return L10n.t(
+                    en: "No microphone found",
+                    de: "Kein Mikrofon gefunden",
+                    fr: "Aucun microphone trouvé"
+                )
+            case .noWhisper:
+                return L10n.t(
+                    en: "whisper-cli missing — in Terminal: brew install whisper-cpp",
+                    de: "whisper-cli fehlt – im Terminal: brew install whisper-cpp",
+                    fr: "whisper-cli manquant — dans le Terminal : brew install whisper-cpp"
+                )
+            case .noModel:
+                return L10n.t(
+                    en: "No Whisper model found — download under Mac Control → Voice",
+                    de: "Kein Whisper-Modell gefunden – unter Mac-Steuerung → Sprache laden",
+                    fr: "Aucun modèle Whisper trouvé — téléchargez-le dans Contrôle Mac → Voix"
+                )
+            case .timeout:
+                return L10n.t(
+                    en: "Transcription took too long",
+                    de: "Transkription hat zu lange gedauert",
+                    fr: "La transcription a pris trop de temps"
+                )
+            case .whisperFailed(let code):
+                return L10n.t(
+                    en: "Whisper error (code \(code))",
+                    de: "Whisper-Fehler (Code \(code))",
+                    fr: "Erreur Whisper (code \(code))"
+                )
             }
         }
     }
@@ -501,7 +577,7 @@ final class QueueRecorder: @unchecked Sendable {
     private var _currentRMS: Float = 0
     private var _peakRMS: Float = 0
     private var actualSampleRate: Int = 16_000
-    private var activeDeviceDescription: String = "unbekannt"
+    private var activeDeviceDescription: String = L10n.t(en: "unknown", de: "unbekannt", fr: "inconnu")
 
     var currentRMS: Float { lock.lock(); defer { lock.unlock() }; return _currentRMS }
     var peakRMS: Float { lock.lock(); defer { lock.unlock() }; return _peakRMS }
@@ -535,12 +611,20 @@ final class QueueRecorder: @unchecked Sendable {
             if recorder.isRunning {
                 let st = AudioQueueEnqueueBuffer(queue, buffer, 0, nil)
                 if st != noErr {
-                    DiagLog.write("AudioQueueEnqueueBuffer (Callback) FEHLER: \(QueueRecorder.formatStatus(st))")
+                    DiagLog.write(L10n.t(
+                        en: "AudioQueueEnqueueBuffer (callback) ERROR: \(QueueRecorder.formatStatus(st))",
+                        de: "AudioQueueEnqueueBuffer (Callback) FEHLER: \(QueueRecorder.formatStatus(st))",
+                        fr: "AudioQueueEnqueueBuffer (rappel) ERREUR : \(QueueRecorder.formatStatus(st))"
+                    ))
                 }
             }
         }, context, nil, nil, 0, &q)
         guard newStatus == noErr, let q else {
-            DiagLog.write("AudioQueueNewInput FEHLER: \(Self.formatStatus(newStatus))")
+            DiagLog.write(L10n.t(
+                en: "AudioQueueNewInput ERROR: \(Self.formatStatus(newStatus))",
+                de: "AudioQueueNewInput FEHLER: \(Self.formatStatus(newStatus))",
+                fr: "AudioQueueNewInput ERREUR : \(Self.formatStatus(newStatus))"
+            ))
             throw VoiceInputService.VoiceError.noMicrophone
         }
 
@@ -559,13 +643,21 @@ final class QueueRecorder: @unchecked Sendable {
                     )
                 }
                 if setStatus != noErr {
-                    DiagLog.write("AudioQueue CurrentDevice FEHLER (\(Self.formatStatus(setStatus))) für „\(requested.name)“ [\(deviceUID)] → Fallback auf Systemstandard")
+                    DiagLog.write(L10n.t(
+                        en: "AudioQueue CurrentDevice ERROR (\(Self.formatStatus(setStatus))) for “\(requested.name)” [\(deviceUID)] → falling back to system default",
+                        de: "AudioQueue CurrentDevice FEHLER (\(Self.formatStatus(setStatus))) für „\(requested.name)“ [\(deviceUID)] → Fallback auf Systemstandard",
+                        fr: "AudioQueue CurrentDevice ERREUR (\(Self.formatStatus(setStatus))) pour « \(requested.name) » [\(deviceUID)] → bascule sur le réglage système"
+                    ))
                     var nilUID: Unmanaged<CFString>? = nil
                     _ = AudioQueueSetProperty(q, kAudioQueueProperty_CurrentDevice, &nilUID, UInt32(MemoryLayout<Unmanaged<CFString>?>.size))
                     usedFallback = true
                 }
             } else {
-                DiagLog.write("AudioQueue: gewähltes Mikrofon nicht verbunden [\(deviceUID)] → Fallback auf Systemstandard")
+                DiagLog.write(L10n.t(
+                    en: "AudioQueue: selected microphone not connected [\(deviceUID)] → falling back to system default",
+                    de: "AudioQueue: gewähltes Mikrofon nicht verbunden [\(deviceUID)] → Fallback auf Systemstandard",
+                    fr: "AudioQueue : microphone sélectionné non connecté [\(deviceUID)] → bascule sur le réglage système"
+                ))
                 usedFallback = true
             }
         }
@@ -575,20 +667,32 @@ final class QueueRecorder: @unchecked Sendable {
             var buffer: AudioQueueBufferRef?
             let allocStatus = AudioQueueAllocateBuffer(q, 3_200, &buffer)
             guard allocStatus == noErr, let buffer else {
-                DiagLog.write("AudioQueueAllocateBuffer FEHLER: \(Self.formatStatus(allocStatus))")
+                DiagLog.write(L10n.t(
+                    en: "AudioQueueAllocateBuffer ERROR: \(Self.formatStatus(allocStatus))",
+                    de: "AudioQueueAllocateBuffer FEHLER: \(Self.formatStatus(allocStatus))",
+                    fr: "AudioQueueAllocateBuffer ERREUR : \(Self.formatStatus(allocStatus))"
+                ))
                 continue
             }
             let enqueueStatus = AudioQueueEnqueueBuffer(q, buffer, 0, nil)
             if enqueueStatus == noErr {
                 enqueued += 1
             } else {
-                DiagLog.write("AudioQueueEnqueueBuffer FEHLER: \(Self.formatStatus(enqueueStatus))")
+                DiagLog.write(L10n.t(
+                    en: "AudioQueueEnqueueBuffer ERROR: \(Self.formatStatus(enqueueStatus))",
+                    de: "AudioQueueEnqueueBuffer FEHLER: \(Self.formatStatus(enqueueStatus))",
+                    fr: "AudioQueueEnqueueBuffer ERREUR : \(Self.formatStatus(enqueueStatus))"
+                ))
             }
         }
         guard enqueued > 0 else {
             AudioQueueDispose(q, true)
             if allowFallback && !usedFallback {
-                DiagLog.write("AudioQueue: keine Puffer eingereiht → Fallback auf Systemstandard")
+                DiagLog.write(L10n.t(
+                    en: "AudioQueue: no buffers enqueued → falling back to system default",
+                    de: "AudioQueue: keine Puffer eingereiht → Fallback auf Systemstandard",
+                    fr: "AudioQueue : aucun tampon mis en file → bascule sur le réglage système"
+                ))
                 try startInternal(deviceUID: "", allowFallback: false)
                 return
             }
@@ -607,11 +711,19 @@ final class QueueRecorder: @unchecked Sendable {
             lock.lock(); running = false; lock.unlock()
             AudioQueueDispose(q, true)
             if allowFallback && !usedFallback {
-                DiagLog.write("AudioQueueStart FEHLER (\(Self.formatStatus(startStatus))) für [\(deviceUID)] → Fallback auf Systemstandard")
+                DiagLog.write(L10n.t(
+                    en: "AudioQueueStart ERROR (\(Self.formatStatus(startStatus))) for [\(deviceUID)] → falling back to system default",
+                    de: "AudioQueueStart FEHLER (\(Self.formatStatus(startStatus))) für [\(deviceUID)] → Fallback auf Systemstandard",
+                    fr: "AudioQueueStart ERREUR (\(Self.formatStatus(startStatus))) pour [\(deviceUID)] → bascule sur le réglage système"
+                ))
                 try startInternal(deviceUID: "", allowFallback: false)
                 return
             }
-            DiagLog.write("AudioQueueStart FEHLER (\(Self.formatStatus(startStatus)))")
+            DiagLog.write(L10n.t(
+                en: "AudioQueueStart ERROR (\(Self.formatStatus(startStatus)))",
+                de: "AudioQueueStart FEHLER (\(Self.formatStatus(startStatus)))",
+                fr: "AudioQueueStart ERREUR (\(Self.formatStatus(startStatus)))"
+            ))
             throw VoiceInputService.VoiceError.noMicrophone
         }
 
@@ -623,10 +735,18 @@ final class QueueRecorder: @unchecked Sendable {
         activeDeviceDescription = active.description
 
         if !deviceUID.isEmpty && !usedFallback && active.uid != deviceUID {
-            DiagLog.write("AudioQueue WARNUNG: angefordert [\(deviceUID)], aktiv ist jedoch \(active.description)")
+            DiagLog.write(L10n.t(
+                en: "AudioQueue WARNING: requested [\(deviceUID)], but active is \(active.description)",
+                de: "AudioQueue WARNUNG: angefordert [\(deviceUID)], aktiv ist jedoch \(active.description)",
+                fr: "AudioQueue AVERTISSEMENT : [\(deviceUID)] demandé, mais \(active.description) est actif"
+            ))
         }
-        let hwInfo = hwRate > 0 ? "\(Int(hwRate.rounded())) Hz / \(hwChannels) ch" : "unbekannt"
-        DiagLog.write("AudioQueue gestartet · Gerät: \(active.description) · HW \(hwInfo) · Queue \(actualSampleRate) Hz / \(queueFmt.mChannelsPerFrame) ch / \(queueFmt.mBitsPerChannel)-bit")
+        let hwInfo = hwRate > 0 ? "\(Int(hwRate.rounded())) Hz / \(hwChannels) ch" : L10n.t(en: "unknown", de: "unbekannt", fr: "inconnu")
+        DiagLog.write(L10n.t(
+            en: "AudioQueue started · Device: \(active.description) · HW \(hwInfo) · Queue \(actualSampleRate) Hz / \(queueFmt.mChannelsPerFrame) ch / \(queueFmt.mBitsPerChannel)-bit",
+            de: "AudioQueue gestartet · Gerät: \(active.description) · HW \(hwInfo) · Queue \(actualSampleRate) Hz / \(queueFmt.mChannelsPerFrame) ch / \(queueFmt.mBitsPerChannel)-bit",
+            fr: "AudioQueue démarrée · Appareil : \(active.description) · Matériel \(hwInfo) · File \(actualSampleRate) Hz / \(queueFmt.mChannelsPerFrame) ch / \(queueFmt.mBitsPerChannel) bits"
+        ))
 
         queue = q
     }
@@ -685,9 +805,15 @@ final class QueueRecorder: @unchecked Sendable {
             return (uid, "[\(uid)]")
         }
         if let def = AudioInputDevices.defaultInput() {
-            return (def.uid, "Systemstandard → \(def.name) [\(def.uid)]")
+            return (def.uid, L10n.t(
+                en: "System Default → \(def.name) [\(def.uid)]",
+                de: "Systemstandard → \(def.name) [\(def.uid)]",
+                fr: "Réglage système → \(def.name) [\(def.uid)]"
+            ))
         }
-        return (nil, status == noErr ? "Systemstandard" : "unbekannt (\(formatStatus(status)))")
+        return (nil, status == noErr
+            ? L10n.t(en: "System Default", de: "Systemstandard", fr: "Réglage système")
+            : L10n.t(en: "unknown (\(formatStatus(status)))", de: "unbekannt (\(formatStatus(status)))", fr: "inconnu (\(formatStatus(status)))"))
     }
 
     private static func readDeviceSampleRate(queue: AudioQueueRef) -> Float64 {
@@ -753,11 +879,36 @@ private actor WhisperServerManager {
 
         var errorDescription: String? {
             switch self {
-            case .portAllocationFailed: return "Kein freier lokaler Port verfügbar"
-            case .exitedDuringStartup(let code): return "whisper-server beim Start beendet (Code \(code))"
-            case .startupTimeout: return "whisper-server hat nicht rechtzeitig geantwortet"
-            case .httpStatus(let code): return "whisper-server HTTP-Fehler \(code)"
-            case .invalidResponse: return "Ungültige Antwort von whisper-server"
+            case .portAllocationFailed:
+                return L10n.t(
+                    en: "No free local port available",
+                    de: "Kein freier lokaler Port verfügbar",
+                    fr: "Aucun port local libre disponible"
+                )
+            case .exitedDuringStartup(let code):
+                return L10n.t(
+                    en: "whisper-server exited during startup (code \(code))",
+                    de: "whisper-server beim Start beendet (Code \(code))",
+                    fr: "whisper-server s'est arrêté au démarrage (code \(code))"
+                )
+            case .startupTimeout:
+                return L10n.t(
+                    en: "whisper-server did not respond in time",
+                    de: "whisper-server hat nicht rechtzeitig geantwortet",
+                    fr: "whisper-server n'a pas répondu à temps"
+                )
+            case .httpStatus(let code):
+                return L10n.t(
+                    en: "whisper-server HTTP error \(code)",
+                    de: "whisper-server HTTP-Fehler \(code)",
+                    fr: "Erreur HTTP whisper-server \(code)"
+                )
+            case .invalidResponse:
+                return L10n.t(
+                    en: "Invalid response from whisper-server",
+                    de: "Ungültige Antwort von whisper-server",
+                    fr: "Réponse invalide de whisper-server"
+                )
             }
         }
     }
@@ -850,7 +1001,7 @@ private actor WhisperServerManager {
             return try WhisperHTTPProtocol.parseInferenceResponse(data)
         } catch {
             // Reset unhealthy server so the next attempt can start cleanly (and caller falls back to whisper-cli).
-            stopRunningProcess(reason: "Fehler bei Anfrage")
+            stopRunningProcess(reason: L10n.t(en: "request error", de: "Fehler bei Anfrage", fr: "erreur de requête"))
             throw error
         }
     }
@@ -861,7 +1012,7 @@ private actor WhisperServerManager {
         vadModelPath: String?
     ) async throws -> UInt16 {
         guard VoiceInputService.isReadableNonEmptyFile(modelPath) else {
-            stopRunningProcess(reason: "Modell fehlt")
+            stopRunningProcess(reason: L10n.t(en: "model missing", de: "Modell fehlt", fr: "modèle manquant"))
             throw VoiceInputService.VoiceError.noModel
         }
 
@@ -912,7 +1063,12 @@ private actor WhisperServerManager {
             guard !Task.isCancelled, processBox.currentStopGeneration == startGeneration else {
                 throw CancellationError()
             }
-            stopRunningProcess(reason: attempt == 1 ? "Neustart" : "Port-Kollision Retry \(attempt)", bumpStopGeneration: false)
+            stopRunningProcess(
+                reason: attempt == 1
+                    ? L10n.t(en: "restart", de: "Neustart", fr: "redémarrage")
+                    : L10n.t(en: "port collision retry \(attempt)", de: "Port-Kollision Retry \(attempt)", fr: "collision de port, essai \(attempt)"),
+                bumpStopGeneration: false
+            )
 
             guard VoiceInputService.isReadableNonEmptyFile(modelPath) else {
                 throw VoiceInputService.VoiceError.noModel
@@ -959,7 +1115,7 @@ private actor WhisperServerManager {
             var exitedCode: Int32?
             while ContinuousClock.now < deadline {
                 if Task.isCancelled || processBox.currentStopGeneration != startGeneration {
-                    stopRunningProcess(reason: "Start abgebrochen", bumpStopGeneration: false)
+                    stopRunningProcess(reason: L10n.t(en: "startup cancelled", de: "Start abgebrochen", fr: "démarrage annulé"), bumpStopGeneration: false)
                     throw CancellationError()
                 }
                 if !process.isRunning {
@@ -973,17 +1129,28 @@ private actor WhisperServerManager {
                    let http = resp as? HTTPURLResponse,
                    http.statusCode == 200 {
                     if processBox.currentStopGeneration != startGeneration {
-                        stopRunningProcess(reason: "Start abgebrochen", bumpStopGeneration: false)
+                        stopRunningProcess(reason: L10n.t(en: "startup cancelled", de: "Start abgebrochen", fr: "démarrage annulé"), bumpStopGeneration: false)
                         throw CancellationError()
                     }
-                    DiagLog.write("whisper-server gestartet auf 127.0.0.1:\(port) (PID \(record.pid)) · Modell: \((modelPath as NSString).lastPathComponent)")
+                    DiagLog.write(L10n.t(
+                        en: "whisper-server started on 127.0.0.1:\(port) (PID \(record.pid)) · Model: \((modelPath as NSString).lastPathComponent)",
+                        de: "whisper-server gestartet auf 127.0.0.1:\(port) (PID \(record.pid)) · Modell: \((modelPath as NSString).lastPathComponent)",
+                        fr: "whisper-server démarré sur 127.0.0.1:\(port) (PID \(record.pid)) · Modèle : \((modelPath as NSString).lastPathComponent)"
+                    ))
                     return port
                 }
                 try? await Task.sleep(for: .milliseconds(150))
             }
 
             if let code = exitedCode {
-                stopRunningProcess(reason: "vorzeitig beendet (Code \(code))", bumpStopGeneration: false)
+                stopRunningProcess(
+                    reason: L10n.t(
+                        en: "exited early (code \(code))",
+                        de: "vorzeitig beendet (Code \(code))",
+                        fr: "arrêt prématuré (code \(code))"
+                    ),
+                    bumpStopGeneration: false
+                )
                 if processBox.currentStopGeneration != startGeneration {
                     throw CancellationError()
                 }
@@ -996,13 +1163,17 @@ private actor WhisperServerManager {
                     currentGeneration: processBox.currentStopGeneration,
                     modelReadable: VoiceInputService.isReadableNonEmptyFile(modelPath)
                 ) {
-                    DiagLog.write("whisper-server Startversuch \(attempt) auf Port \(port) fehlgeschlagen (Code \(code)) → neuer Port")
+                    DiagLog.write(L10n.t(
+                        en: "whisper-server startup attempt \(attempt) on port \(port) failed (code \(code)) → trying new port",
+                        de: "whisper-server Startversuch \(attempt) auf Port \(port) fehlgeschlagen (Code \(code)) → neuer Port",
+                        fr: "Tentative de démarrage \(attempt) de whisper-server sur le port \(port) échouée (code \(code)) → nouveau port"
+                    ))
                     continue
                 }
                 throw lastError
             }
 
-            stopRunningProcess(reason: "Start-Timeout", bumpStopGeneration: false)
+            stopRunningProcess(reason: L10n.t(en: "startup timeout", de: "Start-Timeout", fr: "délai de démarrage dépassé"), bumpStopGeneration: false)
             throw ServerError.startupTimeout
         }
         throw lastError
@@ -1013,7 +1184,14 @@ private actor WhisperServerManager {
         idleTask = Task { [weak self] in
             try? await Task.sleep(for: Self.idleTimeout)
             guard !Task.isCancelled, let self else { return }
-            await self.stopIfIdle(expectedToken: expectedToken, reason: "10 Min. Inaktivität (RAM freigegeben)")
+            await self.stopIfIdle(
+                expectedToken: expectedToken,
+                reason: L10n.t(
+                    en: "10 min idle (RAM freed)",
+                    de: "10 Min. Inaktivität (RAM freigegeben)",
+                    fr: "10 min d'inactivité (RAM libérée)"
+                )
+            )
         }
     }
 
@@ -1028,7 +1206,11 @@ private actor WhisperServerManager {
         activity.invalidateIdleTimers()
         let hadProcess = processBox.terminateIfRunning(bumpStopGeneration: bumpStopGeneration)
         if hadProcess {
-            DiagLog.write("whisper-server beendet (\(reason))")
+            DiagLog.write(L10n.t(
+                en: "whisper-server stopped (\(reason))",
+                de: "whisper-server beendet (\(reason))",
+                fr: "whisper-server arrêté (\(reason))"
+            ))
         }
         runningConfig = nil
     }

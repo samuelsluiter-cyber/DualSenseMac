@@ -14,25 +14,25 @@ public enum ControllerButton: String, Codable, CaseIterable, Identifiable, Senda
 
     public var displayName: String {
         switch self {
-        case .cross: return "✕ Kreuz"
-        case .circle: return "○ Kreis"
-        case .square: return "□ Quadrat"
-        case .triangle: return "△ Dreieck"
+        case .cross: return L10n.t(en: "✕ Cross", de: "✕ Kreuz", fr: "✕ Croix")
+        case .circle: return L10n.t(en: "○ Circle", de: "○ Kreis", fr: "○ Cercle")
+        case .square: return L10n.t(en: "□ Square", de: "□ Quadrat", fr: "□ Carré")
+        case .triangle: return L10n.t(en: "△ Triangle", de: "△ Dreieck", fr: "△ Triangle")
         case .l1: return "L1"
         case .r1: return "R1"
         case .l2: return "L2"
         case .r2: return "R2"
-        case .dpadUp: return "Steuerkreuz ↑"
-        case .dpadDown: return "Steuerkreuz ↓"
-        case .dpadLeft: return "Steuerkreuz ←"
-        case .dpadRight: return "Steuerkreuz →"
-        case .l3: return "L3 (Stick links drücken)"
-        case .r3: return "R3 (Stick rechts drücken)"
+        case .dpadUp: return L10n.t(en: "D-Pad ↑", de: "Steuerkreuz ↑", fr: "Croix dir. ↑")
+        case .dpadDown: return L10n.t(en: "D-Pad ↓", de: "Steuerkreuz ↓", fr: "Croix dir. ↓")
+        case .dpadLeft: return L10n.t(en: "D-Pad ←", de: "Steuerkreuz ←", fr: "Croix dir. ←")
+        case .dpadRight: return L10n.t(en: "D-Pad →", de: "Steuerkreuz →", fr: "Croix dir. →")
+        case .l3: return L10n.t(en: "L3 (Left Stick Click)", de: "L3 (Stick links drücken)", fr: "L3 (Clic stick gauche)")
+        case .r3: return L10n.t(en: "R3 (Right Stick Click)", de: "R3 (Stick rechts drücken)", fr: "R3 (Clic stick droit)")
         case .options: return "Options ≡"
         case .create: return "Create / Share"
-        case .ps: return "PS-Taste"
-        case .touchpadClick: return "Touchpad-Klick"
-        case .mute: return "Mikrofon-Taste (DualSense)"
+        case .ps: return L10n.t(en: "PS Button", de: "PS-Taste", fr: "Touche PS")
+        case .touchpadClick: return L10n.t(en: "Touchpad Click", de: "Touchpad-Klick", fr: "Clic pavé tactile")
+        case .mute: return L10n.t(en: "Mic Button (DualSense)", de: "Mikrofon-Taste (DualSense)", fr: "Touche micro (DualSense)")
         }
     }
 
@@ -67,28 +67,28 @@ public enum ControllerButton: String, Codable, CaseIterable, Identifiable, Senda
         }
     }
 
-    /// Spoken German label for VoiceOver and accessibility descriptions (avoids raw Unicode symbols).
+    /// Spoken label for VoiceOver and accessibility descriptions (avoids raw Unicode symbols).
     public var accessibilityName: String {
         switch self {
-        case .cross: return "Kreuz"
-        case .circle: return "Kreis"
-        case .square: return "Quadrat"
-        case .triangle: return "Dreieck"
+        case .cross: return L10n.t(en: "Cross", de: "Kreuz", fr: "Croix")
+        case .circle: return L10n.t(en: "Circle", de: "Kreis", fr: "Cercle")
+        case .square: return L10n.t(en: "Square", de: "Quadrat", fr: "Carré")
+        case .triangle: return L10n.t(en: "Triangle", de: "Dreieck", fr: "Triangle")
         case .l1: return "L1"
         case .r1: return "R1"
         case .l2: return "L2"
         case .r2: return "R2"
-        case .dpadUp: return "Steuerkreuz hoch"
-        case .dpadDown: return "Steuerkreuz runter"
-        case .dpadLeft: return "Steuerkreuz links"
-        case .dpadRight: return "Steuerkreuz rechts"
-        case .l3: return "L3, linker Stick"
-        case .r3: return "R3, rechter Stick"
+        case .dpadUp: return L10n.t(en: "D-Pad Up", de: "Steuerkreuz hoch", fr: "Croix directionnelle haut")
+        case .dpadDown: return L10n.t(en: "D-Pad Down", de: "Steuerkreuz runter", fr: "Croix directionnelle bas")
+        case .dpadLeft: return L10n.t(en: "D-Pad Left", de: "Steuerkreuz links", fr: "Croix directionnelle gauche")
+        case .dpadRight: return L10n.t(en: "D-Pad Right", de: "Steuerkreuz rechts", fr: "Croix directionnelle droite")
+        case .l3: return L10n.t(en: "L3, left stick", de: "L3, linker Stick", fr: "L3, stick gauche")
+        case .r3: return L10n.t(en: "R3, right stick", de: "R3, rechter Stick", fr: "R3, stick droit")
         case .options: return "Options"
         case .create: return "Create"
-        case .ps: return "PS-Taste"
-        case .touchpadClick: return "Touchpad-Klick"
-        case .mute: return "Mikrofon-Taste"
+        case .ps: return L10n.t(en: "PS Button", de: "PS-Taste", fr: "Touche PS")
+        case .touchpadClick: return L10n.t(en: "Touchpad Click", de: "Touchpad-Klick", fr: "Clic pavé tactile")
+        case .mute: return L10n.t(en: "Mic Button", de: "Mikrofon-Taste", fr: "Touche micro")
         }
     }
 }
@@ -144,19 +144,31 @@ public enum KeyCodes {
     public static let pageDown: UInt16 = 121
 
     /// Ordered list for pickers: (code, name)
-    public static let all: [(UInt16, String)] = [
-        (0, "A"), (11, "B"), (8, "C"), (2, "D"), (14, "E"), (3, "F"), (5, "G"), (4, "H"), (34, "I"),
-        (38, "J"), (40, "K"), (37, "L"), (46, "M"), (45, "N"), (31, "O"), (35, "P"), (12, "Q"), (15, "R"),
-        (1, "S"), (17, "T"), (32, "U"), (9, "V"), (13, "W"), (7, "X"), (16, "Z"), (6, "Y"),
-        (29, "0"), (18, "1"), (19, "2"), (20, "3"), (21, "4"), (23, "5"), (22, "6"), (26, "7"), (28, "8"), (25, "9"),
-        (33, "Ü"), (30, "+"), (41, "Ö"), (39, "Ä"), (43, ","), (47, "."), (44, "-"), (27, "ß"), (24, "´"),
-        (returnKey, "↩ Return"), (tab, "⇥ Tab"), (space, "␣ Leertaste"), (delete, "⌫ Löschen"),
-        (forwardDelete, "⌦ Entf"), (escape, "⎋ Esc"),
-        (leftArrow, "← Pfeil"), (rightArrow, "→ Pfeil"), (upArrow, "↑ Pfeil"), (downArrow, "↓ Pfeil"),
-        (home, "Pos1"), (end, "Ende"), (pageUp, "Bild ↑"), (pageDown, "Bild ↓"),
-        (122, "F1"), (120, "F2"), (99, "F3"), (118, "F4"), (96, "F5"), (97, "F6"),
-        (98, "F7"), (100, "F8"), (101, "F9"), (109, "F10"), (103, "F11"), (111, "F12")
-    ]
+    public static var all: [(UInt16, String)] {
+        [
+            (0, "A"), (11, "B"), (8, "C"), (2, "D"), (14, "E"), (3, "F"), (5, "G"), (4, "H"), (34, "I"),
+            (38, "J"), (40, "K"), (37, "L"), (46, "M"), (45, "N"), (31, "O"), (35, "P"), (12, "Q"), (15, "R"),
+            (1, "S"), (17, "T"), (32, "U"), (9, "V"), (13, "W"), (7, "X"), (16, "Z"), (6, "Y"),
+            (29, "0"), (18, "1"), (19, "2"), (20, "3"), (21, "4"), (23, "5"), (22, "6"), (26, "7"), (28, "8"), (25, "9"),
+            (33, "Ü"), (30, "+"), (41, "Ö"), (39, "Ä"), (43, ","), (47, "."), (44, "-"), (27, "ß"), (24, "´"),
+            (returnKey, L10n.t(en: "↩ Return", de: "↩ Return", fr: "↩ Entrée")),
+            (tab, "⇥ Tab"),
+            (space, L10n.t(en: "␣ Space", de: "␣ Leertaste", fr: "␣ Espace")),
+            (delete, L10n.t(en: "⌫ Delete", de: "⌫ Löschen", fr: "⌫ Suppr.")),
+            (forwardDelete, L10n.t(en: "⌦ Fwd Delete", de: "⌦ Entf", fr: "⌦ Suppr. avant")),
+            (escape, "⎋ Esc"),
+            (leftArrow, L10n.t(en: "← Arrow", de: "← Pfeil", fr: "← Flèche")),
+            (rightArrow, L10n.t(en: "→ Arrow", de: "→ Pfeil", fr: "→ Flèche")),
+            (upArrow, L10n.t(en: "↑ Arrow", de: "↑ Pfeil", fr: "↑ Flèche")),
+            (downArrow, L10n.t(en: "↓ Arrow", de: "↓ Pfeil", fr: "↓ Flèche")),
+            (home, L10n.t(en: "Home", de: "Pos1", fr: "Début")),
+            (end, L10n.t(en: "End", de: "Ende", fr: "Fin")),
+            (pageUp, L10n.t(en: "Page ↑", de: "Bild ↑", fr: "Page ↑")),
+            (pageDown, L10n.t(en: "Page ↓", de: "Bild ↓", fr: "Page ↓")),
+            (122, "F1"), (120, "F2"), (99, "F3"), (118, "F4"), (96, "F5"), (97, "F6"),
+            (98, "F7"), (100, "F8"), (101, "F9"), (109, "F10"), (103, "F11"), (111, "F12")
+        ]
+    }
 
     public static func name(for code: UInt16) -> String {
         all.first(where: { $0.0 == code })?.1 ?? "Key \(code)"
@@ -272,83 +284,86 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
 
     public var displayName: String {
         switch self {
-        case .none: return "– (keine)"
-        case .leftClick: return "Linksklick (halten = ziehen)"
-        case .rightClick: return "Rechtsklick"
-        case .middleClick: return "Mittelklick (Link in neuem Tab)"
-        case .doubleClick: return "Doppelklick"
-        case .precisionCursor: return "Präzisions-Cursor (analog)"
-        case .turboCursor: return "Turbo-Cursor (analog)"
-        case .analogScrollUp: return "Scrollen ↑ (analog, Druck = Tempo)"
-        case .analogScrollDown: return "Scrollen ↓ (analog, Druck = Tempo)"
-        case .keyCombo(let c): return "Tasten: \(c.displayString)"
+        case .none: return L10n.t(en: "– (none)", de: "– (keine)", fr: "– (aucune)")
+        case .leftClick: return L10n.t(en: "Left Click (hold = drag)", de: "Linksklick (halten = ziehen)", fr: "Clic gauche (maintenir = glisser)")
+        case .rightClick: return L10n.t(en: "Right Click", de: "Rechtsklick", fr: "Clic droit")
+        case .middleClick: return L10n.t(en: "Middle Click (open link in new tab)", de: "Mittelklick (Link in neuem Tab)", fr: "Clic central (lien dans un onglet)")
+        case .doubleClick: return L10n.t(en: "Double Click", de: "Doppelklick", fr: "Double clic")
+        case .precisionCursor: return L10n.t(en: "Precision Cursor (analog)", de: "Präzisions-Cursor (analog)", fr: "Curseur de précision (analogique)")
+        case .turboCursor: return L10n.t(en: "Turbo Cursor (analog)", de: "Turbo-Cursor (analog)", fr: "Curseur turbo (analogique)")
+        case .analogScrollUp: return L10n.t(en: "Scroll ↑ (analog, pressure = speed)", de: "Scrollen ↑ (analog, Druck = Tempo)", fr: "Défilement ↑ (analogique, pression = vitesse)")
+        case .analogScrollDown: return L10n.t(en: "Scroll ↓ (analog, pressure = speed)", de: "Scrollen ↓ (analog, Druck = Tempo)", fr: "Défilement ↓ (analogique, pression = vitesse)")
+        case .keyCombo(let c): return L10n.t(en: "Keys: \(c.displayString)", de: "Tasten: \(c.displayString)", fr: "Touches : \(c.displayString)")
         case .media(let m):
             switch m {
-            case .volumeUp: return "Lauter"
-            case .volumeDown: return "Leiser"
-            case .mute: return "Ton aus/an"
-            case .playPause: return "Play / Pause"
-            case .next: return "Nächster Titel"
-            case .previous: return "Vorheriger Titel"
-            case .brightnessUp: return "Heller"
-            case .brightnessDown: return "Dunkler"
+            case .volumeUp: return L10n.t(en: "Volume Up", de: "Lauter", fr: "Monter le volume")
+            case .volumeDown: return L10n.t(en: "Volume Down", de: "Leiser", fr: "Baisser le volume")
+            case .mute: return L10n.t(en: "Mute / Unmute", de: "Ton aus/an", fr: "Couper / activer le son")
+            case .playPause: return L10n.t(en: "Play / Pause", de: "Play / Pause", fr: "Lecture / Pause")
+            case .next: return L10n.t(en: "Next Track", de: "Nächster Titel", fr: "Piste suivante")
+            case .previous: return L10n.t(en: "Previous Track", de: "Vorheriger Titel", fr: "Piste précédente")
+            case .brightnessUp: return L10n.t(en: "Brightness Up", de: "Heller", fr: "Luminosité +")
+            case .brightnessDown: return L10n.t(en: "Brightness Down", de: "Dunkler", fr: "Luminosité −")
             }
-        case .appSwitcherNext: return "App-Umschalter → (⌘⇥)"
-        case .appSwitcherPrevious: return "App-Umschalter ← (⌘⇧⇥)"
+        case .appSwitcherNext: return L10n.t(en: "App Switcher → (⌘⇥)", de: "App-Umschalter → (⌘⇥)", fr: "Sélecteur d'apps → (⌘⇥)")
+        case .appSwitcherPrevious: return L10n.t(en: "App Switcher ← (⌘⇧⇥)", de: "App-Umschalter ← (⌘⇧⇥)", fr: "Sélecteur d'apps ← (⌘⇧⇥)")
         case .missionControl: return "Mission Control"
-        case .appExpose: return "App-Exposé (Fenster der App)"
-        case .showDesktop: return "Schreibtisch zeigen"
-        case .spaceLeft: return "Space nach links (⌃←)"
-        case .spaceRight: return "Space nach rechts (⌃→)"
+        case .appExpose: return L10n.t(en: "App Exposé (app windows)", de: "App-Exposé (Fenster der App)", fr: "Exposé d'app (fenêtres de l'app)")
+        case .showDesktop: return L10n.t(en: "Show Desktop", de: "Schreibtisch zeigen", fr: "Afficher le bureau")
+        case .spaceLeft: return L10n.t(en: "Space Left (⌃←)", de: "Space nach links (⌃←)", fr: "Bureau à gauche (⌃←)")
+        case .spaceRight: return L10n.t(en: "Space Right (⌃→)", de: "Space nach rechts (⌃→)", fr: "Bureau à droite (⌃→)")
         case .spotlight: return "Spotlight (⌘␣)"
-        case .notificationCenter: return "Mitteilungszentrale"
-        case .dictation: return "Apple-Diktat (fn fn)"
-        case .voiceInput: return "Spracheingabe (Whisper, lokal)"
-        case .screenshotTool: return "Bildschirmfoto-Werkzeug (⌘⇧5)"
-        case .lockScreen: return "Bildschirm sperren"
-        case .fullscreen: return "Vollbild an/aus (⌃⌘F)"
-        case .minimize: return "Fenster minimieren (⌘M)"
-        case .closeWindow: return "Fenster schließen (⌘W)"
-        case .quitApp: return "App beenden (⌘Q)"
-        case .browserBack: return "Zurück (⌘←)"
-        case .browserForward: return "Vorwärts (⌘→)"
-        case .tabNext: return "Nächster Tab (⌃⇥)"
-        case .tabPrevious: return "Vorheriger Tab (⌃⇧⇥)"
-        case .newTab: return "Neuer Tab (⌘T)"
-        case .closeTab: return "Tab schließen (⌘W)"
-        case .reopenTab: return "Tab wiederherstellen (⌘⇧T)"
-        case .reload: return "Neu laden (⌘R)"
-        case .addressBar: return "Adressleiste (⌘L)"
-        case .zoomIn: return "Zoom + (⌘+)"
-        case .zoomOut: return "Zoom − (⌘−)"
-        case .enter: return "Return ↩"
-        case .escape: return "Escape ⎋"
-        case .backspace: return "Löschen ⌫"
+        case .notificationCenter: return L10n.t(en: "Notification Center", de: "Mitteilungszentrale", fr: "Centre de notifications")
+        case .dictation: return L10n.t(en: "Apple Dictation (fn fn)", de: "Apple-Diktat (fn fn)", fr: "Dictée Apple (fn fn)")
+        case .voiceInput: return L10n.t(en: "Voice Input (Whisper, local)", de: "Spracheingabe (Whisper, lokal)", fr: "Dictée vocale (Whisper, local)")
+        case .screenshotTool: return L10n.t(en: "Screenshot Tool (⌘⇧5)", de: "Bildschirmfoto-Werkzeug (⌘⇧5)", fr: "Capture d'écran (⌘⇧5)")
+        case .lockScreen: return L10n.t(en: "Lock Screen", de: "Bildschirm sperren", fr: "Verrouiller l'écran")
+        case .fullscreen: return L10n.t(en: "Toggle Full Screen (⌃⌘F)", de: "Vollbild an/aus (⌃⌘F)", fr: "Plein écran (⌃⌘F)")
+        case .minimize: return L10n.t(en: "Minimize Window (⌘M)", de: "Fenster minimieren (⌘M)", fr: "Réduire la fenêtre (⌘M)")
+        case .closeWindow: return L10n.t(en: "Close Window (⌘W)", de: "Fenster schließen (⌘W)", fr: "Fermer la fenêtre (⌘W)")
+        case .quitApp: return L10n.t(en: "Quit App (⌘Q)", de: "App beenden (⌘Q)", fr: "Quitter l'app (⌘Q)")
+        case .browserBack: return L10n.t(en: "Back (⌘←)", de: "Zurück (⌘←)", fr: "Précédent (⌘←)")
+        case .browserForward: return L10n.t(en: "Forward (⌘→)", de: "Vorwärts (⌘→)", fr: "Suivant (⌘→)")
+        case .tabNext: return L10n.t(en: "Next Tab (⌃⇥)", de: "Nächster Tab (⌃⇥)", fr: "Onglet suivant (⌃⇥)")
+        case .tabPrevious: return L10n.t(en: "Previous Tab (⌃⇧⇥)", de: "Vorheriger Tab (⌃⇧⇥)", fr: "Onglet précédent (⌃⇧⇥)")
+        case .newTab: return L10n.t(en: "New Tab (⌘T)", de: "Neuer Tab (⌘T)", fr: "Nouvel onglet (⌘T)")
+        case .closeTab: return L10n.t(en: "Close Tab (⌘W)", de: "Tab schließen (⌘W)", fr: "Fermer l'onglet (⌘W)")
+        case .reopenTab: return L10n.t(en: "Reopen Closed Tab (⌘⇧T)", de: "Tab wiederherstellen (⌘⇧T)", fr: "Rouvrir l'onglet (⌘⇧T)")
+        case .reload: return L10n.t(en: "Reload (⌘R)", de: "Neu laden (⌘R)", fr: "Recharger (⌘R)")
+        case .addressBar: return L10n.t(en: "Address Bar (⌘L)", de: "Adressleiste (⌘L)", fr: "Barre d'adresse (⌘L)")
+        case .zoomIn: return L10n.t(en: "Zoom In (⌘+)", de: "Zoom + (⌘+)", fr: "Zoom + (⌘+)")
+        case .zoomOut: return L10n.t(en: "Zoom Out (⌘−)", de: "Zoom − (⌘−)", fr: "Zoom − (⌘−)")
+        case .enter: return L10n.t(en: "Return ↩", de: "Return ↩", fr: "Entrée ↩")
+        case .escape: return L10n.t(en: "Escape ⎋", de: "Escape ⎋", fr: "Échap ⎋")
+        case .backspace: return L10n.t(en: "Delete ⌫", de: "Löschen ⌫", fr: "Supprimer ⌫")
         case .tabKey: return "Tab ⇥"
-        case .arrowUp: return "Pfeil ↑"
-        case .arrowDown: return "Pfeil ↓"
-        case .arrowLeft: return "Pfeil ←"
-        case .arrowRight: return "Pfeil →"
-        case .pageUp: return "Bild ↑"
-        case .pageDown: return "Bild ↓"
-        case .copy: return "Kopieren (⌘C)"
-        case .paste: return "Einfügen (⌘V)"
-        case .cut: return "Ausschneiden (⌘X)"
-        case .undo: return "Widerrufen (⌘Z)"
-        case .selectAll: return "Alles auswählen (⌘A)"
-        case .onScreenKeyboard: return "Bildschirmtastatur"
-        case .quickMenu: return "Schnellmenü"
-        case .radialMenu: return "Radial-Menü (Stick wählt)"
-        case .gameHub: return "Spiele-Hub"
-        case .toggleGameMode: return "Spielmodus ⇄ Desktopmodus"
-        case .gameHome: return "Home: Spiel ⇄ Schreibtisch"
-        case .toggleDesktopControl: return "Mac-Steuerung an/aus"
-        case .cheatSheet: return "Belegung einblenden"
-        case .nextProfile: return "Nächstes Trigger-Profil"
+        case .arrowUp: return L10n.t(en: "Arrow ↑", de: "Pfeil ↑", fr: "Flèche ↑")
+        case .arrowDown: return L10n.t(en: "Arrow ↓", de: "Pfeil ↓", fr: "Flèche ↓")
+        case .arrowLeft: return L10n.t(en: "Arrow ←", de: "Pfeil ←", fr: "Flèche ←")
+        case .arrowRight: return L10n.t(en: "Arrow →", de: "Pfeil →", fr: "Flèche →")
+        case .pageUp: return L10n.t(en: "Page ↑", de: "Bild ↑", fr: "Page ↑")
+        case .pageDown: return L10n.t(en: "Page ↓", de: "Bild ↓", fr: "Page ↓")
+        case .copy: return L10n.t(en: "Copy (⌘C)", de: "Kopieren (⌘C)", fr: "Copier (⌘C)")
+        case .paste: return L10n.t(en: "Paste (⌘V)", de: "Einfügen (⌘V)", fr: "Coller (⌘V)")
+        case .cut: return L10n.t(en: "Cut (⌘X)", de: "Ausschneiden (⌘X)", fr: "Couper (⌘X)")
+        case .undo: return L10n.t(en: "Undo (⌘Z)", de: "Widerrufen (⌘Z)", fr: "Annuler (⌘Z)")
+        case .selectAll: return L10n.t(en: "Select All (⌘A)", de: "Alles auswählen (⌘A)", fr: "Tout sélectionner (⌘A)")
+        case .onScreenKeyboard: return L10n.t(en: "On-Screen Keyboard", de: "Bildschirmtastatur", fr: "Clavier virtuel")
+        case .quickMenu: return L10n.t(en: "Quick Menu", de: "Schnellmenü", fr: "Menu rapide")
+        case .radialMenu: return L10n.t(en: "Radial Menu (stick selects)", de: "Radial-Menü (Stick wählt)", fr: "Menu radial (sélection au stick)")
+        case .gameHub: return L10n.t(en: "Game Hub", de: "Spiele-Hub", fr: "Hub de jeux")
+        case .toggleGameMode: return L10n.t(en: "Game Mode ⇄ Desktop Mode", de: "Spielmodus ⇄ Desktopmodus", fr: "Mode jeu ⇄ Mode bureau")
+        case .gameHome: return L10n.t(en: "Home: Game ⇄ Desktop", de: "Home: Spiel ⇄ Schreibtisch", fr: "Accueil : Jeu ⇄ Bureau")
+        case .toggleDesktopControl: return L10n.t(en: "Mac Control On/Off", de: "Mac-Steuerung an/aus", fr: "Contrôle Mac activé/désactivé")
+        case .cheatSheet: return L10n.t(en: "Show Button Map", de: "Belegung einblenden", fr: "Afficher le raccourci")
+        case .nextProfile: return L10n.t(en: "Next Trigger Profile", de: "Nächstes Trigger-Profil", fr: "Profil de gâchettes suivant")
         case .openApp(let path):
-            return "App öffnen: \((path as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: ""))"
-        case .openURL(let url): return "URL öffnen: \(url)"
-        case .macro(_, let name): return "Makro: \(name)"
+            let app = (path as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "")
+            return L10n.t(en: "Open App: \(app)", de: "App öffnen: \(app)", fr: "Ouvrir l'app : \(app)")
+        case .openURL(let url):
+            return L10n.t(en: "Open URL: \(url)", de: "URL öffnen: \(url)", fr: "Ouvrir l'URL : \(url)")
+        case .macro(_, let name):
+            return L10n.t(en: "Macro: \(name)", de: "Makro: \(name)", fr: "Macro : \(name)")
         }
     }
 
@@ -356,32 +371,38 @@ public enum DesktopAction: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var shortLabel: String {
         switch self {
         case .none: return "–"
-        case .leftClick: return "Klick"
-        case .rightClick: return "Rechtsklick"
-        case .middleClick: return "Mittelklick"
-        case .precisionCursor: return "Präzision (analog)"
-        case .turboCursor: return "Turbo (analog)"
-        case .analogScrollUp: return "Scrollen ↑ (analog)"
-        case .analogScrollDown: return "Scrollen ↓ (analog)"
+        case .leftClick: return L10n.t(en: "Click", de: "Klick", fr: "Clic")
+        case .rightClick: return L10n.t(en: "Right Click", de: "Rechtsklick", fr: "Clic droit")
+        case .middleClick: return L10n.t(en: "Middle Click", de: "Mittelklick", fr: "Clic central")
+        case .precisionCursor: return L10n.t(en: "Precision (analog)", de: "Präzision (analog)", fr: "Précision (analog.)")
+        case .turboCursor: return L10n.t(en: "Turbo (analog)", de: "Turbo (analog)", fr: "Turbo (analog.)")
+        case .analogScrollUp: return L10n.t(en: "Scroll ↑ (analog)", de: "Scrollen ↑ (analog)", fr: "Défilement ↑ (analog.)")
+        case .analogScrollDown: return L10n.t(en: "Scroll ↓ (analog)", de: "Scrollen ↓ (analog)", fr: "Défilement ↓ (analog.)")
         case .appSwitcherNext: return "App →"
         case .appSwitcherPrevious: return "App ←"
-        case .onScreenKeyboard: return "Tastatur"
-        case .voiceInput: return "Spracheingabe"
-        case .dictation: return "Apple-Diktat"
-        case .quickMenu: return "Schnellmenü"
-        case .radialMenu: return "Radial-Menü"
-        case .toggleGameMode: return "Spielmodus"
-        case .gameHome: return "Home (Spiel ⇄ Mac)"
+        case .onScreenKeyboard: return L10n.t(en: "Keyboard", de: "Tastatur", fr: "Clavier")
+        case .voiceInput: return L10n.t(en: "Voice Input", de: "Spracheingabe", fr: "Dictée vocale")
+        case .dictation: return L10n.t(en: "Apple Dictation", de: "Apple-Diktat", fr: "Dictée Apple")
+        case .quickMenu: return L10n.t(en: "Quick Menu", de: "Schnellmenü", fr: "Menu rapide")
+        case .radialMenu: return L10n.t(en: "Radial Menu", de: "Radial-Menü", fr: "Menu radial")
+        case .toggleGameMode: return L10n.t(en: "Game Mode", de: "Spielmodus", fr: "Mode jeu")
+        case .gameHome: return L10n.t(en: "Home (Game ⇄ Mac)", de: "Home (Spiel ⇄ Mac)", fr: "Accueil (Jeu ⇄ Mac)")
         case .keyCombo(let combo): return combo.displayString
         case .openApp(let path):
             let app = (path as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "")
-            return app.isEmpty ? "App öffnen" : "App: \(app)"
+            return app.isEmpty
+                ? L10n.t(en: "Open App", de: "App öffnen", fr: "Ouvrir l'app")
+                : "App: \(app)"
         case .openURL(let url):
             let host = URL(string: url)?.host ?? url
-            return host.isEmpty ? "URL öffnen" : "URL: \(host)"
+            return host.isEmpty
+                ? L10n.t(en: "Open URL", de: "URL öffnen", fr: "Ouvrir l'URL")
+                : "URL: \(host)"
         case .macro(_, let name):
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? "Makro" : "Makro: \(trimmed)"
+            return trimmed.isEmpty
+                ? L10n.t(en: "Macro", de: "Makro", fr: "Macro")
+                : L10n.t(en: "Macro: \(trimmed)", de: "Makro: \(trimmed)", fr: "Macro : \(trimmed)")
         default:
             let name = displayName
             if let idx = name.firstIndex(of: "(") {
@@ -800,16 +821,18 @@ public enum RadialMenuMath {
     public static let defaultExitDeadzone: Double = 0.40
     public static let defaultAngularHysteresisDegrees: Double = 6.0
 
-    public static let directionLabels: [String] = [
-        "↑ Oben",
-        "↗ Oben rechts",
-        "→ Rechts",
-        "↘ Unten rechts",
-        "↓ Unten",
-        "↙ Unten links",
-        "← Links",
-        "↖ Oben links"
-    ]
+    public static var directionLabels: [String] {
+        [
+            L10n.t(en: "↑ Top", de: "↑ Oben", fr: "↑ Haut"),
+            L10n.t(en: "↗ Top Right", de: "↗ Oben rechts", fr: "↗ Haut droite"),
+            L10n.t(en: "→ Right", de: "→ Rechts", fr: "→ Droite"),
+            L10n.t(en: "↘ Bottom Right", de: "↘ Unten rechts", fr: "↘ Bas droite"),
+            L10n.t(en: "↓ Bottom", de: "↓ Unten", fr: "↓ Bas"),
+            L10n.t(en: "↙ Bottom Left", de: "↙ Unten links", fr: "↙ Bas gauche"),
+            L10n.t(en: "← Left", de: "← Links", fr: "← Gauche"),
+            L10n.t(en: "↖ Top Left", de: "↖ Oben links", fr: "↖ Haut gauche")
+        ]
+    }
 
     /// Selects the stick vector used by the radial menu, honoring `swapSticks`.
     public static func selectionStick(
@@ -1361,7 +1384,7 @@ public struct CheatSheetPresentation: Equatable, Sendable {
         let rows = effective.map { binding in
             let isLayerButton = binding.button == desktopLayerButton
             let holdText = isLayerButton
-                ? "2. Ebene (L1 + Taste)"
+                ? L10n.t(en: "2nd Layer (L1 + Button)", de: "2. Ebene (L1 + Taste)", fr: "2e couche (L1 + touche)")
                 : (binding.hold == .none ? "–" : binding.hold.shortLabel)
             let layerText = isLayerButton
                 ? "–"
@@ -1377,38 +1400,69 @@ public struct CheatSheetPresentation: Equatable, Sendable {
         }
 
         let sticksSummary = settings.swapSticks
-            ? "Rechts: Maus · Links: Scrollen"
-            : "Links: Maus · Rechts: Scrollen"
-        let touchpadSummary = "1 Finger: Maus · 2 Finger: Scrollen · 2-Finger-Klick: Rechtsklick"
-        let volumeStick = settings.swapSticks ? "linker Stick" : "rechter Stick"
-        let comboSummary = "Create + Options: Spielmodus ⇄ Desktop · L1 + \(volumeStick): Lautstärke"
+            ? L10n.t(en: "Right: Mouse · Left: Scroll", de: "Rechts: Maus · Links: Scrollen", fr: "Droite : Souris · Gauche : Défiler")
+            : L10n.t(en: "Left: Mouse · Right: Scroll", de: "Links: Maus · Rechts: Scrollen", fr: "Gauche : Souris · Droite : Défiler")
+        let touchpadSummary = L10n.t(
+            en: "1 Finger: Mouse · 2 Fingers: Scroll · 2-Finger Click: Right Click",
+            de: "1 Finger: Maus · 2 Finger: Scrollen · 2-Finger-Klick: Rechtsklick",
+            fr: "1 doigt : Souris · 2 doigts : Défiler · Clic 2 doigts : Clic droit"
+        )
+        let volumeStick = settings.swapSticks
+            ? L10n.t(en: "left stick", de: "linker Stick", fr: "stick gauche")
+            : L10n.t(en: "right stick", de: "rechter Stick", fr: "stick droit")
+        let comboSummary = L10n.t(
+            en: "Create + Options: Game ⇄ Desktop · L1 + \(volumeStick): Volume",
+            de: "Create + Options: Spielmodus ⇄ Desktop · L1 + \(volumeStick): Lautstärke",
+            fr: "Create + Options : Jeu ⇄ Bureau · L1 + \(volumeStick) : Volume"
+        )
 
         var hints: [String] = []
         let analogScrollButtons = effective
             .filter { $0.tap == .analogScrollUp || $0.tap == .analogScrollDown }
             .map(\.button.shortName)
         if !analogScrollButtons.isEmpty {
-            hints.append("\(analogScrollButtons.joined(separator: "/")): Druck = Scroll-Tempo")
+            let joined = analogScrollButtons.joined(separator: "/")
+            hints.append(L10n.t(
+                en: "\(joined): Pressure = Scroll Speed",
+                de: "\(joined): Druck = Scroll-Tempo",
+                fr: "\(joined) : Pression = Vitesse de défilement"
+            ))
             if settings.triggerChordEnter && analogScrollButtons.count == 2 {
-                hints.append("L2 + R2 zusammen: Enter")
+                hints.append(L10n.t(
+                    en: "L2 + R2 together: Enter",
+                    de: "L2 + R2 zusammen: Enter",
+                    fr: "L2 + R2 ensemble : Entrée"
+                ))
             }
         }
         let voiceButtons = effective
             .filter { $0.tap == .voiceInput || $0.hold == .voiceInput || $0.layer == .voiceInput }
             .map(\.button.shortName)
         if !voiceButtons.isEmpty {
-            hints.append("Spracheingabe (\(voiceButtons.joined(separator: " / "))): halten = Push-to-Talk, tippen = Start/Stopp")
+            let joined = voiceButtons.joined(separator: " / ")
+            hints.append(L10n.t(
+                en: "Voice Input (\(joined)): hold = Push-to-Talk, tap = Start/Stop",
+                de: "Spracheingabe (\(joined)): halten = Push-to-Talk, tippen = Start/Stopp",
+                fr: "Dictée vocale (\(joined)) : maintenir = Push-to-Talk, toucher = Démarrer/Arrêter"
+            ))
         }
         let radialButtons = effective
             .filter { $0.tap == .radialMenu || $0.hold == .radialMenu || $0.layer == .radialMenu }
             .map(\.button.shortName)
         if !radialButtons.isEmpty {
-            hints.append("Radial-Menü (\(radialButtons.joined(separator: " / "))): \(volumeStick) zeigt, ✕ / R3 führt aus (○ Abbruch)")
+            let joined = radialButtons.joined(separator: " / ")
+            hints.append(L10n.t(
+                en: "Radial Menu (\(joined)): \(volumeStick) selects, ✕ / R3 runs (○ cancel)",
+                de: "Radial-Menü (\(joined)): \(volumeStick) zeigt, ✕ / R3 führt aus (○ Abbruch)",
+                fr: "Menu radial (\(joined)) : \(volumeStick) sélectionne, ✕ / R3 exécute (○ annuler)"
+            ))
         }
 
         return CheatSheetPresentation(
-            title: "Controller-Belegung",
-            profileBadge: profileDisplayName.map { "App-Profil: \($0)" } ?? "Profil: Global",
+            title: L10n.t(en: "Controller Button Map", de: "Controller-Belegung", fr: "Attribution des touches"),
+            profileBadge: profileDisplayName.map {
+                L10n.t(en: "App Profile: \($0)", de: "App-Profil: \($0)", fr: "Profil d'app : \($0)")
+            } ?? L10n.t(en: "Profile: Global", de: "Profil: Global", fr: "Profil : Global"),
             hasActiveAppProfile: profileDisplayName != nil,
             rows: rows,
             sticksSummary: sticksSummary,

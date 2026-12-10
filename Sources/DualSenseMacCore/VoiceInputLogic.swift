@@ -318,7 +318,19 @@ public enum VoiceTranscriptFilter {
         "subtitling",
         "please subscribe",
         "subscribe to my channel",
-        "like and subscribe"
+        "like and subscribe",
+        // French
+        "merci",
+        "merci beaucoup",
+        "merci d'avoir regardé",
+        "merci de votre attention",
+        "sous-titres",
+        "sous-titrage",
+        "musique",
+        "applaudissements",
+        "au revoir",
+        "à bientôt",
+        "abonnez-vous"
     ]
 
     /// Boilerplate substrings that Whisper emits from German/English broadcast & YouTube subtitle corpora.

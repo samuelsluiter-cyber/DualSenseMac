@@ -12,13 +12,13 @@ enum DesktopActionMenuHelper {
         let p = DesktopAction.presets
         func pick(_ filter: (DesktopAction) -> Bool) -> [DesktopAction] { p.filter(filter) }
         return [
-            ("Maus", [.none, .leftClick, .rightClick, .middleClick, .doubleClick, .analogScrollUp, .analogScrollDown, .precisionCursor, .turboCursor]),
-            ("System", [.appSwitcherNext, .appSwitcherPrevious, .missionControl, .appExpose, .showDesktop, .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .voiceInput, .dictation, .screenshotTool, .lockScreen, .fullscreen, .minimize, .closeWindow, .quitApp]),
-            ("Browser", [.browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab, .reload, .addressBar, .zoomIn, .zoomOut]),
-            ("Tasten", [.enter, .escape, .backspace, .tabKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll]),
-            ("Medien", pick { if case .media = $0 { return true } else { return false } }),
+            (L10n.t(en: "Mouse", de: "Maus", fr: "Souris"), [.none, .leftClick, .rightClick, .middleClick, .doubleClick, .analogScrollUp, .analogScrollDown, .precisionCursor, .turboCursor]),
+            (L10n.t(en: "System", de: "System", fr: "Système"), [.appSwitcherNext, .appSwitcherPrevious, .missionControl, .appExpose, .showDesktop, .spaceLeft, .spaceRight, .spotlight, .notificationCenter, .voiceInput, .dictation, .screenshotTool, .lockScreen, .fullscreen, .minimize, .closeWindow, .quitApp]),
+            (L10n.t(en: "Browser", de: "Browser", fr: "Navigateur"), [.browserBack, .browserForward, .tabNext, .tabPrevious, .newTab, .closeTab, .reopenTab, .reload, .addressBar, .zoomIn, .zoomOut]),
+            (L10n.t(en: "Keys", de: "Tasten", fr: "Touches"), [.enter, .escape, .backspace, .tabKey, .arrowUp, .arrowDown, .arrowLeft, .arrowRight, .pageUp, .pageDown, .copy, .paste, .cut, .undo, .selectAll]),
+            (L10n.t(en: "Media", de: "Medien", fr: "Médias"), pick { if case .media = $0 { return true } else { return false } }),
             ("DualSenseMac", [.onScreenKeyboard, .quickMenu, .radialMenu, .gameHub, .toggleGameMode, .gameHome, .toggleDesktopControl, .cheatSheet, .nextProfile]),
-            ("Makros", macros.map { DesktopAction.macro(id: $0.id, name: $0.name) })
+            (L10n.t(en: "Macros", de: "Makros", fr: "Macros"), macros.map { DesktopAction.macro(id: $0.id, name: $0.name) })
         ].filter { !$0.1.isEmpty }
     }
 
@@ -48,62 +48,66 @@ struct MouseScrollPageView: View {
 
             Section {
                 SettingsSliderRow(
-                    title: "Cursor-Tempo",
+                    title: L10n.t(en: "Cursor Speed", de: "Cursor-Tempo", fr: "Vitesse du curseur"),
                     value: bind(\.cursorSpeed),
                     range: 400...4000,
                     format: { "\(Int($0)) pt/s" }
                 )
                 SettingsSliderRow(
-                    title: "Feinfühligkeit (Kurve)",
+                    title: L10n.t(en: "Precision Curve", de: "Feinfühligkeit (Kurve)", fr: "Courbe de sensibilité"),
                     value: bind(\.curveExponent),
                     range: 1...3.5,
                     format: { String(format: "%.1f×", $0) }
                 )
                 SettingsSliderRow(
-                    title: "Totzone",
+                    title: L10n.t(en: "Deadzone", de: "Totzone", fr: "Zone morte"),
                     value: bind(\.deadzone),
                     range: 0.03...0.35,
                     format: { "\(Int($0 * 100)) %" }
                 )
                 SettingsSliderRow(
-                    title: "Rand-Beschleunigung",
+                    title: L10n.t(en: "Edge Acceleration", de: "Rand-Beschleunigung", fr: "Accélération en bordure"),
                     value: bind(\.rimAcceleration),
                     range: 0...1.5,
                     format: { "+\(Int($0 * 100)) %" }
                 )
                 SettingsSliderRow(
-                    title: "Präzisions-Cursor (voll)",
+                    title: L10n.t(en: "Precision Cursor (Full)", de: "Präzisions-Cursor (voll)", fr: "Curseur de précision (max)"),
                     value: bind(\.precisionFactor),
                     range: 0.08...0.8,
                     format: { "\(Int($0 * 100)) %" }
                 )
                 SettingsSliderRow(
-                    title: "Turbo-Cursor (voll)",
+                    title: L10n.t(en: "Turbo Cursor (Full)", de: "Turbo-Cursor (voll)", fr: "Curseur turbo (max)"),
                     value: bind(\.turboFactor),
                     range: 1.2...5,
                     format: { String(format: "%.1f×", $0) }
                 )
             } header: {
-                Text("Maus & Cursor")
+                Text(L10n.t(en: "Mouse & Cursor", de: "Maus & Cursor", fr: "Souris et curseur"))
             } footer: {
-                FormFooterText("Linker Stick steuert den Cursor, wenn „Sticks tauschen“ aus ist. Rand-Beschleunigung greift sanft bei vollem Anschlag.")
+                FormFooterText(L10n.t(
+                    en: "Left stick moves the cursor when \"Swap Sticks\" is off. Edge acceleration kicks in smoothly at full deflection.",
+                    de: "Linker Stick steuert den Cursor, wenn „Sticks tauschen“ aus ist. Rand-Beschleunigung greift sanft bei vollem Anschlag.",
+                    fr: "Le stick gauche déplace le curseur lorsque « Inverser les sticks » est désactivé. L'accélération en bordure s'active en douceur à pleine inclinaison."
+                ))
             }
 
             Section {
                 SettingsSliderRow(
-                    title: "Scroll-Tempo",
+                    title: L10n.t(en: "Scroll Speed", de: "Scroll-Tempo", fr: "Vitesse de défilement"),
                     value: bind(\.scrollSpeed),
                     range: 60...2500,
                     format: { "\(Int($0)) px/s" }
                 )
                 SettingsSliderRow(
-                    title: "Scroll-Feinfühligkeit (Kurve)",
+                    title: L10n.t(en: "Scroll Curve", de: "Scroll-Feinfühligkeit (Kurve)", fr: "Courbe de défilement"),
                     value: bind(\.scrollCurve),
                     range: 1...4,
                     format: { String(format: "%.1f×", $0) }
                 )
                 SettingsSliderRow(
-                    title: "Trigger-Scrollen (L2/R2 voll gedrückt)",
+                    title: L10n.t(en: "Trigger Scrolling (L2/R2 Fully Pressed)", de: "Trigger-Scrollen (L2/R2 voll gedrückt)", fr: "Défilement par gâchettes (L2/R2 à fond)"),
                     value: bind(\.triggerScrollSpeed),
                     range: 100...2000,
                     format: { "\(Int($0)) px/s" }
@@ -113,35 +117,43 @@ struct MouseScrollPageView: View {
                         ButtonGlyph(button: .l2)
                         Text("+")
                         ButtonGlyph(button: .r2)
-                        Text("gleichzeitig = Enter")
+                        Text(L10n.t(en: "together = Return", de: "gleichzeitig = Enter", fr: "ensemble = Entrée"))
                     }
                 }
                 SettingsSliderRow(
-                    title: "Touchpad-Empfindlichkeit",
+                    title: L10n.t(en: "Touchpad Sensitivity", de: "Touchpad-Empfindlichkeit", fr: "Sensibilité du pavé tactile"),
                     value: bind(\.touchpadSensitivity),
                     range: 0.3...3,
                     format: { String(format: "%.1f×", $0) }
                 )
-                Toggle("Scrollen ↕ umkehren", isOn: bind(\.invertScrollY))
-                Toggle("Scrollen ↔ umkehren", isOn: bind(\.invertScrollX))
+                Toggle(L10n.t(en: "Invert Vertical Scrolling ↕", de: "Scrollen ↕ umkehren", fr: "Inverser le défilement ↕"), isOn: bind(\.invertScrollY))
+                Toggle(L10n.t(en: "Invert Horizontal Scrolling ↔", de: "Scrollen ↔ umkehren", fr: "Inverser le défilement ↔"), isOn: bind(\.invertScrollX))
             } header: {
-                Text("Scrollen & Touchpad")
+                Text(L10n.t(en: "Scrolling & Touchpad", de: "Scrollen & Touchpad", fr: "Défilement et pavé tactile"))
             } footer: {
-                FormFooterText("Touchpad: 1 Finger bewegt den Cursor, 2 Finger scrollen, Klick mit 2 Fingern löst einen Rechtsklick aus.")
+                FormFooterText(L10n.t(
+                    en: "Touchpad: 1 finger moves the cursor, 2 fingers scroll, and a 2-finger click triggers a right-click.",
+                    de: "Touchpad: 1 Finger bewegt den Cursor, 2 Finger scrollen, Klick mit 2 Fingern löst einen Rechtsklick aus.",
+                    fr: "Pavé tactile : 1 doigt déplace le curseur, 2 doigts font défiler, un clic à 2 doigts effectue un clic droit."
+                ))
             }
 
             Section {
-                Toggle("Sticks tauschen (rechts = Maus, links = Scrollen)", isOn: bind(\.swapSticks))
+                Toggle(L10n.t(en: "Swap Sticks (Right = Mouse, Left = Scroll)", de: "Sticks tauschen (rechts = Maus, links = Scrollen)", fr: "Inverser les sticks (droit = souris, gauche = défilement)"), isOn: bind(\.swapSticks))
                 SettingsSliderRow(
-                    title: "Halten-Schwelle",
+                    title: L10n.t(en: "Hold Threshold", de: "Halten-Schwelle", fr: "Seuil d'appui long"),
                     value: bind(\.holdThreshold),
                     range: 0.25...1.0,
                     format: { String(format: "%.2f s", $0) }
                 )
             } header: {
-                Text("Bedienung")
+                Text(L10n.t(en: "Controls", de: "Bedienung", fr: "Commandes"))
             } footer: {
-                FormFooterText("Ab dieser Dauer gilt ein langer Tastendruck als „Halten“-Aktion (z. B. Radial-Menü oder Spielmodus).")
+                FormFooterText(L10n.t(
+                    en: "Pressing a button longer than this triggers its Hold action (e.g., Radial Menu or Game Mode).",
+                    de: "Ab dieser Dauer gilt ein langer Tastendruck als „Halten“-Aktion (z. B. Radial-Menü oder Spielmodus).",
+                    fr: "Au-delà de cette durée, un appui déclenche l'action « Maintenir » (ex. : menu radial ou mode jeu)."
+                ))
             }
         }
         .formStyle(.grouped)
@@ -186,7 +198,7 @@ struct KeyMappingPageView: View {
             Button {
                 engine.perform(.cheatSheet)
             } label: {
-                Label("Belegung-Overlay", systemImage: "list.bullet.rectangle")
+                Label(L10n.t(en: "Bindings Overlay", de: "Belegung-Overlay", fr: "Aperçu des commandes"), systemImage: "list.bullet.rectangle")
             }
             .controlSize(.small)
         } content: {
@@ -227,19 +239,23 @@ struct KeyMappingPageView: View {
 
     private var mappingSection: some View {
         SettingsGroup(
-            header: "Globale Tastenbelegung · L1 gedrückt halten = zweite Ebene",
-            footer: "Sticks: links = Maus, rechts = Scrollen · L2/R2 = analog scrollen (Druck = Tempo) · L1 + rechter Stick = Lautstärke · Touchpad: 1 Finger Maus, 2 Finger Scrollen, Klick mit 2 Fingern = Rechtsklick · Steuerkreuz ←/→ hält ⌘ für den App-Umschalter, ✕ bestätigt.",
+            header: L10n.t(en: "Global Button Mapping · Hold L1 = Second Layer", de: "Globale Tastenbelegung · L1 gedrückt halten = zweite Ebene", fr: "Attribution globale · Maintenir L1 = seconde couche"),
+            footer: L10n.t(
+                en: "Sticks: left = mouse, right = scroll · L2/R2 = analog scroll (pressure = speed) · L1 + right stick = volume · Touchpad: 1 finger mouse, 2 fingers scroll, 2-finger click = right-click · D-Pad ←/→ holds ⌘ for App Switcher, ✕ confirms.",
+                de: "Sticks: links = Maus, rechts = Scrollen · L2/R2 = analog scrollen (Druck = Tempo) · L1 + rechter Stick = Lautstärke · Touchpad: 1 Finger Maus, 2 Finger Scrollen, Klick mit 2 Fingern = Rechtsklick · Steuerkreuz ←/→ hält ⌘ für den App-Umschalter, ✕ bestätigt.",
+                fr: "Sticks : gauche = souris, droit = défilement · L2/R2 = défilement analogique (pression = vitesse) · L1 + stick droit = volume · Pavé tactile : 1 doigt souris, 2 doigts défilement, clic à 2 doigts = clic droit · Croix ←/→ maintient ⌘ pour le sélecteur d'apps, ✕ confirme."
+            ),
             contentPadding: 14
         ) {
-            Button("Standard wiederherstellen") { engine.resetBindings() }
+            Button(L10n.t(en: "Restore Defaults", de: "Standard wiederherstellen", fr: "Rétablir par défaut")) { engine.resetBindings() }
                 .controlSize(.small)
         } content: {
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
                 GridRow {
-                    Text("Taste")
-                    Text("Drücken")
-                    Text("Halten")
-                    Text("L1 + Taste")
+                    Text(L10n.t(en: "Button", de: "Taste", fr: "Bouton"))
+                    Text(L10n.t(en: "Press", de: "Drücken", fr: "Appui"))
+                    Text(L10n.t(en: "Hold", de: "Halten", fr: "Maintien"))
+                    Text(L10n.t(en: "L1 + Button", de: "L1 + Taste", fr: "L1 + bouton"))
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -253,7 +269,7 @@ struct KeyMappingPageView: View {
                             .frame(minWidth: 122, maxWidth: 152, alignment: .leading)
                         actionPicker(binding.button, slot: .tap, current: binding.tap)
                         if binding.button == desktopLayerButton {
-                            Text("Ebenen-Taste")
+                            Text(L10n.t(en: "Layer Button", de: "Ebenen-Taste", fr: "Touche de couche"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -286,12 +302,12 @@ struct KeyMappingPageView: View {
                 }
             }
             Divider()
-            Button("Eigene Tastenkombination…") {
+            Button(L10n.t(en: "Custom Key Shortcut…", de: "Eigene Tastenkombination…", fr: "Raccourci clavier personnalisé…")) {
                 var start = KeyCombo(0, command: true)
                 if case .keyCombo(let c) = current { start = c }
                 editingCombo = EditingCombo(profileID: profileID, button: button, slot: slot, combo: start)
             }
-            Button("App öffnen…") { pickApp(for: button, slot: slot, profileID: profileID) }
+            Button(L10n.t(en: "Open App…", de: "App öffnen…", fr: "Ouvrir une app…")) { pickApp(for: button, slot: slot, profileID: profileID) }
         } label: {
             Text(current == .none ? "–" : current.displayName)
                 .lineLimit(1)
@@ -337,18 +353,24 @@ struct KeyMappingPageView: View {
 
     private var appProfilesSection: some View {
         SettingsGroup(
-            header: "App-Profile (Tasten)",
-            footer: "Eigene Tastenbelegungen für einzelne Apps. Alle nicht angepassten Tasten nutzen weiterhin deine globale Belegung.",
+            header: L10n.t(en: "App Profiles (Buttons)", de: "App-Profile (Tasten)", fr: "Profils d'apps (boutons)"),
+            footer: L10n.t(
+                en: "Custom button mappings for individual apps. Any unchanged buttons continue using your global mapping.",
+                de: "Eigene Tastenbelegungen für einzelne Apps. Alle nicht angepassten Tasten nutzen weiterhin deine globale Belegung.",
+                fr: "Attributions personnalisées par app. Les boutons non modifiés conservent votre attribution globale."
+            ),
             contentPadding: 14
         ) {
             HStack(spacing: 6) {
-                Menu("Vorlage") {
+                Menu(L10n.t(en: "Template", de: "Vorlage", fr: "Modèle")) {
                     if installedTemplates.isEmpty {
-                        Text("Keine passenden Apps installiert (Spotify, VLC, IINA)")
+                        Text(L10n.t(en: "No matching apps installed (Spotify, VLC, IINA)", de: "Keine passenden Apps installiert (Spotify, VLC, IINA)", fr: "Aucune app compatible installée (Spotify, VLC, IINA)"))
                     } else {
                         ForEach(installedTemplates, id: \.bundleID) { template in
                             let exists = engine.settings.appProfile(for: template.bundleID) != nil
-                            Button(exists ? "\(template.appName) (bereits vorhanden)" : template.appName) {
+                            Button(exists
+                                   ? L10n.t(en: "\(template.appName) (already added)", de: "\(template.appName) (bereits vorhanden)", fr: "\(template.appName) (déjà ajouté)")
+                                   : template.appName) {
                                 addProfileTemplate(template)
                             }
                             .disabled(exists)
@@ -361,25 +383,25 @@ struct KeyMappingPageView: View {
                 Button {
                     addProfileForCurrentApp()
                 } label: {
-                    Label("Aktuelle App", systemImage: "macwindow.badge.plus")
+                    Label(L10n.t(en: "Current App", de: "Aktuelle App", fr: "App active"), systemImage: "macwindow.badge.plus")
                 }
                 .controlSize(.small)
                 .disabled(engine.frontmostBundleID.isEmpty)
                 .help(engine.frontmostName.isEmpty
-                      ? "Wechsle kurz zu einer App, um ein Profil für sie anzulegen"
-                      : "Profil für \(engine.frontmostName) anlegen")
+                      ? L10n.t(en: "Switch to an app first to create a profile for it", de: "Wechsle kurz zu einer App, um ein Profil für sie anzulegen", fr: "Basculez brièvement vers une app pour lui créer un profil")
+                      : L10n.t(en: "Create profile for \(engine.frontmostName)", de: "Profil für \(engine.frontmostName) anlegen", fr: "Créer un profil pour \(engine.frontmostName)"))
 
                 Button {
                     pickAppForProfile()
                 } label: {
-                    Label("Hinzufügen…", systemImage: "plus")
+                    Label(L10n.t(en: "Add…", de: "Hinzufügen…", fr: "Ajouter…"), systemImage: "plus")
                 }
                 .controlSize(.small)
             }
         } content: {
             VStack(alignment: .leading, spacing: 10) {
                 if engine.settings.appProfiles.isEmpty {
-                    Text("Noch keine App-Profile angelegt.")
+                    Text(L10n.t(en: "No app profiles created yet.", de: "Noch keine App-Profile angelegt.", fr: "Aucun profil d'app créé pour le moment."))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -393,15 +415,19 @@ struct KeyMappingPageView: View {
                 HStack(spacing: 10) {
                     IconTile(systemName: NavigationRoute.gameMode.symbolName, color: PS.routeColor(for: .gameMode), size: 22, cornerRadius: 6)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Controller-Profile (Trigger, Licht, Haptik)")
+                        Text(L10n.t(en: "Controller Profiles (Triggers, Light, Haptics)", de: "Controller-Profile (Trigger, Licht, Haptik)", fr: "Profils manette (gâchettes, lumière, haptique)"))
                             .font(.callout.weight(.medium))
-                        Text("Adaptive Trigger, Lightbar und Audio-Haptik pro Spiel verwaltest du unter Spielmodus.")
+                        Text(L10n.t(
+                            en: "Manage per-game adaptive triggers, lightbar, and audio haptics under Game Mode.",
+                            de: "Adaptive Trigger, Lightbar und Audio-Haptik pro Spiel verwaltest du unter Spielmodus.",
+                            fr: "Gérez les gâchettes adaptatives, la barre lumineuse et l'haptique audio par jeu dans Mode jeu."
+                        ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    Button("Öffnen") {
+                    Button(L10n.t(en: "Open", de: "Öffnen", fr: "Ouvrir")) {
                         navigateToRoute(.gameMode)
                     }
                     .controlSize(.small)
@@ -417,9 +443,9 @@ struct KeyMappingPageView: View {
         let appURL = appURLCache[profile.bundleID]
         let overrideText: String = {
             switch profile.overrides.count {
-            case 0: return "wie global"
-            case 1: return "1 Taste angepasst"
-            default: return "\(profile.overrides.count) Tasten angepasst"
+            case 0: return L10n.t(en: "same as global", de: "wie global", fr: "comme global")
+            case 1: return L10n.t(en: "1 button customized", de: "1 Taste angepasst", fr: "1 bouton personnalisé")
+            default: return L10n.t(en: "\(profile.overrides.count) buttons customized", de: "\(profile.overrides.count) Tasten angepasst", fr: "\(profile.overrides.count) boutons personnalisés")
             }
         }()
 
@@ -449,17 +475,17 @@ struct KeyMappingPageView: View {
                     .font(.caption)
                     .foregroundStyle(profile.overrides.isEmpty ? Color.secondary : PS.adaptiveBlue(for: colorScheme))
                 if appURL == nil {
-                    StatusPill(text: "nicht installiert", tint: .orange)
+                    StatusPill(text: L10n.t(en: "Not Installed", de: "nicht installiert", fr: "Non installée"), tint: .orange)
                 }
                 if isActive {
-                    StatusPill(text: "Aktiv", tint: .green)
+                    StatusPill(text: L10n.t(en: "Active", de: "Aktiv", fr: "Actif"), tint: .green)
                 }
                 Spacer()
                 Button(role: .destructive) {
                     if expandedAppProfile == profile.id { expandedAppProfile = nil }
                     engine.update { $0.appProfiles.removeAll { $0.id == profile.id } }
                 } label: {
-                    Label("Löschen", systemImage: "trash")
+                    Label(L10n.t(en: "Delete", de: "Löschen", fr: "Supprimer"), systemImage: "trash")
                 }
                 .controlSize(.small)
             }
@@ -473,10 +499,10 @@ struct KeyMappingPageView: View {
     private func appProfileEditor(_ profile: AppBindingProfile) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Wähle bei einer Taste eine Aktion, um sie für diese App zu überschreiben.")
+                Text(L10n.t(en: "Pick an action for any button to override it for this app.", de: "Wähle bei einer Taste eine Aktion, um sie für diese App zu überschreiben.", fr: "Choisissez une action pour un bouton afin de la remplacer dans cette app."))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Alle zurücksetzen") {
+                Button(L10n.t(en: "Reset All", de: "Alle zurücksetzen", fr: "Tout réinitialiser")) {
                     editAppProfile(profile.id) { $0.overrides.removeAll() }
                 }
                 .controlSize(.small)
@@ -484,11 +510,11 @@ struct KeyMappingPageView: View {
             }
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                 GridRow {
-                    Text("Taste")
-                    Text("Status")
-                    Text("Drücken")
-                    Text("Halten")
-                    Text("L1 + Taste")
+                    Text(L10n.t(en: "Button", de: "Taste", fr: "Bouton"))
+                    Text(L10n.t(en: "Status", de: "Status", fr: "État"))
+                    Text(L10n.t(en: "Press", de: "Drücken", fr: "Appui"))
+                    Text(L10n.t(en: "Hold", de: "Halten", fr: "Maintien"))
+                    Text(L10n.t(en: "L1 + Button", de: "L1 + Taste", fr: "L1 + bouton"))
                 }
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
 
@@ -503,16 +529,16 @@ struct KeyMappingPageView: View {
                             .frame(minWidth: 52, alignment: .leading)
                         HStack(spacing: 4) {
                             if isOverridden {
-                                StatusPill(text: "Eigene", tint: PS.blue)
+                                StatusPill(text: L10n.t(en: "Custom", de: "Eigene", fr: "Perso"), tint: PS.blue)
                                 Button {
                                     editAppProfile(profile.id) { $0.removeOverride(for: button) }
                                 } label: {
                                     Image(systemName: "arrow.uturn.backward.circle.fill")
                                 }
                                 .buttonStyle(.borderless)
-                                .help("Auf globale Belegung zurücksetzen")
+                                .help(L10n.t(en: "Reset to global binding", de: "Auf globale Belegung zurücksetzen", fr: "Rétablir l'attribution globale"))
                             } else {
-                                Text("global")
+                                Text(L10n.t(en: "global", de: "global", fr: "global"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -520,7 +546,7 @@ struct KeyMappingPageView: View {
                         .frame(width: 78, alignment: .leading)
                         actionPicker(button, slot: .tap, current: effective.tap, profileID: profile.id, dimmed: !isOverridden)
                         if button == desktopLayerButton {
-                            Text("Ebenen-Taste").font(.caption).foregroundStyle(.secondary)
+                            Text(L10n.t(en: "Layer Button", de: "Ebenen-Taste", fr: "Touche de couche")).font(.caption).foregroundStyle(.secondary)
                             Text("–").foregroundStyle(.secondary)
                         } else {
                             actionPicker(button, slot: .hold, current: effective.hold, profileID: profile.id, dimmed: !isOverridden)
@@ -612,7 +638,7 @@ struct QuickAccessPageView: View {
             Button {
                 navigateToRoute(.keyMapping)
             } label: {
-                Label("Belegung anpassen", systemImage: "square.grid.2x2")
+                Label(L10n.t(en: "Edit Bindings", de: "Belegung anpassen", fr: "Modifier les boutons"), systemImage: "square.grid.2x2")
             }
             .controlSize(.small)
         } content: {
@@ -642,14 +668,20 @@ struct QuickAccessPageView: View {
     // MARK: Launcher Overview with Dynamic ButtonGlyphs
 
     private var launcherShortcutsSection: some View {
-        let radialStick = engine.settings.swapSticks ? "linker Stick" : "rechter Stick"
+        let radialStick = engine.settings.swapSticks
+            ? L10n.t(en: "left stick", de: "linker Stick", fr: "stick gauche")
+            : L10n.t(en: "right stick", de: "rechter Stick", fr: "stick droit")
         return SettingsGroup(
-            header: "So öffnest du deine Overlays",
-            footer: "Die Tasten entsprechen immer deiner aktuellen globalen Belegung und aktualisieren sich automatisch, wenn du sie unter Tastenbelegung änderst."
+            header: L10n.t(en: "How to Open Overlays", de: "So öffnest du deine Overlays", fr: "Ouvrir vos menus superposés"),
+            footer: L10n.t(
+                en: "These buttons always match your current global mapping and update automatically when you change them under Button Mapping.",
+                de: "Die Tasten entsprechen immer deiner aktuellen globalen Belegung und aktualisieren sich automatisch, wenn du sie unter Tastenbelegung änderst.",
+                fr: "Ces boutons correspondent toujours à votre attribution globale et se mettent à jour automatiquement lorsque vous la modifiez."
+            )
         ) {
             launcherShortcutRow(
-                title: "Radial-Menü",
-                subtitle: "8 Schnellaktionen per \(radialStick) wählen",
+                title: L10n.t(en: "Radial Menu", de: "Radial-Menü", fr: "Menu radial"),
+                subtitle: L10n.t(en: "Pick from 8 quick actions using the \(radialStick)", de: "8 Schnellaktionen per \(radialStick) wählen", fr: "Choisissez 8 actions rapides avec le \(radialStick)"),
                 symbol: "circle.grid.cross.fill",
                 color: .indigo,
                 action: .radialMenu,
@@ -657,24 +689,24 @@ struct QuickAccessPageView: View {
             )
             SettingsGroupDivider()
             launcherShortcutRow(
-                title: "Schnellmenü",
-                subtitle: "Lieblings-Apps, Overlays & Systemaktionen",
+                title: L10n.t(en: "Quick Menu", de: "Schnellmenü", fr: "Menu rapide"),
+                subtitle: L10n.t(en: "Favorite apps, overlays & system actions", de: "Lieblings-Apps, Overlays & Systemaktionen", fr: "Apps favorites, menus et actions système"),
                 symbol: "square.grid.2x2.fill",
                 color: PS.blue,
                 action: .quickMenu
             )
             SettingsGroupDivider()
             launcherShortcutRow(
-                title: "Spiele-Hub",
-                subtitle: "Installierte Spiele & Launcher direkt starten",
+                title: L10n.t(en: "Game Hub", de: "Spiele-Hub", fr: "Hub de jeux"),
+                subtitle: L10n.t(en: "Launch installed games & launchers directly", de: "Installierte Spiele & Launcher direkt starten", fr: "Lancez directement vos jeux et lanceurs installés"),
                 symbol: "gamecontroller.fill",
                 color: .green,
                 action: .gameHub
             )
             SettingsGroupDivider()
             launcherShortcutRow(
-                title: "Bildschirmtastatur",
-                subtitle: "Tippen mit Stick/Steuerkreuz und Wortvorschlägen",
+                title: L10n.t(en: "On-Screen Keyboard", de: "Bildschirmtastatur", fr: "Clavier virtuel"),
+                subtitle: L10n.t(en: "Type with stick/D-Pad and word suggestions", de: "Tippen mit Stick/Steuerkreuz und Wortvorschlägen", fr: "Saisissez au stick/croix avec suggestions de mots"),
                 symbol: "keyboard",
                 color: .purple,
                 action: .onScreenKeyboard
@@ -718,11 +750,13 @@ struct QuickAccessPageView: View {
         if triggers.isEmpty {
             if action == .gameHub {
                 let inRadial = engine.settings.isInRadialMenu(.gameHub)
-                Text(inRadial ? "Im Schnellmenü & Radial-Menü" : "Im Schnellmenü")
+                Text(inRadial
+                     ? L10n.t(en: "In Quick Menu & Radial Menu", de: "Im Schnellmenü & Radial-Menü", fr: "Dans le menu rapide et le menu radial")
+                     : L10n.t(en: "In Quick Menu", de: "Im Schnellmenü", fr: "Dans le menu rapide"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                Button("Taste zuweisen") {
+                Button(L10n.t(en: "Assign Button", de: "Taste zuweisen", fr: "Attribuer un bouton")) {
                     navigateToRoute(.keyMapping)
                 }
                 .controlSize(.small)
@@ -731,7 +765,7 @@ struct QuickAccessPageView: View {
             HStack(spacing: 6) {
                 ForEach(Array(triggers.enumerated()), id: \.offset) { idx, trigger in
                     if idx > 0 {
-                        Text("oder")
+                        Text(L10n.t(en: "or", de: "oder", fr: "ou"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -752,14 +786,14 @@ struct QuickAccessPageView: View {
         case .tap:
             HStack(spacing: 4) {
                 ButtonGlyph(button: trigger.button, size: .compact)
-                Text("drücken")
+                Text(L10n.t(en: "press", de: "drücken", fr: "appuyer"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         case .hold:
             HStack(spacing: 4) {
                 ButtonGlyph(button: trigger.button, size: .compact)
-                Text("halten")
+                Text(L10n.t(en: "hold", de: "halten", fr: "maintenir"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -779,24 +813,34 @@ struct QuickAccessPageView: View {
     private var radialMenuSection: some View {
         let items = DesktopControlSettings.completeRadialItems(engine.settings.radialItems)
         let triggers = engine.settings.triggers(for: .radialMenu)
-        let radialStickLabel = engine.settings.swapSticks ? "linker Stick" : "rechter Stick"
+        let radialStickLabel = engine.settings.swapSticks
+            ? L10n.t(en: "left stick", de: "linker Stick", fr: "stick gauche")
+            : L10n.t(en: "right stick", de: "rechter Stick", fr: "stick droit")
         let triggerNames = triggers.map { trigger -> String in
             switch trigger.kind {
             case .tap: return trigger.button.shortName
-            case .hold: return "\(trigger.button.shortName) (halten)"
+            case .hold: return L10n.t(en: "\(trigger.button.shortName) (hold)", de: "\(trigger.button.shortName) (halten)", fr: "\(trigger.button.shortName) (maintenir)")
             case .layer: return "\(desktopLayerButton.shortName) + \(trigger.button.shortName)"
             }
         }
         let triggerHint = triggerNames.isEmpty
-            ? "Lege „Radial-Menü (Stick wählt)“ unter Tastenbelegung auf eine Taste."
-            : "\(triggerNames.joined(separator: " / ")) öffnet · \(radialStickLabel) zeigt · ✕ oder R3 führt aus · ○ schließt. Gehalten: Stick + Loslassen führt sofort aus."
+            ? L10n.t(
+                en: "Assign \"Radial Menu (Stick Select)\" to a button under Button Mapping.",
+                de: "Lege „Radial-Menü (Stick wählt)“ unter Tastenbelegung auf eine Taste.",
+                fr: "Attribuez « Menu radial (sélection au stick) » à un bouton dans Attribution des boutons."
+            )
+            : L10n.t(
+                en: "\(triggerNames.joined(separator: " / ")) opens · \(radialStickLabel) aims · ✕ or R3 runs · ○ closes. While held: aim + release runs immediately.",
+                de: "\(triggerNames.joined(separator: " / ")) öffnet · \(radialStickLabel) zeigt · ✕ oder R3 führt aus · ○ schließt. Gehalten: Stick + Loslassen führt sofort aus.",
+                fr: "\(triggerNames.joined(separator: " / ")) ouvre · \(radialStickLabel) vise · ✕ ou R3 exécute · ○ ferme. En maintenant : visez puis relâchez pour exécuter."
+            )
 
         return SettingsGroup(
-            header: "Radial-Menü",
+            header: L10n.t(en: "Radial Menu", de: "Radial-Menü", fr: "Menu radial"),
             footer: triggerHint,
             contentPadding: 14
         ) {
-            Button("Standard wiederherstellen") {
+            Button(L10n.t(en: "Restore Defaults", de: "Standard wiederherstellen", fr: "Rétablir par défaut")) {
                 engine.update { $0.radialItems = RadialItem.defaults }
             }
             .controlSize(.small)
@@ -817,9 +861,9 @@ struct QuickAccessPageView: View {
     private func radialSlotGrid(items: [RadialItem]) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
             GridRow {
-                Text("Richtung")
-                Text("Aktion")
-                Text("Eigenes Label")
+                Text(L10n.t(en: "Direction", de: "Richtung", fr: "Direction"))
+                Text(L10n.t(en: "Action", de: "Aktion", fr: "Action"))
+                Text(L10n.t(en: "Custom Label", de: "Eigenes Label", fr: "Libellé perso"))
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
@@ -866,7 +910,7 @@ struct QuickAccessPageView: View {
                 diameter: 192,
                 isPreview: true
             )
-            Text("Vorschau (0° = oben)")
+            Text(L10n.t(en: "Preview (0° = top)", de: "Vorschau (0° = oben)", fr: "Aperçu (0° = haut)"))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -882,12 +926,12 @@ struct QuickAccessPageView: View {
                 }
             }
             Divider()
-            Button("Eigene Tastenkombination…") {
+            Button(L10n.t(en: "Custom Key Shortcut…", de: "Eigene Tastenkombination…", fr: "Raccourci clavier personnalisé…")) {
                 var start = KeyCombo(0, command: true)
                 if case .keyCombo(let c) = current { start = c }
                 editingRadialCombo = RadialComboEdit(slotIndex: index, combo: start)
             }
-            Button("App öffnen…") { pickAppForRadialSlot(index) }
+            Button(L10n.t(en: "Open App…", de: "App öffnen…", fr: "Ouvrir une app…")) { pickAppForRadialSlot(index) }
         } label: {
             Text(current == .none ? "–" : current.displayName)
                 .lineLimit(1)
@@ -919,8 +963,12 @@ struct QuickAccessPageView: View {
 
     private var quickLaunchAppsSection: some View {
         SettingsGroup(
-            header: "Schnellmenü-Apps",
-            footer: "Diese Apps erscheinen als Kacheln direkt im Schnellmenü neben deinen Systemaktionen.",
+            header: L10n.t(en: "Quick Menu Apps", de: "Schnellmenü-Apps", fr: "Apps du menu rapide"),
+            footer: L10n.t(
+                en: "These apps appear as tiles right inside the Quick Menu alongside your system actions.",
+                de: "Diese Apps erscheinen als Kacheln direkt im Schnellmenü neben deinen Systemaktionen.",
+                fr: "Ces apps apparaissent sous forme de vignettes dans le menu rapide, à côté de vos actions système."
+            ),
             contentPadding: 14
         ) {
             Button {
@@ -936,13 +984,13 @@ struct QuickAccessPageView: View {
                     }
                 }
             } label: {
-                Label("App hinzufügen…", systemImage: "plus")
+                Label(L10n.t(en: "Add App…", de: "App hinzufügen…", fr: "Ajouter une app…"), systemImage: "plus")
             }
             .controlSize(.small)
         } content: {
             VStack(alignment: .leading, spacing: 10) {
                 if engine.settings.quickLaunch.isEmpty {
-                    Text("Noch keine Schnellmenü-Apps hinterlegt.")
+                    Text(L10n.t(en: "No Quick Menu apps added yet.", de: "Noch keine Schnellmenü-Apps hinterlegt.", fr: "Aucune app ajoutée au menu rapide."))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -955,7 +1003,7 @@ struct QuickAccessPageView: View {
                         Text(item.name)
                             .font(.body)
                         if quickLaunchInstalled[item.path] == false {
-                            StatusPill(text: "nicht installiert", tint: .orange)
+                            StatusPill(text: L10n.t(en: "Not Installed", de: "nicht installiert", fr: "Non installée"), tint: .orange)
                         }
                         Spacer()
                         Button {
@@ -964,7 +1012,7 @@ struct QuickAccessPageView: View {
                             Image(systemName: "minus.circle.fill")
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel("\(item.name) entfernen")
+                        .accessibilityLabel(L10n.t(en: "Remove \(item.name)", de: "\(item.name) entfernen", fr: "Supprimer \(item.name)"))
                     }
                 }
             }
@@ -975,18 +1023,38 @@ struct QuickAccessPageView: View {
 
     private var gameHubSection: some View {
         SettingsGroup(
-            header: "Spiele-Hub",
-            footer: "Beim Starten eines Spiels aus dem Spiele-Hub wechselt DualSenseMac automatisch in den Spielmodus."
+            header: L10n.t(en: "Game Hub", de: "Spiele-Hub", fr: "Hub de jeux"),
+            footer: L10n.t(
+                en: "Launching a game from Game Hub automatically switches DualSenseMac into Game Mode.",
+                de: "Beim Starten eines Spiels aus dem Spiele-Hub wechselt DualSenseMac automatisch in den Spielmodus.",
+                fr: "Lancer un jeu depuis le Hub de jeux active automatiquement le mode jeu dans DualSenseMac."
+            )
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Der Spiele-Hub sammelt deine Spiele automatisch beim Öffnen – ohne manuelle Pflege:")
+                Text(L10n.t(
+                    en: "Game Hub automatically discovers your games when opened — no manual setup required:",
+                    de: "Der Spiele-Hub sammelt deine Spiele automatisch beim Öffnen – ohne manuelle Pflege:",
+                    fr: "Le Hub de jeux détecte automatiquement vos jeux à l'ouverture, sans configuration manuelle :"
+                ))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
 
                 VStack(alignment: .leading, spacing: 5) {
-                    gameSourceBullet("macOS-Spiele aus /Applications & ~/Applications (App-Kategorie „Spiele“)")
-                    gameSourceBullet("Steam-Bibliothek unter Library/Application Support/Steam/steamapps/common")
-                    gameSourceBullet("Launcher & Emulatoren (Steam, Heroic, Epic, Whisky, CrossOver, Battle.net, GOG, OpenEmu, RetroArch, Dolphin, PCSX2, PPSSPP)")
+                    gameSourceBullet(L10n.t(
+                        en: "macOS games in /Applications & ~/Applications (Games category)",
+                        de: "macOS-Spiele aus /Applications & ~/Applications (App-Kategorie „Spiele“)",
+                        fr: "Jeux macOS dans /Applications et ~/Applications (catégorie « Jeux »)"
+                    ))
+                    gameSourceBullet(L10n.t(
+                        en: "Steam library under Library/Application Support/Steam/steamapps/common",
+                        de: "Steam-Bibliothek unter Library/Application Support/Steam/steamapps/common",
+                        fr: "Bibliothèque Steam dans Library/Application Support/Steam/steamapps/common"
+                    ))
+                    gameSourceBullet(L10n.t(
+                        en: "Launchers & emulators (Steam, Heroic, Epic, Whisky, CrossOver, Battle.net, GOG, OpenEmu, RetroArch, Dolphin, PCSX2, PPSSPP)",
+                        de: "Launcher & Emulatoren (Steam, Heroic, Epic, Whisky, CrossOver, Battle.net, GOG, OpenEmu, RetroArch, Dolphin, PCSX2, PPSSPP)",
+                        fr: "Lanceurs et émulateurs (Steam, Heroic, Epic, Whisky, CrossOver, Battle.net, GOG, OpenEmu, RetroArch, Dolphin, PCSX2, PPSSPP)"
+                    ))
                 }
 
                 Divider()
@@ -994,19 +1062,23 @@ struct QuickAccessPageView: View {
                 HStack(spacing: 10) {
                     IconTile(systemName: NavigationRoute.gameMode.symbolName, color: PS.routeColor(for: .gameMode), size: 22, cornerRadius: 6)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Automatische Spielerkennung & Ausnahmen")
+                        Text(L10n.t(en: "Automatic Game Detection & Exceptions", de: "Automatische Spielerkennung & Ausnahmen", fr: "Détection automatique des jeux et exceptions"))
                             .font(.callout.weight(.medium))
-                        Text("Lege unter Spielmodus fest, welche Apps immer im Spiel- oder Desktopmodus laufen.")
+                        Text(L10n.t(
+                            en: "Choose which apps always run in Game Mode or Desktop Mode under Game Mode.",
+                            de: "Lege unter Spielmodus fest, welche Apps immer im Spiel- oder Desktopmodus laufen.",
+                            fr: "Définissez dans Mode jeu quelles apps utilisent toujours le mode jeu ou le mode bureau."
+                        ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    Button("Spiele-Hub testen") {
+                    Button(L10n.t(en: "Test Game Hub", de: "Spiele-Hub testen", fr: "Tester le Hub de jeux")) {
                         engine.perform(.gameHub)
                     }
                     .controlSize(.small)
-                    Button("Spielmodus öffnen") {
+                    Button(L10n.t(en: "Open Game Mode", de: "Spielmodus öffnen", fr: "Ouvrir Mode jeu")) {
                         navigateToRoute(.gameMode)
                     }
                     .controlSize(.small)
@@ -1047,11 +1119,22 @@ struct VoicePageView: View {
         )
     }
 
-    private static let fixedVoiceCommands: [String] = [
-        "neuer Tab", "Tab schließen", "zurück", "kopieren", "einfügen",
-        "speichern", "rückgängig", "lauter", "Pause", "nächster Titel",
-        "Vollbild", "Screenshot"
-    ]
+    private var fixedVoiceCommands: [String] {
+        [
+            L10n.t(en: "new tab", de: "neuer Tab", fr: "nouvel onglet"),
+            L10n.t(en: "close tab", de: "Tab schließen", fr: "fermer l'onglet"),
+            L10n.t(en: "back", de: "zurück", fr: "retour"),
+            L10n.t(en: "copy", de: "kopieren", fr: "copier"),
+            L10n.t(en: "paste", de: "einfügen", fr: "coller"),
+            L10n.t(en: "save", de: "speichern", fr: "enregistrer"),
+            L10n.t(en: "undo", de: "rückgängig", fr: "annuler"),
+            L10n.t(en: "volume up", de: "lauter", fr: "plus fort"),
+            L10n.t(en: "pause", de: "Pause", fr: "pause"),
+            L10n.t(en: "next track", de: "nächster Titel", fr: "piste suivante"),
+            L10n.t(en: "fullscreen", de: "Vollbild", fr: "plein écran"),
+            L10n.t(en: "screenshot", de: "Screenshot", fr: "capture d'écran")
+        ]
+    }
 
     private func refreshEnvironment() {
         cliPath = VoiceInputService.cliPath
@@ -1071,17 +1154,17 @@ struct VoicePageView: View {
             FormPageHeader(route: .voice)
 
             Section {
-                LabeledContent("Status") {
+                LabeledContent(L10n.t(en: "Status", de: "Status", fr: "État")) {
                     switch engine.voiceState {
                     case .recording:
-                        StatusPill(text: "Nimmt auf", systemImage: "record.circle", tint: .red)
+                        StatusPill(text: L10n.t(en: "Recording", de: "Nimmt auf", fr: "Enregistrement"), systemImage: "record.circle", tint: .red)
                     case .transcribing:
-                        StatusPill(text: "Transkribiert", systemImage: "waveform", tint: .orange)
+                        StatusPill(text: L10n.t(en: "Transcribing", de: "Transkribiert", fr: "Transcription"), systemImage: "waveform", tint: .orange)
                     case .idle:
                         HStack(spacing: 5) {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
-                            Text("Bereit")
+                            Text(L10n.t(en: "Ready", de: "Bereit", fr: "Prêt"))
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                         }
@@ -1091,65 +1174,76 @@ struct VoicePageView: View {
                     statusValue(
                         cli != nil,
                         ok: cli ?? "",
-                        missing: "fehlt – Terminal: brew install whisper-cpp",
+                        missing: L10n.t(en: "missing — Terminal: brew install whisper-cpp", de: "fehlt – Terminal: brew install whisper-cpp", fr: "introuvable — Terminal : brew install whisper-cpp"),
                         fullPath: cli
                     )
                 }
-                LabeledContent("Modell") {
+                LabeledContent(L10n.t(en: "Model", de: "Modell", fr: "Modèle")) {
                     statusValue(
                         model != nil,
                         ok: model.map { ($0 as NSString).lastPathComponent } ?? "",
-                        missing: missingConfiguredModel ? "gewählte Datei fehlt oder ist leer" : "keines gefunden",
+                        missing: missingConfiguredModel
+                            ? L10n.t(en: "selected file is missing or empty", de: "gewählte Datei fehlt oder ist leer", fr: "fichier sélectionné introuvable ou vide")
+                            : L10n.t(en: "none found", de: "keines gefunden", fr: "aucun trouvé"),
                         fullPath: model
                     )
                 }
-                LabeledContent("Mikrofon-Zugriff") {
+                LabeledContent(L10n.t(en: "Microphone Access", de: "Mikrofon-Zugriff", fr: "Accès au microphone")) {
                     statusValue(
                         micAuthorized,
-                        ok: "erlaubt",
-                        missing: "wird beim ersten Sprechen angefragt"
+                        ok: L10n.t(en: "allowed", de: "erlaubt", fr: "autorisé"),
+                        missing: L10n.t(en: "requested on first use", de: "wird beim ersten Sprechen angefragt", fr: "demandé à la première utilisation")
                     )
                 }
             } header: {
-                Text("Whisper-Status")
+                Text(L10n.t(en: "Whisper Status", de: "Whisper-Status", fr: "État de Whisper"))
             } footer: {
-                FormFooterText("Mikrofon-Taste oder L3: halten und sprechen, loslassen → der Text wird dort eingetippt, wo dein Cursor steht. Kurz tippen = Aufnahme läuft, bis du nochmal drückst. Alles bleibt lokal auf deinem Mac – kein Apple-Diktat, keine Cloud.")
+                FormFooterText(L10n.t(
+                    en: "Mute button or L3: hold and speak, release → text is typed at your cursor. Tap briefly to toggle recording on/off. Everything stays local on your Mac — no Apple dictation, no cloud.",
+                    de: "Mikrofon-Taste oder L3: halten und sprechen, loslassen → der Text wird dort eingetippt, wo dein Cursor steht. Kurz tippen = Aufnahme läuft, bis du nochmal drückst. Alles bleibt lokal auf deinem Mac – kein Apple-Diktat, keine Cloud.",
+                    fr: "Bouton micro ou L3 : maintenez pour parler, relâchez → le texte s'insère au curseur. Appui bref : l'enregistrement continue jusqu'au prochain appui. Tout reste local sur votre Mac — sans dictée Apple ni cloud."
+                ))
             }
 
             Section {
-                Picker("Mikrofon", selection: bind(\.voiceInputDeviceUID)) {
-                    Text("Systemstandard").tag("")
+                Picker(L10n.t(en: "Microphone", de: "Mikrofon", fr: "Microphone"), selection: bind(\.voiceInputDeviceUID)) {
+                    Text(L10n.t(en: "System Default", de: "Systemstandard", fr: "Par défaut du système")).tag("")
                     ForEach(inputDevices, id: \.uid) { device in
                         Text(device.name).tag(device.uid)
                     }
                     if !engine.settings.voiceInputDeviceUID.isEmpty,
                        !inputDevices.contains(where: { $0.uid == engine.settings.voiceInputDeviceUID }) {
-                        Text("Gewähltes Mikrofon (nicht verbunden → Systemstandard)").tag(engine.settings.voiceInputDeviceUID)
+                        Text(L10n.t(en: "Selected microphone (disconnected → System Default)", de: "Gewähltes Mikrofon (nicht verbunden → Systemstandard)", fr: "Microphone sélectionné (déconnecté → par défaut)")).tag(engine.settings.voiceInputDeviceUID)
                     }
                 }
 
-                Picker("Sprache", selection: bind(\.voiceLanguage)) {
-                    Text("Deutsch").tag("de")
-                    Text("Englisch").tag("en")
-                    Text("Automatisch").tag("auto")
+                Picker(L10n.t(en: "Language", de: "Sprache", fr: "Langue"), selection: bind(\.voiceLanguage)) {
+                    Text(L10n.t(en: "German", de: "Deutsch", fr: "Allemand")).tag("de")
+                    Text(L10n.t(en: "English", de: "Englisch", fr: "Anglais")).tag("en")
+                    Text(L10n.t(en: "French", de: "Französisch", fr: "Français")).tag("fr")
+                    Text(L10n.t(en: "Automatic", de: "Automatisch", fr: "Automatique")).tag("auto")
                 }
 
-                Toggle("Danach Return drücken (Chats, Suche)", isOn: bind(\.voicePressEnter))
+                Toggle(L10n.t(en: "Press Return afterwards (chats, search)", de: "Danach Return drücken (Chats, Suche)", fr: "Appuyer sur Entrée ensuite (chats, recherche)"), isOn: bind(\.voicePressEnter))
             } header: {
-                Text("Aufnahme & Sprache")
+                Text(L10n.t(en: "Recording & Language", de: "Aufnahme & Sprache", fr: "Enregistrement et langue"))
             }
 
             Section {
-                Toggle("Sprachbefehle ausführen statt tippen", isOn: bind(\.voiceCommandsEnabled))
+                Toggle(L10n.t(en: "Run voice commands instead of typing", de: "Sprachbefehle ausführen statt tippen", fr: "Exécuter les commandes vocales au lieu de saisir"), isOn: bind(\.voiceCommandsEnabled))
 
                 if engine.settings.voiceCommandsEnabled {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Feste Befehle (greifen nur, wenn der ganze Satz ein Befehl ist):")
+                        Text(L10n.t(
+                            en: "Built-in commands (only trigger when the entire phrase is a command):",
+                            de: "Feste Befehle (greifen nur, wenn der ganze Satz ein Befehl ist):",
+                            fr: "Commandes intégrées (actives uniquement si toute la phrase est une commande) :"
+                        ))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
 
                         FlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
-                            ForEach(Self.fixedVoiceCommands, id: \.self) { command in
+                            ForEach(fixedVoiceCommands, id: \.self) { command in
                                 Text(command)
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(.primary.opacity(0.85))
@@ -1164,9 +1258,18 @@ struct VoicePageView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
-                            voicePatternRow("öffne …", detail: "Spotify, YouTube oder „spiegel punkt de“")
-                            voicePatternRow("suche nach …", detail: "Websuche im Standardbrowser")
-                            voicePatternRow("Makro <Name>", detail: "oder eigener Sprachbefehl eines Makros")
+                            voicePatternRow(
+                                L10n.t(en: "open …", de: "öffne …", fr: "ouvre …"),
+                                detail: L10n.t(en: "Spotify, YouTube, or \"example dot com\"", de: "Spotify, YouTube oder „spiegel punkt de“", fr: "Spotify, YouTube ou « exemple point fr »")
+                            )
+                            voicePatternRow(
+                                L10n.t(en: "search for …", de: "suche nach …", fr: "recherche …"),
+                                detail: L10n.t(en: "Web search in your default browser", de: "Websuche im Standardbrowser", fr: "Recherche web dans le navigateur par défaut")
+                            )
+                            voicePatternRow(
+                                L10n.t(en: "macro <Name>", de: "Makro <Name>", fr: "macro <Nom>"),
+                                detail: L10n.t(en: "or a macro's custom voice command", de: "oder eigener Sprachbefehl eines Makros", fr: "ou commande vocale personnalisée d'une macro")
+                            )
                         }
                         .padding(.top, 2)
                     }
@@ -1174,46 +1277,54 @@ struct VoicePageView: View {
                     .padding(.vertical, 2)
                 }
 
-                Toggle("Schnellmodus (Modell im Speicher halten, ~1 GB RAM)", isOn: bind(\.voiceFastMode))
+                Toggle(L10n.t(en: "Fast Mode (keep model in memory, ~1 GB RAM)", de: "Schnellmodus (Modell im Speicher halten, ~1 GB RAM)", fr: "Mode rapide (garder le modèle en mémoire, ~1 Go RAM)"), isOn: bind(\.voiceFastMode))
             } header: {
-                Text("Verhalten & Leistung")
+                Text(L10n.t(en: "Behavior & Performance", de: "Verhalten & Leistung", fr: "Comportement et performances"))
             } footer: {
                 if engine.settings.voiceFastMode {
                     FormFooterText(
                         server != nil
-                            ? "Schnellmodus: startet bei Bedarf einen lokalen whisper-server (nur 127.0.0.1) und beendet ihn nach 10 Min. Pause automatisch. Bei Fehlern greift automatisch whisper-cli."
-                            : "Schnellmodus: whisper-server nicht gefunden – nutzt automatisch whisper-cli."
+                            ? L10n.t(
+                                en: "Fast Mode: starts a local whisper-server (127.0.0.1 only) on demand and stops it automatically after 10 min of inactivity. Falls back to whisper-cli on error.",
+                                de: "Schnellmodus: startet bei Bedarf einen lokalen whisper-server (nur 127.0.0.1) und beendet ihn nach 10 Min. Pause automatisch. Bei Fehlern greift automatisch whisper-cli.",
+                                fr: "Mode rapide : lance un whisper-server local (127.0.0.1 uniquement) à la demande et l'arrête automatiquement après 10 min d'inactivité. Repli automatique sur whisper-cli en cas d'erreur."
+                            )
+                            : L10n.t(
+                                en: "Fast Mode: whisper-server not found — automatically using whisper-cli.",
+                                de: "Schnellmodus: whisper-server nicht gefunden – nutzt automatisch whisper-cli.",
+                                fr: "Mode rapide : whisper-server introuvable — utilisation automatique de whisper-cli."
+                            )
                     )
                 }
             }
 
             Section {
                 HStack(spacing: 8) {
-                    Button("Modell wählen…") {
+                    Button(L10n.t(en: "Choose Model…", de: "Modell wählen…", fr: "Choisir un modèle…")) {
                         let panel = NSOpenPanel()
                         panel.allowedContentTypes = [.data]
-                        panel.message = "ggml-Whisper-Modell (.bin) auswählen"
+                        panel.message = L10n.t(en: "Select a ggml Whisper model (.bin)", de: "ggml-Whisper-Modell (.bin) auswählen", fr: "Sélectionnez un modèle Whisper ggml (.bin)")
                         if panel.runModal() == .OK, let url = panel.url {
                             engine.update { $0.voiceModelPath = url.path }
                         }
                     }
                     if !engine.settings.voiceModelPath.isEmpty {
-                        Button("Automatisch erkennen") { engine.update { $0.voiceModelPath = "" } }
+                        Button(L10n.t(en: "Auto-Detect", de: "Automatisch erkennen", fr: "Détecter automatiquement")) { engine.update { $0.voiceModelPath = "" } }
                     }
                     if model == nil {
-                        Button("Bestes Modell laden (~550 MB)") { downloadModel() }
+                        Button(L10n.t(en: "Download Best Model (~550 MB)", de: "Bestes Modell laden (~550 MB)", fr: "Télécharger le meilleur modèle (~550 Mo)")) { downloadModel() }
                             .disabled(downloading)
                         if downloading { ProgressView().controlSize(.small) }
                     }
                     Spacer()
-                    Button("Test: 4 s sprechen") { engine.testVoice() }
+                    Button(L10n.t(en: "Test: Speak for 4 s", de: "Test: 4 s sprechen", fr: "Test : parler 4 s")) { engine.testVoice() }
                         .buttonStyle(.borderedProminent)
                         .disabled((cli == nil && server == nil) || model == nil || engine.voiceState != .idle)
                 }
 
                 if !engine.lastTranscript.isEmpty {
-                    LabeledContent("Zuletzt erkannt") {
-                        Text("„\(engine.lastTranscript)“")
+                    LabeledContent(L10n.t(en: "Last Transcript", de: "Zuletzt erkannt", fr: "Dernière transcription")) {
+                        Text(L10n.t(en: "\"\(engine.lastTranscript)\"", de: "„\(engine.lastTranscript)“", fr: "« \(engine.lastTranscript) »"))
                             .textSelection(.enabled)
                             .multilineTextAlignment(.trailing)
                     }
@@ -1224,7 +1335,7 @@ struct VoicePageView: View {
                         .foregroundStyle(.orange)
                 }
             } header: {
-                Text("Modell & Test")
+                Text(L10n.t(en: "Model & Test", de: "Modell & Test", fr: "Modèle et test"))
             }
         }
         .formStyle(.grouped)
@@ -1271,7 +1382,7 @@ struct VoicePageView: View {
 
     private func voicePatternRow(_ phrase: String, detail: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("„\(phrase)“")
+            Text(L10n.t(en: "\"\(phrase)\"", de: "„\(phrase)“", fr: "« \(phrase) »"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary.opacity(0.85))
             Text("→ \(detail)")
@@ -1304,9 +1415,9 @@ struct MacrosPageView: View {
         SettingsPage(route: .macros) {
             HStack(spacing: 8) {
                 if let running = engine.runningMacroName {
-                    StatusPill(text: "läuft: \(running)", systemImage: "play.circle.fill", tint: .green)
+                    StatusPill(text: L10n.t(en: "running: \(running)", de: "läuft: \(running)", fr: "en cours : \(running)"), systemImage: "play.circle.fill", tint: .green)
                 }
-                Menu("Vorlage") {
+                Menu(L10n.t(en: "Template", de: "Vorlage", fr: "Modèle")) {
                     ForEach(Macro.templates, id: \.name) { template in
                         Button(template.name) {
                             var m = template
@@ -1318,23 +1429,31 @@ struct MacrosPageView: View {
                 }
                 .fixedSize()
                 Button {
-                    let m = Macro(name: "Makro \(engine.settings.macros.count + 1)")
+                    let m = Macro(name: L10n.t(en: "Macro \(engine.settings.macros.count + 1)", de: "Makro \(engine.settings.macros.count + 1)", fr: "Macro \(engine.settings.macros.count + 1)"))
                     engine.update { $0.macros.append(m) }
                     expandedMacro = m.id
                 } label: {
-                    Label("Neues Makro", systemImage: "plus")
+                    Label(L10n.t(en: "New Macro", de: "Neues Makro", fr: "Nouvelle macro"), systemImage: "plus")
                 }
                 .buttonStyle(.borderedProminent)
             }
         } content: {
             SettingsGroup(
-                header: "Deine Makros",
-                footer: "Abfolgen aus Tastenkombis, Text, Pausen, Apps, Webseiten und Aktionen. Auf jede Taste legbar (Tastenbelegung → Makros), per Sprache startbar („Makro <Name>“) und erneut drücken = abbrechen. Aufnahme schneidet deine Tastatur und App-Wechsel mit – auch Controller-Shortcuts.",
+                header: L10n.t(en: "Your Macros", de: "Deine Makros", fr: "Vos macros"),
+                footer: L10n.t(
+                    en: "Sequences of key shortcuts, text, delays, apps, websites, and actions. Assignable to any button (Button Mapping → Macros), voice-triggerable (\"Macro <Name>\"), and press again to cancel. Recording captures your keyboard and app switches — including controller shortcuts.",
+                    de: "Abfolgen aus Tastenkombis, Text, Pausen, Apps, Webseiten und Aktionen. Auf jede Taste legbar (Tastenbelegung → Makros), per Sprache startbar („Makro <Name>“) und erneut drücken = abbrechen. Aufnahme schneidet deine Tastatur und App-Wechsel mit – auch Controller-Shortcuts.",
+                    fr: "Séquences de raccourcis clavier, texte, pauses, apps, sites web et actions. Attribuables à n'importe quel bouton (Attribution des boutons → Macros), déclenchables à la voix (« Macro <Nom> »), et appuyez de nouveau pour annuler. L'enregistrement capture votre clavier et les changements d'app, y compris les raccourcis manette."
+                ),
                 contentPadding: 14
             ) {
                 VStack(alignment: .leading, spacing: 10) {
                     if engine.settings.macros.isEmpty {
-                        Text("Noch keine Makros. Lege oben rechts ein neues Makro an oder starte mit einer Vorlage.")
+                        Text(L10n.t(
+                            en: "No macros yet. Create a new macro at the top right or start from a template.",
+                            de: "Noch keine Makros. Lege oben rechts ein neues Makro an oder starte mit einer Vorlage.",
+                            fr: "Aucune macro pour le moment. Créez-en une en haut à droite ou partez d'un modèle."
+                        ))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -1383,26 +1502,29 @@ struct MacrosPageView: View {
                 .buttonStyle(.borderless)
                 Image(systemName: "wand.and.stars").foregroundStyle(.purple)
                 Text(macro.name).font(.body.weight(.medium))
-                Text(macro.steps.count == 1 ? "1 Schritt" : "\(macro.steps.count) Schritte").font(.caption).foregroundStyle(.secondary)
+                Text(macro.steps.count == 1
+                     ? L10n.t(en: "1 step", de: "1 Schritt", fr: "1 étape")
+                     : L10n.t(en: "\(macro.steps.count) steps", de: "\(macro.steps.count) Schritte", fr: "\(macro.steps.count) étapes"))
+                    .font(.caption).foregroundStyle(.secondary)
                 if !macro.voicePhrase.isEmpty {
-                    Label("„\(macro.voicePhrase)“", systemImage: "mic").font(.caption).foregroundStyle(.secondary)
+                    Label(L10n.t(en: "\"\(macro.voicePhrase)\"", de: "„\(macro.voicePhrase)“", fr: "« \(macro.voicePhrase) »"), systemImage: "mic").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if isRecording {
                     Button {
                         engine.stopMacroRecording()
-                    } label: { Label("Stopp (\(engine.recordedStepCount))", systemImage: "stop.circle.fill") }
+                    } label: { Label(L10n.t(en: "Stop (\(engine.recordedStepCount))", de: "Stopp (\(engine.recordedStepCount))", fr: "Arrêter (\(engine.recordedStepCount))"), systemImage: "stop.circle.fill") }
                     .tint(.red)
                 } else {
                     Button {
                         engine.startMacroRecording(into: macro.id)
-                    } label: { Label("Aufnehmen", systemImage: "record.circle") }
+                    } label: { Label(L10n.t(en: "Record", de: "Aufnehmen", fr: "Enregistrer"), systemImage: "record.circle") }
                     .disabled(engine.recordingMacroID != nil)
                 }
                 Button {
                     engine.runMacro(id: macro.id, startDelay: 3)
-                } label: { Label("Test (3 s)", systemImage: "play.fill") }
-                .help("Startet nach 3 Sekunden – wechsle so lange zur Ziel-App")
+                } label: { Label(L10n.t(en: "Test (3 s)", de: "Test (3 s)", fr: "Tester (3 s)"), systemImage: "play.fill") }
+                .help(L10n.t(en: "Starts in 3 seconds — switch to the target app in the meantime", de: "Startet nach 3 Sekunden – wechsle so lange zur Ziel-App", fr: "Démarre dans 3 secondes — basculez vers l'app cible entre-temps"))
             }
             if isOpen {
                 macroEditor(macro).padding(.leading, 22)
@@ -1414,13 +1536,13 @@ struct MacrosPageView: View {
     private func macroEditor(_ macro: Macro) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                TextField("Name", text: Binding(
+                TextField(L10n.t(en: "Name", de: "Name", fr: "Nom"), text: Binding(
                     get: { macro.name },
                     set: { v in editMacro(macro.id) { $0.name = v } }
                 ))
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 210)
-                TextField("Sprachbefehl (optional, z. B. „Feierabend“)", text: Binding(
+                TextField(L10n.t(en: "Voice command (optional, e.g. \"Wrap up\")", de: "Sprachbefehl (optional, z. B. „Feierabend“)", fr: "Commande vocale (facultatif, ex. « Fin de journée »)"), text: Binding(
                     get: { macro.voicePhrase },
                     set: { v in editMacro(macro.id) { $0.voicePhrase = v } }
                 ))
@@ -1430,18 +1552,18 @@ struct MacrosPageView: View {
                 Button(role: .destructive) {
                     if expandedMacro == macro.id { expandedMacro = nil }
                     engine.deleteMacro(id: macro.id)
-                } label: { Label("Löschen", systemImage: "trash") }
+                } label: { Label(L10n.t(en: "Delete", de: "Löschen", fr: "Supprimer"), systemImage: "trash") }
             }
             ForEach(Array(macro.steps.enumerated()), id: \.offset) { index, step in
                 stepRow(macro: macro, index: index, step: step)
             }
             Menu {
-                Button("Tastenkombination…") {
+                Button(L10n.t(en: "Key Shortcut…", de: "Tastenkombination…", fr: "Raccourci clavier…")) {
                     editingStepCombo = StepComboEdit(macroID: macro.id, index: nil, combo: KeyCombo(0, command: true))
                 }
-                Button("Text tippen") { editMacro(macro.id) { $0.steps.append(.text("")) } }
-                Button("Pause") { editMacro(macro.id) { $0.steps.append(.delay(milliseconds: 500)) } }
-                Button("App öffnen…") {
+                Button(L10n.t(en: "Type Text", de: "Text tippen", fr: "Saisir du texte")) { editMacro(macro.id) { $0.steps.append(.text("")) } }
+                Button(L10n.t(en: "Delay", de: "Pause", fr: "Pause")) { editMacro(macro.id) { $0.steps.append(.delay(milliseconds: 500)) } }
+                Button(L10n.t(en: "Open App…", de: "App öffnen…", fr: "Ouvrir une app…")) {
                     let panel = NSOpenPanel()
                     panel.allowedContentTypes = [.application]
                     panel.directoryURL = URL(fileURLWithPath: "/Applications")
@@ -1449,7 +1571,7 @@ struct MacrosPageView: View {
                         editMacro(macro.id) { $0.steps.append(.action(.openApp(path: url.path))); $0.steps.append(.delay(milliseconds: 800)) }
                     }
                 }
-                Button("Webseite öffnen") { editMacro(macro.id) { $0.steps.append(.action(.openURL("https://"))) } }
+                Button(L10n.t(en: "Open Website", de: "Webseite öffnen", fr: "Ouvrir un site web")) { editMacro(macro.id) { $0.steps.append(.action(.openURL("https://"))) } }
                 Divider()
                 ForEach(menuSections, id: \.0) { section in
                     Menu(section.0) {
@@ -1459,7 +1581,7 @@ struct MacrosPageView: View {
                     }
                 }
             } label: {
-                Label("Schritt hinzufügen", systemImage: "plus.circle")
+                Label(L10n.t(en: "Add Step", de: "Schritt hinzufügen", fr: "Ajouter une étape"), systemImage: "plus.circle")
             }
             .fixedSize()
         }
@@ -1472,7 +1594,7 @@ struct MacrosPageView: View {
             Image(systemName: step.symbol).frame(width: 18).foregroundStyle(.secondary)
             switch step {
             case .text(let text):
-                TextField("Text", text: Binding(
+                TextField(L10n.t(en: "Text", de: "Text", fr: "Texte"), text: Binding(
                     get: { text },
                     set: { v in editMacro(macro.id) { if $0.steps.indices.contains(index) { $0.steps[index] = .text(v) } } }
                 ))
@@ -1482,7 +1604,8 @@ struct MacrosPageView: View {
                     get: { ms },
                     set: { v in editMacro(macro.id) { if $0.steps.indices.contains(index) { $0.steps[index] = .delay(milliseconds: v) } } }
                 ), in: 100...10_000, step: 100) {
-                    Text(String(format: "Pause %.1f s", Double(ms) / 1000)).monospacedDigit()
+                    let seconds = String(format: "%.1f", Double(ms) / 1000)
+                    Text(L10n.t(en: "Delay \(seconds) s", de: "Pause \(seconds) s", fr: "Pause \(seconds) s")).monospacedDigit()
                 }
                 .fixedSize()
             case .action(.openURL(let url)):
@@ -1492,7 +1615,7 @@ struct MacrosPageView: View {
                 ))
                 .textFieldStyle(.roundedBorder)
             case .action(.keyCombo(let combo)):
-                Button("Tasten: \(combo.displayString)") {
+                Button(L10n.t(en: "Keys: \(combo.displayString)", de: "Tasten: \(combo.displayString)", fr: "Touches : \(combo.displayString)")) {
                     editingStepCombo = StepComboEdit(macroID: macro.id, index: index, combo: combo)
                 }
             default:
@@ -1545,7 +1668,15 @@ struct GeneralPageView: View {
             FormPageHeader(route: .general)
 
             Section {
-                Toggle("Beim Login automatisch starten", isOn: Binding(
+                Picker(L10n.t(en: "Language", de: "Sprache", fr: "Langue"), selection: Binding(
+                    get: { AppLocalization.shared.selection },
+                    set: { AppLocalization.shared.selection = $0 }
+                )) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.displayName).tag(lang)
+                    }
+                }
+                Toggle(L10n.t(en: "Launch at Login", de: "Beim Login automatisch starten", fr: "Lancer à l'ouverture de session"), isOn: Binding(
                     get: { launchAtLogin },
                     set: { newValue in
                         do {
@@ -1554,26 +1685,26 @@ struct GeneralPageView: View {
                         launchAtLogin = SMAppService.mainApp.status == .enabled
                     }
                 ))
-                Toggle("Einblendungen (HUD) anzeigen", isOn: bind(\.showHUD))
+                Toggle(L10n.t(en: "Show On-Screen Overlays (HUD)", de: "Einblendungen (HUD) anzeigen", fr: "Afficher les notifications à l'écran (HUD)"), isOn: bind(\.showHUD))
             } header: {
-                Text("Start & Darstellung")
+                Text(L10n.t(en: "Language, Startup & Display", de: "Sprache, Start & Darstellung", fr: "Langue, démarrage et affichage"))
             }
 
             Section {
-                Toggle("Mac per Controller entsperren", isOn: bind(\.unlockEnabled))
+                Toggle(L10n.t(en: "Unlock Mac with Controller", de: "Mac per Controller entsperren", fr: "Déverrouiller le Mac avec la manette"), isOn: bind(\.unlockEnabled))
                     .disabled(!passwordStored || engine.settings.unlockSequence.count < 4)
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        Text("Mac-Anmeldepasswort")
+                        Text(L10n.t(en: "Mac Login Password", de: "Mac-Anmeldepasswort", fr: "Mot de passe de session Mac"))
                             .font(.body)
                         Spacer()
                         if passwordStored {
-                            StatusPill(text: "Gespeichert", systemImage: "checkmark.seal.fill", tint: .green)
+                            StatusPill(text: L10n.t(en: "Saved", de: "Gespeichert", fr: "Enregistré"), systemImage: "checkmark.seal.fill", tint: .green)
                         }
                     }
 
-                    SecureField("", text: $passwordInput, prompt: Text("Mac-Anmeldepasswort eingeben"))
+                    SecureField("", text: $passwordInput, prompt: Text(L10n.t(en: "Enter Mac login password", de: "Mac-Anmeldepasswort eingeben", fr: "Saisir le mot de passe de session Mac")))
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .frame(maxWidth: .infinity)
@@ -1581,13 +1712,13 @@ struct GeneralPageView: View {
                     HStack(spacing: 8) {
                         Spacer()
                         if passwordStored {
-                            Button("Entfernen", role: .destructive) {
+                            Button(L10n.t(en: "Remove", de: "Entfernen", fr: "Supprimer"), role: .destructive) {
                                 UnlockKeychain.delete()
                                 passwordStored = false
                                 engine.update { $0.unlockEnabled = false }
                             }
                         }
-                        Button("Im Schlüsselbund speichern") {
+                        Button(L10n.t(en: "Save to Keychain", de: "Im Schlüsselbund speichern", fr: "Enregistrer dans le trousseau")) {
                             if UnlockKeychain.save(passwordInput) {
                                 passwordInput = ""
                                 passwordStored = true
@@ -1600,10 +1731,10 @@ struct GeneralPageView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) {
-                        Text("Tastenfolge")
+                        Text(L10n.t(en: "Button Sequence", de: "Tastenfolge", fr: "Séquence de boutons"))
                             .font(.body)
                         if engine.settings.unlockSequence.isEmpty {
-                            Text("noch leer")
+                            Text(L10n.t(en: "empty", de: "noch leer", fr: "vide"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
@@ -1616,12 +1747,12 @@ struct GeneralPageView: View {
                             }
                         }
                         if engine.settings.unlockSequence.count < 4 {
-                            Text("mind. 4 Tasten")
+                            Text(L10n.t(en: "at least 4 buttons", de: "mind. 4 Tasten", fr: "au moins 4 boutons"))
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                         }
                         Spacer(minLength: 8)
-                        Button("Leeren") {
+                        Button(L10n.t(en: "Clear", de: "Leeren", fr: "Effacer")) {
                             engine.update { $0.unlockSequence = []; $0.unlockEnabled = false }
                         }
                         .controlSize(.small)
@@ -1649,56 +1780,62 @@ struct GeneralPageView: View {
                             }
                             .buttonStyle(.plain)
                             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .accessibilityLabel("\(button.accessibilityName) zur Folge hinzufügen")
-                            .help("\(button.displayName) zur Folge hinzufügen")
+                            .accessibilityLabel(L10n.t(en: "Add \(button.accessibilityName) to sequence", de: "\(button.accessibilityName) zur Folge hinzufügen", fr: "Ajouter \(button.accessibilityName) à la séquence"))
+                            .help(L10n.t(en: "Add \(button.displayName) to sequence", de: "\(button.displayName) zur Folge hinzufügen", fr: "Ajouter \(button.displayName) à la séquence"))
                         }
                     }
                 }
                 .padding(.vertical, 2)
             } header: {
-                Text("Entsperren")
+                Text(L10n.t(en: "Unlock", de: "Entsperren", fr: "Déverrouillage"))
             } footer: {
-                FormFooterText("Am Sperrbildschirm weckt jede Taste den Bildschirm. Gibst du deine geheime Tastenfolge ein (max. 2 s Pause zwischen den Tasten), tippt DualSenseMac dein Passwort ein. Das Passwort liegt nur im macOS-Schlüsselbund und wird ausschließlich getippt, wenn macOS den Bildschirm wirklich als gesperrt meldet. Achtung: Wer Controller und Folge kennt, kann deinen Mac entsperren.")
+                FormFooterText(L10n.t(
+                    en: "On the lock screen, any button wakes the display. Entering your secret button sequence (max 2 s between presses) types your password. The password is stored only in macOS Keychain and is only typed when macOS reports the screen as locked. Note: Anyone with the controller and sequence can unlock your Mac.",
+                    de: "Am Sperrbildschirm weckt jede Taste den Bildschirm. Gibst du deine geheime Tastenfolge ein (max. 2 s Pause zwischen den Tasten), tippt DualSenseMac dein Passwort ein. Das Passwort liegt nur im macOS-Schlüsselbund und wird ausschließlich getippt, wenn macOS den Bildschirm wirklich als gesperrt meldet. Achtung: Wer Controller und Folge kennt, kann deinen Mac entsperren.",
+                    fr: "Sur l'écran verrouillé, n'importe quel bouton réveille l'écran. Si vous saisissez votre séquence secrète (max. 2 s entre chaque bouton), DualSenseMac tape votre mot de passe. Il est conservé uniquement dans le trousseau macOS et saisi seulement lorsque macOS confirme que l'écran est verrouillé. Attention : quiconque possède la manette et la séquence peut déverrouiller votre Mac."
+                ))
             }
 
             Section {
-                LabeledContent("Bedienungshilfen") {
+                LabeledContent(L10n.t(en: "Accessibility", de: "Bedienungshilfen", fr: "Accessibilité")) {
                     if engine.accessibilityGranted {
                         HStack(spacing: 5) {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
-                            Text("Erlaubt")
+                            Text(L10n.t(en: "Allowed", de: "Erlaubt", fr: "Autorisé"))
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                         }
                     } else {
                         HStack(spacing: 8) {
-                            Label("Fehlt", systemImage: "exclamationmark.triangle.fill")
+                            Label(L10n.t(en: "Missing", de: "Fehlt", fr: "Manquant"), systemImage: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.orange)
-                            Button("Freigabe anfragen") { engine.requestAccessibility() }
+                            Button(L10n.t(en: "Request Access", de: "Freigabe anfragen", fr: "Demander l'accès")) { engine.requestAccessibility() }
                                 .controlSize(.small)
-                            Button("Einstellungen öffnen") { InputSynthesizer.openAccessibilitySettings() }
+                            Button(L10n.t(en: "Open Settings", de: "Einstellungen öffnen", fr: "Ouvrir les réglages")) { InputSynthesizer.openAccessibilitySettings() }
                                 .controlSize(.small)
                         }
                     }
                 }
 
-                LabeledContent("HID-Verbindung") {
+                LabeledContent(L10n.t(en: "HID Connection", de: "HID-Verbindung", fr: "Connexion HID")) {
                     if controller.hidConnected {
-                        Text("\(controller.hidModel.rawValue) (\(controller.hidTransport.rawValue))")
+                        Text("\(controller.hidModel.displayName) (\(controller.hidTransport.displayName))")
                             .foregroundStyle(.secondary)
                     } else if let info = engine.controllerInfo {
                         Text("\(info.kind.rawValue) (GameController)")
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Kein Controller verbunden")
+                        Text(L10n.t(en: "No controller connected", de: "Kein Controller verbunden", fr: "Aucune manette connectée"))
                             .foregroundStyle(.secondary)
                     }
                 }
 
-                LabeledContent("USB 4-Kanal-Audio") {
+                LabeledContent(L10n.t(en: "USB 4-Channel Audio", de: "USB 4-Kanal-Audio", fr: "Audio USB 4 canaux")) {
                     let found = controller.audioStatus.dualSenseAudioDeviceFound
-                    let labelText = found ? controller.audioStatus.dualSenseDeviceName : "Nicht erkannt"
+                    let labelText = found
+                        ? controller.audioStatus.dualSenseDeviceName
+                        : L10n.t(en: "Not Detected", de: "Nicht erkannt", fr: "Non détecté")
                     HStack(spacing: 5) {
                         if found {
                             Image(systemName: "checkmark.circle.fill")
@@ -1717,19 +1854,23 @@ struct GeneralPageView: View {
                     Button {
                         controller.refreshHardware()
                     } label: {
-                        Label("Hardware & Wine-Prozesse neu scannen", systemImage: "arrow.clockwise")
+                        Label(L10n.t(en: "Rescan Hardware & Wine Processes", de: "Hardware & Wine-Prozesse neu scannen", fr: "Rechercher le matériel et les processus Wine"), systemImage: "arrow.clockwise")
                     }
                     Spacer()
                 }
 
-                LabeledContent("DualSense für Mac") {
+                LabeledContent(L10n.t(en: "DualSense for Mac", de: "DualSense für Mac", fr: "DualSense pour Mac")) {
                     Text(appVersionLabel)
                         .foregroundStyle(.secondary)
                 }
             } header: {
-                Text("Diagnose & Über")
+                Text(L10n.t(en: "Diagnostics & About", de: "Diagnose & Über", fr: "Diagnostic et À propos"))
             } footer: {
-                FormFooterText("Non-Exclusive HID: DualSenseMac teilt den Controller sauber mit macOS, Steam, Wine und Whisky und arbeitet 100 % lokal.")
+                FormFooterText(L10n.t(
+                    en: "Non-Exclusive HID: DualSenseMac cleanly shares the controller with macOS, Steam, Wine, and Whisky, and runs 100% locally.",
+                    de: "Non-Exclusive HID: DualSenseMac teilt den Controller sauber mit macOS, Steam, Wine und Whisky und arbeitet 100 % lokal.",
+                    fr: "HID non exclusif : DualSenseMac partage proprement la manette avec macOS, Steam, Wine et Whisky, et fonctionne à 100 % en local."
+                ))
             }
         }
         .formStyle(.grouped)
@@ -1743,10 +1884,10 @@ struct GeneralPageView: View {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         if let short, let build, !short.isEmpty {
-            return "Version \(short) (\(build))"
+            return L10n.t(en: "Version \(short) (\(build))", de: "Version \(short) (\(build))", fr: "Version \(short) (\(build))")
         }
         if let short, !short.isEmpty {
-            return "Version \(short)"
+            return L10n.t(en: "Version \(short)", de: "Version \(short)", fr: "Version \(short)")
         }
         return "macOS"
     }
@@ -1763,19 +1904,23 @@ struct AccessibilityWarningBanner: View {
                 .font(.title2)
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Bedienungshilfen-Zugriff fehlt")
+                Text(L10n.t(en: "Accessibility Access Missing", de: "Bedienungshilfen-Zugriff fehlt", fr: "Accès Accessibilité manquant"))
                     .font(.headline)
-                Text("Damit der Controller Maus und Tastatur steuern darf, braucht DualSenseMac die Freigabe unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen.")
+                Text(L10n.t(
+                    en: "To let your controller control the mouse and keyboard, DualSenseMac needs permission in System Settings → Privacy & Security → Accessibility.",
+                    de: "Damit der Controller Maus und Tastatur steuern darf, braucht DualSenseMac die Freigabe unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen.",
+                    fr: "Pour que la manette contrôle la souris et le clavier, autorisez DualSenseMac dans Réglages Système → Confidentialité et sécurité → Accessibilité."
+                ))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 6) {
-                Button("Freigabe anfragen") { engine.requestAccessibility() }
+                Button(L10n.t(en: "Request Access", de: "Freigabe anfragen", fr: "Demander l'accès")) { engine.requestAccessibility() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                Button("Einstellungen öffnen") { InputSynthesizer.openAccessibilitySettings() }
+                Button(L10n.t(en: "Open Settings", de: "Einstellungen öffnen", fr: "Ouvrir les réglages")) { InputSynthesizer.openAccessibilitySettings() }
                     .controlSize(.small)
             }
         }
@@ -1797,11 +1942,11 @@ struct LivePressedButtonsView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("Live-Tasten:")
+            Text(L10n.t(en: "Live Buttons:", de: "Live-Tasten:", fr: "Boutons actifs :"))
                 .font(.callout.weight(.medium))
                 .foregroundStyle(.secondary)
             if engine.livePressed.isEmpty {
-                Text("drück eine Taste …")
+                Text(L10n.t(en: "press a button…", de: "drück eine Taste …", fr: "appuyez sur un bouton…"))
                     .font(.callout)
                     .foregroundStyle(.tertiary)
             } else {
@@ -1821,25 +1966,25 @@ struct KeyComboEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Eigene Tastenkombination").font(.headline)
+            Text(L10n.t(en: "Custom Key Shortcut", de: "Eigene Tastenkombination", fr: "Raccourci clavier personnalisé")).font(.headline)
             HStack {
                 Toggle("⌃ Ctrl", isOn: $combo.control)
                 Toggle("⌥ Option", isOn: $combo.option)
-                Toggle("⇧ Shift", isOn: $combo.shift)
+                Toggle(L10n.t(en: "⇧ Shift", de: "⇧ Shift", fr: "⇧ Maj"), isOn: $combo.shift)
                 Toggle("⌘ Cmd", isOn: $combo.command)
             }
             .toggleStyle(.button)
-            Picker("Taste", selection: $combo.keyCode) {
+            Picker(L10n.t(en: "Key", de: "Taste", fr: "Touche"), selection: $combo.keyCode) {
                 ForEach(KeyCodes.all, id: \.0) { entry in
                     Text(entry.1).tag(entry.0)
                 }
             }
-            Text("Vorschau: \(combo.displayString)")
+            Text(L10n.t(en: "Preview: \(combo.displayString)", de: "Vorschau: \(combo.displayString)", fr: "Aperçu : \(combo.displayString)"))
                 .font(.title3.monospaced())
             HStack {
                 Spacer()
-                Button("Abbrechen") { onDone(nil) }
-                Button("Übernehmen") { onDone(combo) }
+                Button(L10n.t(en: "Cancel", de: "Abbrechen", fr: "Annuler")) { onDone(nil) }
+                Button(L10n.t(en: "Apply", de: "Übernehmen", fr: "Appliquer")) { onDone(combo) }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }

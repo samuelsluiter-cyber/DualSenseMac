@@ -448,15 +448,19 @@ struct KeyboardOverlayView: View {
     let model: OverlayModel
 
     private var modeHint: String {
-        if model.kbSymbols { return "Symbole aktiv" }
-        if model.kbCapsLock { return "Feststelltaste aktiv" }
-        if model.kbShift { return "Großbuchstabe" }
-        return "Stick / Steuerkreuz navigieren"
+        if model.kbSymbols { return L10n.t(en: "Symbols active", de: "Symbole aktiv", fr: "Symboles actifs") }
+        if model.kbCapsLock { return L10n.t(en: "Caps Lock active", de: "Feststelltaste aktiv", fr: "Verr. maj. actif") }
+        if model.kbShift { return L10n.t(en: "Uppercase", de: "Großbuchstabe", fr: "Majuscule") }
+        return L10n.t(
+            en: "Navigate with stick / D-pad",
+            de: "Stick / Steuerkreuz navigieren",
+            fr: "Naviguer au stick / croix"
+        )
     }
 
     var body: some View {
         OverlayCard(
-            title: "Tastatur",
+            title: L10n.t(en: "Keyboard", de: "Tastatur", fr: "Clavier"),
             symbol: "keyboard",
             width: 900
         ) {
@@ -488,15 +492,15 @@ struct KeyboardOverlayView: View {
             }
         } footer: {
             HStack(spacing: 10) {
-                ButtonHintItem(.cross, "Taste")
-                ButtonHintItem(.square, "Löschen")
-                ButtonHintItem(.triangle, "Leer")
+                ButtonHintItem(.cross, L10n.t(en: "Key", de: "Taste", fr: "Touche"))
+                ButtonHintItem(.square, L10n.t(en: "Delete", de: "Löschen", fr: "Effacer"))
+                ButtonHintItem(.triangle, L10n.t(en: "Space", de: "Leer", fr: "Espace"))
                 ButtonHintItem(.l1, "⇧")
-                ButtonHintItem(.r1, "Symbole")
-                ButtonHintItem(.l2, "Vorschlag")
-                ButtonHintItem(.r2, "Return")
-                ButtonHintItem([.l3, .mute], "Sprache")
-                ButtonHintItem(.circle, "Schließen")
+                ButtonHintItem(.r1, L10n.t(en: "Symbols", de: "Symbole", fr: "Symboles"))
+                ButtonHintItem(.l2, L10n.t(en: "Suggestion", de: "Vorschlag", fr: "Suggestion"))
+                ButtonHintItem(.r2, L10n.t(en: "Return", de: "Return", fr: "Entrée"))
+                ButtonHintItem([.l3, .mute], L10n.t(en: "Voice", de: "Sprache", fr: "Voix"))
+                ButtonHintItem(.circle, L10n.t(en: "Close", de: "Schließen", fr: "Fermer"))
             }
             .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -511,24 +515,40 @@ struct KeyboardOverlayView: View {
                 }
                 Spacer(minLength: 0)
                 if !model.kbCurrentWord.isEmpty {
-                    Text("„\(model.kbCurrentWord)“")
+                    Text(L10n.t(
+                        en: "“\(model.kbCurrentWord)”",
+                        de: "„\(model.kbCurrentWord)“",
+                        fr: "« \(model.kbCurrentWord) »"
+                    ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             } else if !model.kbCurrentWord.isEmpty {
-                Text("„\(model.kbCurrentWord)“ · keine Vorschläge")
+                Text(L10n.t(
+                    en: "“\(model.kbCurrentWord)” · no suggestions",
+                    de: "„\(model.kbCurrentWord)“ · keine Vorschläge",
+                    fr: "« \(model.kbCurrentWord) » · aucune suggestion"
+                ))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             } else {
                 HStack(spacing: 6) {
-                    Text("Wortvorschläge erscheinen beim Tippen ·")
+                    Text(L10n.t(
+                        en: "Word suggestions appear as you type ·",
+                        de: "Wortvorschläge erscheinen beim Tippen ·",
+                        fr: "Les suggestions apparaissent en tapant ·"
+                    ))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.45))
                     ButtonGlyph(button: .l2, size: .compact)
-                    Text("übernimmt den ersten Vorschlag")
+                    Text(L10n.t(
+                        en: "accepts the first suggestion",
+                        de: "übernimmt den ersten Vorschlag",
+                        fr: "valide la première suggestion"
+                    ))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.45))
                 }
@@ -676,7 +696,7 @@ struct QuickMenuView: View {
 
     var body: some View {
         OverlayCard(
-            title: "Schnellmenü",
+            title: L10n.t(en: "Quick Menu", de: "Schnellmenü", fr: "Menu rapide"),
             symbol: "square.grid.2x2.fill",
             width: cardWidth
         ) {
@@ -702,8 +722,8 @@ struct QuickMenuView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         } footer: {
             HStack(spacing: 18) {
-                ButtonHintItem(.cross, "Öffnen")
-                ButtonHintItem([.circle, .ps], "Schließen")
+                ButtonHintItem(.cross, L10n.t(en: "Open", de: "Öffnen", fr: "Ouvrir"))
+                ButtonHintItem([.circle, .ps], L10n.t(en: "Close", de: "Schließen", fr: "Fermer"))
             }
             .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -723,12 +743,14 @@ struct GameHubView: View {
 
     var body: some View {
         OverlayCard(
-            title: "Spiele-Hub",
+            title: L10n.t(en: "Game Hub", de: "Spiele-Hub", fr: "Hub de jeux"),
             symbol: "gamecontroller.fill",
             width: cardWidth
         ) {
             if !model.gamesLoading && !model.games.isEmpty {
-                Text("\(model.games.count) \(model.games.count == 1 ? "Spiel" : "Spiele")")
+                Text(model.games.count == 1
+                    ? L10n.t(en: "1 game", de: "1 Spiel", fr: "1 jeu")
+                    : L10n.t(en: "\(model.games.count) games", de: "\(model.games.count) Spiele", fr: "\(model.games.count) jeux"))
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.white.opacity(0.72))
                     .padding(.horizontal, 10)
@@ -740,7 +762,11 @@ struct GameHubView: View {
                 ProgressView()
                     .frame(width: gridContentWidth, height: 140)
             } else if model.games.isEmpty {
-                Text("Keine Spiele gefunden. Spiele mit der Kategorie „Spiele“, Steam-Spiele und Launcher erscheinen hier automatisch.")
+                Text(L10n.t(
+                    en: "No games found. Apps in the “Games” category, Steam games, and launchers appear here automatically.",
+                    de: "Keine Spiele gefunden. Spiele mit der Kategorie „Spiele“, Steam-Spiele und Launcher erscheinen hier automatisch.",
+                    fr: "Aucun jeu trouvé. Les apps de la catégorie « Jeux », les jeux Steam et les lanceurs apparaissent ici automatiquement."
+                ))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -775,8 +801,8 @@ struct GameHubView: View {
             }
         } footer: {
             HStack(spacing: 18) {
-                ButtonHintItem(.cross, "Starten (Spielmodus an)")
-                ButtonHintItem(.circle, "Schließen")
+                ButtonHintItem(.cross, L10n.t(en: "Launch (Game Mode on)", de: "Starten (Spielmodus an)", fr: "Lancer (Mode Jeu activé)"))
+                ButtonHintItem(.circle, L10n.t(en: "Close", de: "Schließen", fr: "Fermer"))
             }
             .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -790,7 +816,12 @@ struct CheatSheetView: View {
 
     var body: some View {
         let sheet = model.cheatSheet
-        let volumeStick = sheet.comboSummary.contains("linker Stick") ? "linker Stick" : "rechter Stick"
+        let isLeftVolumeStick = sheet.comboSummary.contains("linker Stick")
+            || sheet.comboSummary.contains("left stick")
+            || sheet.comboSummary.contains("stick gauche")
+        let volumeStick = isLeftVolumeStick
+            ? L10n.t(en: "left stick", de: "linker Stick", fr: "stick gauche")
+            : L10n.t(en: "right stick", de: "rechter Stick", fr: "stick droit")
 
         OverlayCard(
             title: sheet.title,
@@ -808,19 +839,19 @@ struct CheatSheetView: View {
                     )
                     .foregroundStyle(sheet.hasActiveAppProfile ? PS.cross : .white.opacity(0.75))
 
-                Text("Beliebige Taste schließt")
+                Text(L10n.t(en: "Press any button to close", de: "Beliebige Taste schließt", fr: "Appuyez sur une touche pour fermer"))
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.55))
             }
         } content: {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 GridRow {
-                    Text("Taste").foregroundStyle(.secondary)
-                    Text("Drücken").foregroundStyle(.secondary)
-                    Text("Halten").foregroundStyle(.secondary)
+                    Text(L10n.t(en: "Button", de: "Taste", fr: "Touche")).foregroundStyle(.secondary)
+                    Text(L10n.t(en: "Press", de: "Drücken", fr: "Appuyer")).foregroundStyle(.secondary)
+                    Text(L10n.t(en: "Hold", de: "Halten", fr: "Maintenir")).foregroundStyle(.secondary)
                     HStack(spacing: 4) {
                         ButtonGlyph(button: .l1, size: .compact)
-                        Text("+ Taste").foregroundStyle(.secondary)
+                        Text(L10n.t(en: "+ Button", de: "+ Taste", fr: "+ Touche")).foregroundStyle(.secondary)
                     }
                 }
                 .font(.caption.weight(.semibold))
@@ -864,16 +895,16 @@ struct CheatSheetView: View {
                     .gridCellColumns(4)
 
                 GridRow {
-                    Text("Sticks").font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    Text(L10n.t(en: "Sticks", de: "Sticks", fr: "Sticks")).font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
                     Text(sheet.sticksSummary).foregroundStyle(.white.opacity(0.75)).gridCellColumns(3)
                 }
                 GridRow {
-                    Text("Touchpad").font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    Text(L10n.t(en: "Touchpad", de: "Touchpad", fr: "Pavé tactile")).font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
                     Text(sheet.touchpadSummary).foregroundStyle(.white.opacity(0.75)).gridCellColumns(3)
                 }
                 if let summary = sheet.triggerAndVoiceSummary {
                     GridRow {
-                        Text("Tipps").font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                        Text(L10n.t(en: "Tips", de: "Tipps", fr: "Astuces")).font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
                         Text(summary)
                             .foregroundStyle(.white.opacity(0.75))
                             .fixedSize(horizontal: false, vertical: true)
@@ -881,16 +912,20 @@ struct CheatSheetView: View {
                     }
                 }
                 GridRow {
-                    Text("Combos").font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                    Text(L10n.t(en: "Combos", de: "Combos", fr: "Combinaisons")).font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
                     HStack(spacing: 6) {
                         ButtonGlyph(button: .create, size: .compact)
                         Text("+").foregroundStyle(.white.opacity(0.5))
                         ButtonGlyph(button: .options, size: .compact)
-                        Text("Spielmodus ⇄ Desktop")
+                        Text(L10n.t(en: "Game Mode ⇄ Desktop", de: "Spielmodus ⇄ Desktop", fr: "Mode Jeu ⇄ Bureau"))
                             .foregroundStyle(.white.opacity(0.78))
                         Text("·").foregroundStyle(.white.opacity(0.4))
                         ButtonGlyph(button: .l1, size: .compact)
-                        Text("+ \(volumeStick): Lautstärke")
+                        Text(L10n.t(
+                            en: "+ \(volumeStick): Volume",
+                            de: "+ \(volumeStick): Lautstärke",
+                            fr: "+ \(volumeStick) : Volume"
+                        ))
                             .foregroundStyle(.white.opacity(0.78))
                     }
                     .font(.caption)
@@ -1061,7 +1096,7 @@ struct RadialWheelView: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                     if isHoldMode {
-                        Text("Loslassen")
+                        Text(L10n.t(en: "Release", de: "Loslassen", fr: "Relâcher"))
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(PS.cross)
                     } else {
@@ -1071,7 +1106,7 @@ struct RadialWheelView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.white.opacity(0.65))
                             ButtonGlyph(button: .r3, size: .compact)
-                            Text("Ausführen")
+                            Text(L10n.t(en: "Run", de: "Ausführen", fr: "Exécuter"))
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(PS.cross)
                         }
@@ -1080,16 +1115,16 @@ struct RadialWheelView: View {
                 .padding(.horizontal, 10)
             } else {
                 VStack(spacing: 5) {
-                    Text("Radial-Menü")
+                    Text(L10n.t(en: "Radial Menu", de: "Radial-Menü", fr: "Menu radial"))
                         .font(.system(.caption, design: .rounded).weight(.bold))
                         .foregroundStyle(.white.opacity(0.92))
                     if isHoldMode {
-                        Text("Stick wählen")
+                        Text(L10n.t(en: "Tilt stick", de: "Stick wählen", fr: "Incliner le stick"))
                             .font(.caption2)
                             .foregroundStyle(.white.opacity(0.65))
                     } else {
                         HStack(spacing: 3) {
-                            Text("Stick +")
+                            Text(L10n.t(en: "Stick +", de: "Stick +", fr: "Stick +"))
                                 .font(.caption2)
                                 .foregroundStyle(.white.opacity(0.65))
                             ButtonGlyph(button: .cross, size: .compact)
@@ -1097,7 +1132,7 @@ struct RadialWheelView: View {
                     }
                     HStack(spacing: 4) {
                         ButtonGlyph(button: .circle, size: .compact)
-                        Text("Abbruch")
+                        Text(L10n.t(en: "Cancel", de: "Abbruch", fr: "Annuler"))
                             .font(.caption2)
                             .foregroundStyle(.white.opacity(0.55))
                     }

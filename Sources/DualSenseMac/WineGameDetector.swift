@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import CoreGraphics
 import Darwin
+import DualSenseMacCore
 
 /// Detects the active macOS application, window title, running Wine / Whisky / CrossOver Windows `.exe` games,
 /// their PIDs (for process-targeted Audio-to-Haptics!), and installed Whisky bottles.
@@ -38,7 +39,9 @@ public final class WineGameDetector: @unchecked Sendable {
             if !frontmostWindowTitle.isEmpty && isFrontmostWine {
                 return "\(frontmostWindowTitle) (Wine)"
             }
-            return frontmostAppName.isEmpty ? "Desktop" : frontmostAppName
+            return frontmostAppName.isEmpty
+                ? L10n.t(en: "Desktop", de: "Desktop", fr: "Bureau")
+                : frontmostAppName
         }
 
         public var wineExecutableNames: [String] {
