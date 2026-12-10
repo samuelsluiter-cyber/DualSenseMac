@@ -111,6 +111,8 @@ Hold **`L1`** for the secondary layer. Every button, app profile, and radial slo
 
 ---
 
-## License
+## License & Disclaimer
 
 MIT License — see [LICENSE](LICENSE). Built by [Samuel Sluiter](https://samuelsluiter-cyber.github.io/) ([`@samuelsluiter-cyber`](https://github.com/samuelsluiter-cyber)).
+
+*DualSense, DualShock, and PlayStation are trademarks of Sony Interactive Entertainment Inc. Mac and macOS are trademarks of Apple Inc. DualSenseMac is an independent, unofficial open-source project and is not affiliated with or endorsed by Sony or Apple.*
