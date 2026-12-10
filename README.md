@@ -60,11 +60,19 @@ macOS supports PlayStation controllers at a basic level, but leaves the best har
 
 ## Download & Install
 
+### Option 1: Homebrew (Recommended)
+
+```zsh
+brew install --cask samuelsluiter-cyber/tap/dualsensemac
+```
+
+### Option 2: Direct Download
+
 1. Download the latest **`DualSenseMac-2.0.0-macOS-arm64.zip`** from [**GitHub Releases**](https://github.com/samuelsluiter-cyber/DualSenseMac/releases/latest).
 2. Unzip and move **`DualSenseMac.app`** to `/Applications` or `~/Applications`.
 3. Because the release build is ad-hoc signed (no paid Apple Developer ID yet), clear the macOS quarantine flag once if Gatekeeper warns:
    ```zsh
-   xattr -cr ~/Applications/DualSenseMac.app
+   xattr -cr /Applications/DualSenseMac.app   # or ~/Applications/DualSenseMac.app
    ```
 4. For Mac desktop control, grant Accessibility permission once under *System Settings → Privacy & Security → Accessibility → DualSenseMac*.
 5. *(Optional)* For Audio-to-Haptics, connect your DualSense via **USB-C** and allow System Audio Recording when prompted.
