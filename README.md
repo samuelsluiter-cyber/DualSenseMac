@@ -15,6 +15,7 @@
   <img src="https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white" alt="Swift 6" />
   <img src="https://img.shields.io/badge/Dependencies-Zero-2ea043" alt="Zero Dependencies" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" /></a>
+  <a href="https://github.com/sponsors/samuelsluiter-cyber"><img src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" /></a>
 </p>
 
 <p align="center">
@@ -109,6 +110,12 @@ Hold **`L1`** for the secondary layer. Every button, app profile, and radial slo
 | **R3** | 8-Slot Radial Menu (Hold = Middle-click) | Play / Pause |
 | **Mute / L3** | Local Whisper Voice Dictation (Push-to-Talk or Toggle) | Play / Pause · Mute Audio |
 | **Create + Options** | Toggle Game Mode ⇄ Desktop Mode (always active) | — |
+
+---
+
+## Support
+
+DualSenseMac is free and open source. If it makes your Mac or gaming setup better, consider supporting future development (and funding an Apple Developer ID for notarized builds) via [**GitHub Sponsors**](https://github.com/sponsors/samuelsluiter-cyber).
 
 ---
 

@@ -99,6 +99,10 @@ Die fertige App liegt unter `~/Applications/DualSenseMac.app`.
 
 1. **USB-C-Kabel nutzen** für Audio-to-Haptics (Kanäle 3 & 4) und niedrigste Latenz.
 2. **Berechtigung beim ersten Audio-Haptik-Start:** macOS fragt einmalig nach „Systemaudioaufnahme“ – erlauben, deine normalen Kopfhörer/Boxen bleiben unverändert.
+
+## Unterstützen
+
+DualSenseMac ist kostenlos und Open Source. Wenn dir die App weiterhilft, kannst du die Weiterentwicklung (und eine Apple Developer ID für notarisierte Builds) über [**GitHub Sponsors**](https://github.com/sponsors/samuelsluiter-cyber) unterstützen.
 3. **Steam Input:** Wenn ein Spiel nativen DualSense-Support oder eine UDP-Mod nutzt, in Steam unter *Eigenschaften → Controller → Steam Input deaktivieren*.
 
 ---
