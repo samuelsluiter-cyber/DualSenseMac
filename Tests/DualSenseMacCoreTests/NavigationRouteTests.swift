@@ -37,7 +37,9 @@ struct NavigationRouteTests {
     @Test("Schnellzugriff-Route sitzt in Mac-Steuerung direkt nach Tastenbelegung und alte RawValues bleiben gültig")
     func quickAccessPlacementAndLegacyRawValues() {
         #expect(NavigationRoute.quickAccess.group == .macControl)
-        #expect(NavigationRoute.quickAccess.title == "Schnellzugriff")
+        L10n.withLanguage(.de) {
+            #expect(NavigationRoute.quickAccess.title == "Schnellzugriff")
+        }
         #expect(NavigationRoute.quickAccess.symbolName == "circle.grid.cross.fill")
 
         let macRoutes = NavigationRoute.Group.macControl.routes

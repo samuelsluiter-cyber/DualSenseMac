@@ -588,7 +588,9 @@ struct DesktopControlTests {
                 Issue.record("Standard-Radial-Eintrag darf keinen App-Pfad enthalten")
             }
         }
-        #expect(DesktopAction.radialMenu.displayName == "Radial-Menü (Stick wählt)")
+        L10n.withLanguage(.de) {
+            #expect(DesktopAction.radialMenu.displayName == "Radial-Menü (Stick wählt)")
+        }
     }
 
     @Test("Radial-Menü: Migration v5 setzt R3.hold nur wenn es noch .none war")
@@ -1089,8 +1091,10 @@ struct DesktopControlTests {
     let back = try JSONDecoder().decode(DesktopControlSettings.self, from: JSONEncoder().encode(off))
     #expect(back.triggerChordEnter == false)
     // Cheat sheet mentions the chord with default L2/R2 scrolling
-    let sheet = CheatSheetPresentation.build(settings: DesktopControlSettings(), frontmostBundleID: nil)
-    #expect(String(describing: sheet).contains("L2 + R2 zusammen: Enter"))
+    L10n.withLanguage(.de) {
+        let sheet = CheatSheetPresentation.build(settings: DesktopControlSettings(), frontmostBundleID: nil)
+        #expect(String(describing: sheet).contains("L2 + R2 zusammen: Enter"))
+    }
 }
 
 
