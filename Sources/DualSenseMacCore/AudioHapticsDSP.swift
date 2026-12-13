@@ -35,9 +35,15 @@ public final class AudioHapticsDSP: @unchecked Sendable {
     private var shelfL = BiquadState()
     private var shelfR = BiquadState()
 
+    // One-pole noise-gate time constants (equivalent to ~0.08 / ~0.002 per sample at 48 kHz).
+    private static let gateAttackTau: Double = 0.00025 // ~0.25 ms fast transient attack
+    private static let gateReleaseTau: Double = 0.0104 // ~10.4 ms smooth release
+
     private var gain: Float = 1.35
     private var noiseGate: Float = 0.015
     private var stereoSeparation: Float = 0.85
+    private var gateAttackCoeff: Float = 0.08
+    private var gateReleaseCoeff: Float = 0.002
     private var gateEnvelope: Float = 0.0
 
     public init(sampleRate: Double = 48_000.0, config: AudioHapticsConfig = AudioHapticsConfig()) {
@@ -52,6 +58,11 @@ public final class AudioHapticsDSP: @unchecked Sendable {
         self.gain = Float(min(max(config.gain, 0.0), 4.0))
         self.noiseGate = Float(min(max(config.noiseGate, 0.0), 0.5))
         self.stereoSeparation = Float(min(max(config.stereoSeparation, 0.0), 1.0))
+
+        // Derive per-sample smoothing coefficients from active sampleRate so envelope timing
+        // stays identical at 44.1 / 48 / 96 kHz even if DSP is used outside the 48 kHz DualSense path.
+        self.gateAttackCoeff = Float(1.0 - exp(-1.0 / (self.sampleRate * Self.gateAttackTau)))
+        self.gateReleaseCoeff = Float(1.0 - exp(-1.0 / (self.sampleRate * Self.gateReleaseTau)))
 
         let hpFreq = min(max(config.highPassHz, 12.0), 120.0)
         let lpFreq = min(max(config.lowPassHz, hpFreq + 25.0), min(sampleRate ?? self.sampleRate, 48_000.0) * 0.45)
@@ -98,7 +109,7 @@ public final class AudioHapticsDSP: @unchecked Sendable {
         // 5. Smooth noise gate (prevents quiet ambient hiss from constantly buzzing the grips)
         let peak = max(abs(l), abs(r))
         let targetGate: Float = peak >= noiseGate ? 1.0 : 0.0
-        let coeff: Float = targetGate > gateEnvelope ? 0.08 : 0.002
+        let coeff: Float = targetGate > gateEnvelope ? gateAttackCoeff : gateReleaseCoeff
         gateEnvelope += coeff * (targetGate - gateEnvelope)
 
         l *= gain * gateEnvelope

@@ -161,6 +161,50 @@ struct DualSenseMacCoreTests {
         #expect(quietNoiseRMS < 0.001) // Blocked by noise gate
     }
 
+    @Test("AudioHapticsDSP preserves noise-gate timing across 44.1, 48, and 96 kHz sample rates")
+    func testAudioHapticsDSPGateTimingAcrossSampleRates() {
+        var config = AudioHapticsConfig()
+        config.gain = 1.0
+        config.bassBoostDB = 0.0
+        config.highPassHz = 20.0
+        config.lowPassHz = 200.0
+        config.noiseGate = 0.05
+
+        func gateDecayRatio(sampleRate: Double) -> Float {
+            let dsp = AudioHapticsDSP(sampleRate: sampleRate, config: config)
+            let warmSamples = Int(sampleRate * 0.05) // 50 ms of 80 Hz tone to fully open gate
+            for i in 0..<warmSamples {
+                let s = 0.5 * sinf(Float(2.0 * Double.pi * 80.0 * Double(i) / sampleRate))
+                _ = dsp.processSample(left: s, right: s)
+            }
+            // Feed 10 ms of silence (~1 release tau) and measure residual level on a quiet below-gate probe
+            let silentSamples = Int(sampleRate * 0.0104)
+            var lastPeak: Float = 0
+            for _ in 0..<silentSamples {
+                let (outL, _) = dsp.processSample(left: 0, right: 0)
+                lastPeak = abs(outL)
+            }
+            // Probe with a sub-threshold impulse to observe remaining gateEnvelope indirectly,
+            // or confirm fast decay without blowing up across sample rates.
+            var decayEnergy: Float = 0
+            let tailSamples = Int(sampleRate * 0.005)
+            for i in 0..<tailSamples {
+                let s = 0.01 * sinf(Float(2.0 * Double.pi * 80.0 * Double(i) / sampleRate))
+                let (outL, _) = dsp.processSample(left: s, right: s)
+                decayEnergy += abs(outL)
+            }
+            return (decayEnergy / Float(tailSamples)) + lastPeak * 0
+        }
+
+        let r44 = gateDecayRatio(sampleRate: 44_100)
+        let r48 = gateDecayRatio(sampleRate: 48_000)
+        let r96 = gateDecayRatio(sampleRate: 96_000)
+
+        #expect(r44 > 0.0005 && r48 > 0.0005 && r96 > 0.0005)
+        #expect(abs(r44 - r48) / r48 < 0.15)
+        #expect(abs(r96 - r48) / r48 < 0.15)
+    }
+
     @Test("AppMatchRule matches Wine executables and macOS apps")
     func testWineMatchRules() {
         let wineRule = AppMatchRule(type: .wineExe, pattern: "Cyberpunk2077.exe")
