@@ -32,7 +32,7 @@
 
 macOS supports PlayStation controllers at a basic level, but leaves the best hardware features unused — no custom Adaptive Triggers, no Audio-to-Haptics, no desktop control, and flaky controller handling in Wine / CrossOver / Whisky games.
 
-**DualSenseMac** is a lightweight, zero-dependency **Swift 6 / SwiftUI** menu-bar app built natively for Apple Silicon & macOS 15+ that unlocks the full hardware over **USB-C or Bluetooth** (backed by 83 unit tests covering HID reports, CRC-32, DSP, localization, and UDP protocol parsing).
+**DualSenseMac** is a lightweight, zero-dependency **Swift 6 / SwiftUI** menu-bar app built natively for Apple Silicon & macOS 15+ that unlocks the full hardware over **USB-C or Bluetooth** (backed by 84 unit tests covering HID reports, CRC-32, DSP, localization, and UDP protocol parsing).
 
 ---
 
@@ -70,7 +70,7 @@ brew install --cask samuelsluiter-cyber/tap/dualsensemac
 
 ### Option 2: Direct Download
 
-1. Download the latest **`DualSenseMac-2.1.0-macOS-arm64.zip`** from [**GitHub Releases**](https://github.com/samuelsluiter-cyber/DualSenseMac/releases/latest).
+1. Download the latest **`DualSenseMac-2.1.1-macOS-arm64.zip`** from [**GitHub Releases**](https://github.com/samuelsluiter-cyber/DualSenseMac/releases/latest).
 2. Unzip and move **`DualSenseMac.app`** to `/Applications` or `~/Applications`.
 3. Because the release build is ad-hoc signed (no paid Apple Developer ID yet), clear the macOS quarantine flag once if Gatekeeper warns:
    ```zsh
@@ -92,7 +92,7 @@ cd DualSenseMac
 ./scripts/build-app.sh
 ```
 
-This runs all **83 unit tests** (`swift test`), compiles the Release binary, generates the app icon, signs the bundle, and installs to `~/Applications/DualSenseMac.app`.
+This runs all **84 unit tests** (`swift test`), compiles the Release binary, generates the app icon, signs the bundle, and installs to `~/Applications/DualSenseMac.app`.
 
 ---
 
